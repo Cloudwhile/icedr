@@ -89,7 +89,7 @@
 }
 
 .drive-table th {
-  background: color-mix(in srgb, var(--drive-ui-surface-soft) 74%, transparent);
+  background: color-mix(in srgb, var(--drive-ui-surface-soft) 92%, var(--drive-ui-surface));
   color: var(--drive-ui-subtle);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
@@ -99,7 +99,7 @@
   text-align: left;
   top: 0;
   white-space: nowrap;
-  z-index: 1;
+  z-index: var(--z-sticky);
   line-height: 1.5;
   letter-spacing: var(--tracking-wide);
 }
@@ -108,6 +108,21 @@
 .drive-table td:first-child {
   padding-inline: 18px 5px;
   text-align: center;
+}
+
+.drive-table th:nth-child(4),
+.drive-table td:nth-child(4),
+.drive-table td.drive-cell-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.drive-table th:nth-child(4) .drive-table-sort-header {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  margin-left: 0;
+  margin-right: -6px;
+  text-align: right;
 }
 
 .drive-table th:last-child,
@@ -124,13 +139,18 @@
   font: inherit;
   font-weight: inherit;
   gap: 4px;
+  min-height: 28px;
   min-width: 0;
-  padding: 0;
   text-align: left;
   border-radius: var(--radius-sm);
   margin-left: -4px;
-  padding: 3px 4px;
+  padding: 3px 6px;
   transition: background-color 150ms var(--drive-ui-ease), color 150ms var(--drive-ui-ease), transform 150ms var(--drive-ui-ease);
+}
+
+.drive-table-sort-header:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .drive-table-sort-header svg {
@@ -141,7 +161,7 @@
 .drive-table-sort-header:hover,
 .drive-table-sort-header[data-active="true"] {
   background: color-mix(in srgb, var(--drive-ui-blue-600) 8%, transparent);
-  color: var(--drive-ui-blue-600);
+  color: var(--drive-ui-blue-text);
 }
 
 .drive-table-sort-header:hover svg,
@@ -183,7 +203,7 @@
 
 .drive-table tbody tr:focus-visible,
 .drive-file-card:focus-visible {
-  outline: 2px solid var(--drive-focus);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: -2px;
 }
 
@@ -231,13 +251,14 @@
 .drive-file-name-text.drive-file-open-button {
   display: block;
   font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
+  line-height: 24px;
+  min-height: 24px;
   width: 100%;
 }
 
 .drive-file-open-button:focus-visible {
   border-radius: var(--radius-xs);
-  outline: 2px solid var(--drive-focus);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
 }
 
@@ -245,9 +266,13 @@
 .drive-file-path-text {
   color: var(--drive-ui-muted);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   grid-column: 2 / -1;
   line-height: max(1.5em, 15px);
+}
+
+.drive-file-meta-size {
+  display: none;
 }
 
 .drive-row-preview,
@@ -263,6 +288,7 @@
   border-radius: var(--radius-md);
   height: 36px;
   overflow: hidden;
+  position: relative;
   width: 36px;
 }
 
@@ -270,10 +296,6 @@
   color: var(--drive-ui-blue-600);
   height: 100%;
   width: 100%;
-}
-
-.drive-item-preview-icon .icedr-ext-icon {
-  filter: drop-shadow(0 7px 10px color-mix(in srgb, var(--drive-ui-ink) 10%, transparent));
 }
 
 .drive-item-preview-mark {
@@ -294,23 +316,21 @@
 .drive-details-preview-frame[data-kind="folder"] {
   background: transparent;
   border-color: transparent;
-  color: #f1ad21;
+  color: var(--ui-warning);
+}
+
+.drive-row-preview[data-kind="folder"] .icedr-ext-icon,
+.drive-card-preview[data-kind="folder"] .icedr-ext-icon,
+.drive-details-preview-frame[data-kind="folder"] .icedr-ext-icon {
+  color: var(--ui-warning) !important;
 }
 
 .drive-row-preview[data-kind="doc"],
 .drive-card-preview[data-kind="doc"],
-.drive-details-preview-frame[data-kind="doc"] {
-  background: transparent;
-  border-color: transparent;
-}
-
+.drive-details-preview-frame[data-kind="doc"],
 .drive-row-preview[data-kind="sheet"],
 .drive-card-preview[data-kind="sheet"],
-.drive-details-preview-frame[data-kind="sheet"] {
-  background: transparent;
-  border-color: transparent;
-}
-
+.drive-details-preview-frame[data-kind="sheet"],
 .drive-row-preview[data-kind="archive"],
 .drive-card-preview[data-kind="archive"],
 .drive-details-preview-frame[data-kind="archive"] {
@@ -323,7 +343,7 @@
 .drive-details-preview-frame[data-kind="video"] {
   background: transparent;
   border-color: transparent;
-  color: #334155;
+  color: var(--ui-text-secondary);
 }
 
 .drive-row-preview[data-kind="image"],
@@ -331,7 +351,7 @@
 .drive-details-preview-frame[data-kind="image"] {
   background: transparent;
   border-color: transparent;
-  color: #4f80ff;
+  color: var(--ui-info);
 }
 
 .drive-row-preview[data-kind="other"],
@@ -339,13 +359,30 @@
 .drive-details-preview-frame[data-kind="other"] {
   background: transparent;
   border-color: transparent;
-  color: #f97316;
+  color: var(--ui-warning);
 }
 
 .drive-row-preview[data-has-media="true"] {
-  background: transparent;
-  border-color: var(--drive-ui-line);
+  background: var(--drive-ui-surface-soft);
+  border-color: transparent;
   box-shadow: var(--drive-ui-shadow-tight);
+}
+
+.drive-row-preview[data-has-media="true"]::after,
+.drive-card-preview[data-has-media="true"]::after,
+.drive-details-preview-frame[data-has-media="true"]::after {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(17, 18, 23, 0.08);
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+[data-theme="dark"] .drive-row-preview[data-has-media="true"]::after,
+[data-theme="dark"] .drive-card-preview[data-has-media="true"]::after,
+[data-theme="dark"] .drive-details-preview-frame[data-has-media="true"]::after {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
 .drive-item-preview-media {
@@ -387,17 +424,38 @@
 
 .file-select-box {
   align-items: center;
-  background: var(--select-bg, transparent);
-  border: 1px solid var(--select-border, var(--drive-ui-line-strong));
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
   color: var(--select-color, var(--drive-ui-blue-600));
   display: inline-flex;
-  height: 18px;
+  height: 24px;
   justify-content: center;
   opacity: 1;
   padding: 0;
-  transition: background-color 140ms var(--drive-ui-ease), border-color 140ms var(--drive-ui-ease), box-shadow 150ms var(--drive-ui-ease), opacity 140ms var(--drive-ui-ease), transform 150ms var(--drive-ui-ease);
+  position: relative;
+  transition: opacity 140ms var(--drive-ui-ease);
+  width: 24px;
+}
+
+.file-select-box::before {
+  background: var(--select-bg, transparent);
+  border: 1px solid var(--select-border, var(--drive-ui-line-strong));
+  border-radius: var(--radius-sm);
+  content: "";
+  height: 18px;
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  transition: background-color 140ms var(--drive-ui-ease), border-color 140ms var(--drive-ui-ease), box-shadow 150ms var(--drive-ui-ease);
   width: 18px;
+}
+
+.file-select-box > svg,
+.file-select-box-indicator {
+  position: relative;
+  z-index: 1;
 }
 
 .file-select-box[data-visible],
@@ -409,11 +467,15 @@
   opacity: 1;
 }
 
-.file-select-box:hover {
-  background: color-mix(in srgb, var(--drive-ui-blue-600) 10%, var(--drive-ui-surface));
+.file-select-box:hover::before {
+  background: var(--select-hover-bg, color-mix(in srgb, var(--drive-ui-blue-600) 10%, var(--drive-ui-surface)));
   border-color: var(--select-hover-border, var(--drive-ui-blue-500));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--drive-ui-blue-600) 12%, transparent);
-  transform: none;
+}
+
+.file-select-box:focus-visible {
+  outline: 2px solid var(--select-focus, var(--ui-focus-outline));
+  outline-offset: 1px;
 }
 
 .file-select-box-indicator {
@@ -429,7 +491,11 @@
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(168px, 188px));
-  justify-content: start;
+}
+
+.drive-parent-card-item {
+  display: flex;
+  min-width: 0;
 }
 
 .drive-virtual-grid-spacer {
@@ -503,12 +569,25 @@
   margin: 0;
   min-height: 0;
   overflow: hidden;
+  position: relative;
   width: 100%;
 }
 
+.drive-card-preview:not([data-has-media="true"]) .drive-item-preview-icon,
+.drive-parent-card-preview > span {
+  align-items: center;
+  background: color-mix(in srgb, currentColor 10%, var(--drive-ui-surface));
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--drive-ui-line));
+  border-radius: var(--radius-lg);
+  display: inline-flex;
+  height: 56px;
+  justify-content: center;
+  width: 56px;
+}
+
 .drive-card-preview .drive-item-preview-media {
-  object-fit: contain;
-  padding: 6px;
+  object-fit: cover;
+  padding: 0;
 }
 
 .drive-card-preview .drive-item-preview-mark,
@@ -530,12 +609,20 @@
 }
 
 .drive-card-select .file-select-box {
-  background: color-mix(in srgb, var(--drive-ui-surface) 94%, transparent);
-  border-color: color-mix(in srgb, var(--drive-ui-muted) 45%, transparent);
+  height: 24px;
+  opacity: 0;
+  width: 24px;
+}
+
+.drive-card-select .file-select-box::before {
   box-shadow: var(--drive-ui-shadow-tight);
   height: 20px;
-  opacity: 0;
   width: 20px;
+}
+
+.drive-card-select .file-select-box:not([aria-checked="true"]):not([aria-checked="mixed"])::before {
+  background: color-mix(in srgb, var(--drive-ui-surface) 94%, transparent);
+  border-color: color-mix(in srgb, var(--drive-ui-muted) 45%, transparent);
 }
 
 .drive-file-card:hover .drive-card-select .file-select-box,
@@ -635,17 +722,28 @@
   color: var(--drive-ui-muted);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   justify-content: center;
   min-height: 280px;
-  padding: 28px 20px;
+  padding: 32px 24px;
   text-align: center;
 }
 
 .drive-empty-state-icon {
   align-items: center;
+  background: var(--drive-ui-surface-soft);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-lg);
   display: inline-flex;
+  height: 40px;
   justify-content: center;
+  opacity: 1;
+  width: 40px;
+}
+
+.drive-empty-state-icon[data-primary="true"] {
+  height: 48px;
+  width: 48px;
 }
 
 .drive-empty-state-icon.is-loading {
@@ -654,35 +752,24 @@
 
 .drive-empty-state-title {
   color: var(--drive-ui-ink);
+  font-size: var(--text-ui-md);
   font-weight: var(--font-weight-semibold);
   line-height: 1.5;
+  max-width: 42ch;
 }
 
 .drive-empty-state-actions {
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 10px;
   justify-content: center;
   margin-top: 4px;
 }
 
-.drive-empty-state-action {
-  align-items: center;
-  color: var(--drive-ui-muted);
-  display: inline-flex;
-  flex-direction: column;
-  font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
-  gap: 5px;
-  line-height: max(1.5em, 16px);
-  min-width: 56px;
-}
-
-.drive-empty-state-action-button.icedr-tool-button {
-  height: 48px;
-  min-width: 48px;
-  width: 48px;
+.drive-empty-state-action-button.icedr-action-button {
+  min-height: 40px;
+  min-width: 112px;
 }
 
 @keyframes drive-empty-state-spin {
@@ -696,14 +783,20 @@
 }
 
 .drive-parent-row-label {
-  color: var(--drive-ui-blue-600);
+  color: var(--drive-ui-blue-text);
 }
 
 @media (max-width: 940px) {
-  .drive-error-banner .icedr-tool-button {
+  .drive-error-banner .icedr-tool-button:not(.icedr-tool-button-labeled) {
     height: 44px;
     min-width: 44px;
     width: 44px;
+  }
+
+  .drive-error-banner .icedr-tool-button.icedr-tool-button-labeled {
+    min-height: 44px;
+    padding-inline: 12px;
+    width: auto;
   }
 
   .drive-files-module .drive-table-shell {
@@ -747,6 +840,10 @@
     display: none;
   }
 
+  .drive-file-meta-size {
+    display: inline;
+  }
+
   .drive-table th,
   .drive-table td {
     height: 68px;
@@ -770,9 +867,11 @@
   }
 
   .drive-file-name-text.drive-file-open-button {
-    align-items: center;
-    display: flex;
+    box-sizing: border-box;
+    display: block;
+    line-height: 28px;
     min-height: 44px;
+    padding-block: 8px;
   }
 
   .drive-file-meta-text {
@@ -820,8 +919,8 @@
     background: transparent;
     border: 0;
     box-shadow: none;
-  transform: none;
-}
+    transform: none;
+  }
 
   .file-select-box > svg,
   .file-select-box-indicator {
@@ -846,6 +945,10 @@
   }
 
   .drive-card-file-name.drive-file-open-button {
+    min-height: 44px;
+  }
+
+  .drive-empty-state-action-button.icedr-action-button {
     min-height: 44px;
   }
 }

@@ -3,10 +3,44 @@
   color: var(--drive-ui-ink);
   display: flex;
   flex-direction: column;
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
+}
+
+.drive-skip-link {
+  background: var(--drive-ui-surface);
+  border: 2px solid var(--ui-focus-outline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--ui-shadow-lg);
+  color: var(--drive-ui-ink);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  left: 12px;
+  line-height: 1.5;
+  padding: 8px 14px;
+  position: fixed;
+  text-decoration: none;
+  top: 12px;
+  z-index: var(--z-toast);
+}
+
+.drive-skip-link:not(:focus-visible) {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.drive-skip-link:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .drive-header {
@@ -22,7 +56,7 @@
   padding: 0 26px 0 0;
   position: sticky;
   top: 0;
-  z-index: 50;
+  z-index: var(--z-header);
 }
 
 .drive-header-brand {
@@ -124,6 +158,18 @@
   min-height: 42px;
   min-width: 0;
   padding: 4px 10px 4px 4px;
+  transition: background-color 150ms var(--drive-ui-ease), border-color 150ms var(--drive-ui-ease), box-shadow 160ms var(--drive-ui-ease);
+}
+
+.drive-account-trigger:hover {
+  background: color-mix(in srgb, var(--drive-ui-surface-soft) 88%, transparent);
+  border-color: var(--drive-ui-line);
+  box-shadow: var(--drive-ui-shadow-tight);
+}
+
+.drive-account-trigger:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .drive-user-avatar {
@@ -134,7 +180,7 @@
 }
 
 .drive-user-avatar-fallback {
-  color: var(--drive-ui-blue-600);
+  color: var(--drive-ui-blue-text);
   font-weight: var(--font-weight-bold);
 }
 
@@ -148,7 +194,7 @@
 .drive-account-name {
   color: var(--drive-ui-ink);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   max-width: 140px;
   line-height: 1.5;
 }
@@ -178,13 +224,15 @@
   position: relative;
 }
 
-.drive-footer-slot {
-  display: none;
-}
-
 .drive-mobile-only,
 .drive-mobile-sidebar {
   display: none;
+}
+
+.drive-shell [inert],
+.drive-shell [inert] * {
+  pointer-events: none;
+  user-select: none;
 }
 
 .drive-shell .icedr-tool-button {

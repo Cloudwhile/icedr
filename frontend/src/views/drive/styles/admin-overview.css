@@ -86,16 +86,6 @@
   position: relative;
 }
 
-.admin-overview-stat-card::after,
-.admin-overview-card::after {
-  border: 1px solid color-mix(in srgb, var(--ui-surface-raised) 58%, transparent);
-  border-radius: inherit;
-  content: "";
-  inset: 1px;
-  pointer-events: none;
-  position: absolute;
-}
-
 button.admin-overview-stat-card:hover {
   border-color: var(--ui-border-strong);
   box-shadow: var(--ui-shadow-card);
@@ -116,42 +106,37 @@ button.admin-overview-stat-card:hover {
 }
 
 .admin-overview-stat-card[data-tone="primary"] {
-  --admin-stat-accent: var(--drive-ui-blue-600);
+  --admin-stat-accent: var(--ui-accent-text);
   --admin-stat-bg: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
-  --admin-stat-border: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
 }
 
 .admin-overview-stat-card[data-tone="success"],
 .admin-overview-stat-card[data-tone="secure"] {
-  --admin-stat-accent: var(--drive-ui-success);
+  --admin-stat-accent: var(--ui-success-text);
   --admin-stat-bg: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
-  --admin-stat-border: color-mix(in srgb, var(--ui-success) 28%, var(--ui-border-default));
 }
 
 .admin-overview-stat-card[data-tone="info"] {
-  --admin-stat-accent: var(--drive-ui-info);
+  --admin-stat-accent: var(--ui-info-text);
   --admin-stat-bg: color-mix(in srgb, var(--ui-info) 10%, var(--ui-surface));
-  --admin-stat-border: color-mix(in srgb, var(--ui-info) 28%, var(--ui-border-default));
 }
 
 .admin-overview-stat-card[data-tone="warning"] {
-  --admin-stat-accent: var(--ui-warning);
+  --admin-stat-accent: var(--ui-warning-text);
   --admin-stat-bg: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-surface));
-  --admin-stat-border: color-mix(in srgb, var(--ui-warning) 28%, var(--ui-border-default));
 }
 
 .admin-overview-stat-card[data-tone="danger"] {
-  --admin-stat-accent: var(--drive-ui-danger);
+  --admin-stat-accent: var(--ui-danger-text);
   --admin-stat-bg: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
-  --admin-stat-border: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border-default));
 }
 
 .admin-overview-stat-icon {
   background: var(--admin-stat-bg, var(--ui-selection));
-  border: 1px solid var(--admin-stat-border, var(--ui-border-default));
+  border: 0;
   border-radius: var(--radius-md);
   box-shadow: none;
-  color: var(--admin-stat-accent, var(--drive-ui-blue-600));
+  color: var(--admin-stat-accent, var(--ui-accent-text));
   grid-area: icon;
   height: 38px;
   margin-top: 1px;
@@ -205,6 +190,7 @@ button.admin-overview-stat-card:hover {
 .admin-overview-stat-card strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xl);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   grid-area: value;
   line-height: max(1.5em, 29px);
@@ -212,8 +198,7 @@ button.admin-overview-stat-card:hover {
 }
 
 .admin-overview-stat-card[data-tone="danger"] strong {
-  font-size: var(--text-ui-lg);
-  line-height: max(1.5em, 26px);
+  color: var(--ui-danger-text);
 }
 
 .admin-overview-card {
@@ -252,7 +237,7 @@ button.admin-overview-stat-card:hover {
 
 .admin-overview-resources .admin-overview-card-header {
   gap: 10px;
-  padding-inline: 18px 16px;
+  padding-inline: 20px;
 }
 
 .admin-overview-resources .admin-overview-card-header > span {
@@ -276,10 +261,10 @@ button.admin-overview-stat-card:hover {
 
 .admin-overview-card-header > span > span:first-child {
   background: var(--ui-selection);
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
+  border: 0;
   border-radius: var(--radius-sm);
   box-sizing: border-box;
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   height: 28px !important;
   width: 28px !important;
 }
@@ -294,7 +279,7 @@ button.admin-overview-stat-card:hover {
   align-items: center;
   background: transparent;
   border: 0;
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   cursor: pointer;
   display: inline-flex;
   font-size: var(--text-ui-xs);
@@ -358,6 +343,11 @@ button.admin-overview-stat-card:hover {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-warning) 12%, transparent);
 }
 
+.admin-distribution-row[data-tone="info"] .admin-distribution-dot {
+  background: var(--drive-ui-info);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-info) 12%, transparent);
+}
+
 .admin-distribution-row span:not(.admin-distribution-dot) {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
@@ -368,24 +358,26 @@ button.admin-overview-stat-card:hover {
 .admin-distribution-row strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
+  text-align: right;
 }
 
 .admin-system-list {
-  padding: 15px 18px 18px;
+  padding: 15px 20px 18px;
 }
 
 .admin-overview-module-state {
   align-items: center;
   background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
   border-bottom: 1px solid color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border-default));
-  color: var(--ui-danger);
+  color: var(--ui-danger-text);
   display: flex;
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
   gap: 7px;
-  padding: 8px 18px;
+  padding: 8px 20px;
   line-height: 1.5;
 }
 
@@ -411,8 +403,9 @@ button.admin-overview-stat-card:hover {
 .admin-system-row strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  max-width: 150px;
+  max-width: 164px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -422,7 +415,7 @@ button.admin-overview-stat-card:hover {
 .admin-system-row strong[data-tone] {
   align-items: center;
   background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border-default);
+  border: 0;
   border-radius: var(--radius-full);
   display: inline-flex;
   min-height: 24px;
@@ -431,14 +424,17 @@ button.admin-overview-stat-card:hover {
 
 .admin-system-row strong[data-tone="success"] {
   background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-success) 28%, var(--ui-border-default));
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-system-row strong[data-tone="warning"] {
   background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-warning) 28%, var(--ui-border-default));
   color: var(--ui-warning-text);
+}
+
+.admin-system-row strong[data-tone="danger"] {
+  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
+  color: var(--ui-danger-text);
 }
 
 .admin-recent-activity-list {
@@ -512,6 +508,7 @@ button.admin-overview-stat-card:hover {
 .admin-recent-activity-row time {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 15px);
   white-space: nowrap;
@@ -532,19 +529,20 @@ button.admin-overview-stat-card:hover {
 .admin-storage-total strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-lg);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 26px);
 }
 
 .admin-storage-total span {
   background: var(--ui-selection);
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
+  border: 0;
   border-radius: var(--radius-full);
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
-  padding: 6px 9px;
+  padding: 5px 10px;
 }
 
 .admin-storage-track {
@@ -611,7 +609,9 @@ button.admin-overview-stat-card:hover {
 .admin-storage-breakdown-copy strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
+  text-align: right;
   white-space: nowrap;
   line-height: 1.5;
 }
@@ -620,6 +620,7 @@ button.admin-overview-stat-card:hover {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
   font-style: normal;
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   min-width: 48px;
   text-align: right;
@@ -848,7 +849,7 @@ button.admin-overview-stat-card:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  padding: 0 2px;
+  padding: 12px 20px 0;
 }
 
 button.admin-overview-stat-card,
@@ -884,6 +885,6 @@ button.admin-overview-stat-card:hover {
 button.admin-overview-stat-card:focus-visible,
 button.admin-distribution-row:focus-visible,
 button.admin-recent-activity-row:focus-visible {
-  outline: 2px solid var(--ui-focus-ring);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
 }

@@ -47,6 +47,7 @@ export function WorkspaceRefreshStatus({
         label={t("app.errorBoundary.retry")}
         onClick={onRetry}
         palette={palette}
+        showLabel
         size="sm"
         visual="surface"
       >

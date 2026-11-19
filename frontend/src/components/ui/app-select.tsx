@@ -16,8 +16,8 @@ export type AppSelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "chil
 };
 
 export function AppSelect({ className, options, palette, style, ...props }: AppSelectProps) {
-  const inputBg = palette.surface1;
-  const inputHoverBg = palette.surface2;
+  const inputBg = palette.controlSurface;
+  const inputHoverBg = palette.surface1;
 
   return (
     <span
@@ -25,13 +25,13 @@ export function AppSelect({ className, options, palette, style, ...props }: AppS
       style={
         {
           "--app-field-bg": inputBg,
-          "--app-field-border": palette.hairline,
-          "--app-field-caret": palette.primaryHover,
+          "--app-field-border": palette.controlBorder,
+          "--app-field-caret": palette.subtle,
           "--app-field-color": palette.ink,
-          "--app-field-focus": palette.primary,
+          "--app-field-focus": palette.focusOutline ?? palette.primary,
           "--app-field-focus-ring": palette.focusRing,
           "--app-field-hover-bg": inputHoverBg,
-          "--app-field-hover-border": palette.hairlineStrong,
+          "--app-field-hover-border": palette.ink,
           ...style,
         } as CSSProperties
       }

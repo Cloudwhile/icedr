@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/ui/action-button";
 import { AppMenu as ActionMenu, type AppMenuItem } from "@/components/ui/app-menu";
 import {
   formatDriveItemModified,
@@ -30,9 +31,11 @@ export function VisitorShareBrowser({
   folderId,
   goUp,
   locale,
+  locked = false,
   onDownloadItem,
   onOpenFolder,
   onPreviewItem,
+  onUnlock,
   palette,
   registeredShare,
   sourceItems,
@@ -48,9 +51,11 @@ export function VisitorShareBrowser({
   folderId: string | null;
   goUp: () => void;
   locale: Locale;
+  locked?: boolean;
   onDownloadItem: (item: DriveItem) => void;
   onOpenFolder: (id: string) => void;
   onPreviewItem: (item: DriveItem) => void;
+  onUnlock?: () => void;
   palette: Palette;
   registeredShare: RegisteredShare;
   sourceItems: DriveItem[];
@@ -125,7 +130,25 @@ export function VisitorShareBrowser({
         <StatusPill palette={palette}>{t("share.itemCountValue", { count: totalItems })}</StatusPill>
       </div>
 
-      {visibleItems.length === 0 ? (
+      {locked ? (
+        <div className="external-share-browser-locked">
+          <span className="external-share-locked-icon" aria-hidden="true">
+            <LocalIcon name="lock" size={22} />
+          </span>
+          <h3>{t("share.lockedTitle")}</h3>
+          <p>{t("share.lockedHint", { count: totalItems })}</p>
+          {onUnlock ? (
+            <ActionButton
+              icon={<LocalIcon name="lock_keyhole" size={16} />}
+              onClick={onUnlock}
+              palette={palette}
+              tone="surface"
+            >
+              {t("share.authenticate")}
+            </ActionButton>
+          ) : null}
+        </div>
+      ) : visibleItems.length === 0 ? (
         <div
           className="external-share-browser-empty"
           style={{
@@ -290,11 +313,26 @@ export function VisitorShareBrowser({
                       palette={palette}
                       disabled={!canOpen}
                       onClick={() => canOpen && onOpenFolder(item.id)}
+                      showLabel={canOpen}
+                      size="sm"
+                      visual={canOpen ? "surface" : "quiet"}
                     >
-                      <LocalIcon name="folder" size={16} />
+                      <LocalIcon name="folder_open" size={16} />
                     </ToolButton>
                   ) : (
                     <>
+                      {allowDownload && available ? (
+                        <ToolButton
+                          label={t("actions.download")}
+                          onClick={() => onDownloadItem(item)}
+                          palette={palette}
+                          showLabel
+                          size="sm"
+                          visual="surface"
+                        >
+                          <LocalIcon name="download" size={15} />
+                        </ToolButton>
+                      ) : null}
                       <ToolButton
                         label={
                           !available && member
@@ -306,6 +344,9 @@ export function VisitorShareBrowser({
                         palette={palette}
                         disabled={!allowPreview || !available}
                         onClick={() => onPreviewItem(item)}
+                        showLabel={allowPreview && available}
+                        size="sm"
+                        visual={allowPreview && available ? "surface" : "quiet"}
                       >
                         <LocalIcon name="visible" size={16} />
                       </ToolButton>
@@ -382,7 +423,7 @@ function VisitorActionsMenu({
       <button
         {...buttonTypeAttr}
         aria-label={t("actions.more")}
-        className="icedr-tool-button icedr-file-menu-trigger icedr-has-hover icedr-has-active icedr-has-focus-visible"
+        className="icedr-tool-button icedr-tool-button-sm icedr-file-menu-trigger icedr-has-hover icedr-has-active icedr-has-focus-visible"
         style={{
           "--tool-color": palette.subtle,
           "--tool-focus": palette.focusRing,

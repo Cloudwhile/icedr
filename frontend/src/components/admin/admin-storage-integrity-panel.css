@@ -55,12 +55,11 @@
 }
 
 .admin-integrity-kicker {
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   display: block;
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-bold);
-  letter-spacing: 0.11em;
+  letter-spacing: var(--tracking-caps);
   line-height: max(1.5em, 15px);
   text-transform: uppercase;
 }
@@ -73,7 +72,7 @@
 }
 
 .admin-integrity-summary > div {
-  border-right: 1px solid var(--drive-ui-line);
+  border-right: 1px solid var(--ui-border-subtle);
   display: grid;
   gap: 5px;
   min-height: 78px;
@@ -100,19 +99,19 @@
 }
 
 .admin-integrity-summary [data-tone="info"] strong {
-  color: var(--drive-ui-info);
+  color: var(--ui-info-text);
 }
 
 .admin-integrity-summary [data-tone="success"] strong {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-integrity-summary [data-tone="warning"] strong {
-  color: var(--drive-ui-warning);
+  color: var(--ui-warning-text);
 }
 
 .admin-integrity-summary [data-tone="danger"] strong {
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-timestamp {
@@ -122,6 +121,7 @@
   color: var(--drive-ui-muted);
   display: flex;
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   gap: 7px;
   min-height: 32px;
@@ -132,7 +132,7 @@
 .admin-integrity-alert,
 .admin-integrity-task-error {
   background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-alert {
@@ -174,9 +174,9 @@
 .admin-integrity-zone-heading > span:first-child {
   align-items: center;
   background: var(--ui-selection);
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 24%, var(--drive-ui-line));
-  border-radius: var(--radius-xs);
-  color: var(--drive-ui-blue-600);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ui-accent-text);
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -230,7 +230,7 @@
 .admin-integrity-target-unavailable {
   align-items: center;
   background: color-mix(in srgb, var(--ui-info) 7%, var(--ui-surface));
-  border: 1px solid color-mix(in srgb, var(--ui-info) 24%, var(--drive-ui-line));
+  border-radius: var(--radius-md);
   color: var(--drive-ui-muted);
   display: flex;
   font-size: var(--text-ui-xs);
@@ -238,12 +238,12 @@
   gap: 8px;
   grid-column: 1 / -1;
   min-height: 42px;
-  padding: 8px 11px;
+  padding: 8px 12px;
   line-height: 1.5;
 }
 
 .admin-integrity-target-unavailable svg {
-  color: var(--drive-ui-info);
+  color: var(--ui-info-text);
   flex: 0 0 auto;
 }
 
@@ -260,10 +260,11 @@
 }
 
 .admin-integrity-confirm input {
-  accent-color: var(--drive-ui-blue-600);
+  accent-color: var(--ui-accent);
+  cursor: pointer;
   flex: 0 0 auto;
-  height: 15px;
-  width: 15px;
+  height: 24px;
+  width: 24px;
 }
 
 .admin-integrity-scope-note {
@@ -302,52 +303,52 @@
 .admin-integrity-task-line > span,
 .admin-integrity-task-line time,
 .admin-integrity-result {
-  border: 1px solid var(--drive-ui-line);
-  border-radius: var(--radius-xs);
+  background: var(--ui-surface-subtle);
+  border-radius: var(--radius-sm);
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 16px);
-  padding: 1px 6px;
+  line-height: max(1.5em, 18px);
+  padding: 2px 8px;
   white-space: nowrap;
 }
 
 .admin-integrity-task-line [data-status="running"],
 .admin-integrity-task-line [data-status="queued"],
 .admin-integrity-result[data-status="mismatch"] {
-  background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-warning) 28%, var(--drive-ui-line));
-  color: var(--drive-ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-surface));
+  color: var(--ui-warning-text);
 }
 
 .admin-integrity-task-line [data-status="completed"],
 .admin-integrity-result[data-status="matched"] {
-  background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-success) 28%, var(--drive-ui-line));
-  color: var(--drive-ui-success);
+  background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
+  color: var(--ui-success-text);
 }
 
 .admin-integrity-task-line [data-status="failed"],
 .admin-integrity-result[data-status="failed"] {
-  background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-danger) 28%, var(--drive-ui-line));
-  color: var(--drive-ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-progress-facts {
-  border: 1px solid var(--drive-ui-line);
+  background: var(--ui-surface-subtle);
+  border-radius: var(--radius-md);
   display: grid;
+  gap: 1px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   min-width: 0;
+  padding: 4px;
 }
 
 .admin-integrity-progress-facts > span {
-  border-right: 1px solid var(--drive-ui-line);
+  border-right: 1px solid var(--ui-border-subtle);
   display: grid;
   gap: 3px;
   min-width: 0;
-  padding: 9px 11px;
+  padding: 8px 11px;
 }
 
 .admin-integrity-progress-facts > span:last-child {
@@ -358,10 +359,10 @@
 .admin-integrity-table small,
 .admin-integrity-history-list small {
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 14px);
+  line-height: max(1.5em, 16px);
 }
 
 .admin-integrity-progress-facts strong {
@@ -400,8 +401,15 @@
 
 .admin-integrity-table-scroll {
   border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-md);
+  max-width: 100%;
   min-width: 0;
   overflow-x: auto;
+}
+
+.admin-integrity-table-scroll:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .admin-integrity-table {
@@ -412,22 +420,27 @@
 
 .admin-integrity-table th,
 .admin-integrity-table td {
-  border-bottom: 1px solid var(--drive-ui-line);
+  border-bottom: 1px solid var(--ui-border-subtle);
   box-sizing: border-box;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 10px 12px;
   text-align: left;
   vertical-align: middle;
+}
+
+.admin-integrity-table th[data-numeric="true"],
+.admin-integrity-table td[data-numeric="true"] {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .admin-integrity-table th {
   background: var(--drive-ui-surface-soft);
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.03em;
-  line-height: max(1.5em, 15px);
+  letter-spacing: var(--tracking-caps);
+  line-height: max(1.5em, 16px);
   text-transform: uppercase;
 }
 
@@ -456,8 +469,9 @@
 .admin-integrity-table time {
   color: var(--drive-ui-ink);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 15px);
+  line-height: max(1.5em, 16px);
 }
 
 .admin-integrity-object {
@@ -474,7 +488,7 @@
 
 .admin-integrity-object-references {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   margin-top: 4px;
   min-width: 0;
 }
@@ -489,8 +503,7 @@
 
 .admin-integrity-object-references small > span {
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 9px;
+  font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
 }
@@ -506,25 +519,24 @@
   align-items: center;
   color: var(--drive-ui-muted);
   display: grid;
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 9px;
+  font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
-  gap: 2px 4px;
+  gap: 2px 5px;
   grid-template-columns: 12px minmax(0, 1fr);
-  line-height: max(1.5em, 13px);
+  line-height: max(1.5em, 15px);
   min-width: 0;
 }
 
 .admin-integrity-acknowledged svg {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
   grid-row: 1 / span 2;
 }
 
 .admin-integrity-acknowledged time {
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 9px;
-  line-height: max(1.5em, 12px);
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: max(1.5em, 15px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -533,21 +545,24 @@
 .admin-integrity-result-actions {
   align-items: center;
   display: flex;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-end;
 }
 
 .admin-integrity-history-list {
   border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-md);
   display: grid;
   min-width: 0;
+  overflow: hidden;
 }
 
 .admin-integrity-history-list > button {
   align-items: center;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--drive-ui-line);
+  border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--drive-ui-muted);
   cursor: pointer;
   display: grid;
@@ -556,7 +571,7 @@
   grid-template-columns: 28px minmax(140px, 1fr) auto auto auto 16px;
   min-height: 48px;
   min-width: 0;
-  padding: 7px 10px;
+  padding: 8px 12px;
   text-align: left;
   transition: background 140ms var(--drive-ui-ease);
 }
@@ -571,7 +586,7 @@
 }
 
 .admin-integrity-history-list > button:focus-visible {
-  outline: 2px solid var(--ui-focus-ring);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: -2px;
 }
 
@@ -582,8 +597,8 @@
 
 .admin-integrity-history-list > button > span:nth-child(n + 3),
 .admin-integrity-history-list strong {
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   white-space: nowrap;
   line-height: 1.5;
@@ -592,8 +607,8 @@
 .admin-integrity-history-icon {
   align-items: center;
   background: var(--drive-ui-surface-soft);
-  border: 1px solid var(--drive-ui-line);
-  border-radius: var(--radius-xs);
+  border: 0;
+  border-radius: var(--radius-sm);
   display: inline-flex;
   height: 26px;
   justify-content: center;
@@ -601,41 +616,23 @@
 }
 
 .admin-integrity-history-icon[data-status="completed"] {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-integrity-history-icon[data-status="failed"] {
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-history-icon[data-status="running"],
 .admin-integrity-history-icon[data-status="queued"],
 .admin-integrity-history-icon[data-status="mismatch"] {
-  color: var(--drive-ui-warning);
+  color: var(--ui-warning-text);
 }
 
 .admin-integrity-pagination {
-  align-items: center;
-  border-top: 1px solid var(--drive-ui-line);
-  display: flex;
-  justify-content: space-between;
+  border-top: 1px solid var(--ui-border-subtle);
   margin-top: 10px;
-  min-height: 38px;
-  padding-top: 8px;
-}
-
-.admin-integrity-pagination > span {
-  color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-bold);
-  line-height: 1.5;
-}
-
-.admin-integrity-pagination > div {
-  display: flex;
-  gap: 4px;
+  padding-top: 10px;
 }
 
 @media (max-width: 1120px) {
@@ -649,7 +646,59 @@
   }
 
   .admin-integrity-table {
-    min-width: 920px;
+    min-width: 900px;
+  }
+}
+
+@media (max-width: 780px) {
+  .admin-integrity-table-scroll {
+    border: 0;
+    overflow-x: visible;
+  }
+
+  .admin-integrity-table,
+  .admin-integrity-table tbody {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .admin-integrity-table thead {
+    display: none;
+  }
+
+  .admin-integrity-table tr {
+    background: var(--ui-surface);
+    border: 1px solid var(--drive-ui-line);
+    border-radius: var(--radius-md);
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .admin-integrity-table td,
+  .admin-integrity-table td[data-numeric="true"] {
+    border-bottom: 0;
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  .admin-integrity-table td::before {
+    color: var(--drive-ui-muted);
+    content: attr(data-label);
+    display: block;
+    font-size: var(--text-ui-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.5;
+  }
+
+  .admin-integrity-result-actions {
+    justify-content: flex-start;
   }
 }
 
@@ -660,7 +709,7 @@
   }
 
   .admin-integrity-summary > div {
-    border-bottom: 1px solid var(--drive-ui-line);
+    border-bottom: 1px solid var(--ui-border-subtle);
   }
 
   .admin-integrity-summary > div:nth-child(2n) {
@@ -705,7 +754,7 @@
   }
 
   .admin-integrity-progress-facts > span {
-    border-bottom: 1px solid var(--drive-ui-line);
+    border-bottom: 1px solid var(--ui-border-subtle);
   }
 
   .admin-integrity-progress-facts > span:nth-child(2n) {
@@ -742,32 +791,28 @@
   }
 
   .admin-integrity-history-list > button {
-    grid-template-columns: 26px minmax(0, 1fr) 16px;
-  }
-
-  .admin-integrity-history-list > button > strong {
-    display: none;
+    grid-template-columns: 26px minmax(0, 1fr) auto 16px;
   }
 }
 
 .admin-integrity-submit[data-scope="global"] {
-  background: color-mix(in srgb, var(--ui-danger) 5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, var(--drive-ui-line));
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-default);
   border-radius: var(--radius-md);
   padding: 12px;
 }
 
 .admin-integrity-submit[data-scope="global"] .admin-integrity-confirm {
-  color: var(--drive-ui-danger);
+  color: var(--ui-text-secondary);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: var(--text-ui-sm-line-height);
 }
 
-.admin-integrity-submit[data-scope="global"] .admin-integrity-confirm input {
-  accent-color: var(--ui-danger);
+.admin-integrity-submit[data-scope="global"] .admin-integrity-confirm svg {
+  color: var(--ui-info-text);
 }
-.admin-integrity-submit[data-scope="global"] .icedr-tool-button {
-  border-color: color-mix(in srgb, var(--ui-danger) 35%, var(--drive-ui-line));
-  color: var(--ui-danger);
+
+.admin-integrity-submit[data-scope="global"] .admin-integrity-confirm input {
+  accent-color: var(--ui-accent);
 }

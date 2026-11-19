@@ -35,28 +35,29 @@ export function ExternalShareSidePanel({
   const rootSize = formatFileSize(collectionItems.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0) || null, locale);
   const createdAt = formatAbsoluteDate(registeredShare.createdAt, locale, timeZone);
   const lastAccessAt = registeredShare.lastAccessAt ? formatAbsoluteDate(registeredShare.lastAccessAt, locale, timeZone) : "--";
+  const formattedSessionLabel = formatSessionLimitLabel(experience.sessionLabel, t);
 
   return (
     <aside className="external-share-side-panel">
       <section className="external-share-side-card">
         <div className="external-share-side-card-heading">
-          <LocalIcon name="shield" size={17} />
-          <span>{t("share.visitorPolicy")}</span>
+          <LocalIcon name="lock_keyhole" size={17} />
+          <h2>{t("share.visitorPolicy")}</h2>
         </div>
         <div className="external-share-policy-grid">
           <InfoChip icon="mail" label={experience.label} />
           <InfoChip icon="clock" label={t("admin.waitValue", { seconds: experience.waitSeconds })} />
-          <InfoChip icon="download" label={experience.sessionLabel} />
-          <InfoChip icon="time" label={experience.hasSpeedLimit ? experience.speedLabel : t("share.unlimited")} />
+          <InfoChip icon="download" label={formattedSessionLabel} />
+          <InfoChip icon="activity" label={experience.hasSpeedLimit ? experience.speedLabel : t("share.unlimited")} />
           <InfoChip icon="visible" label={registeredShare.allowPreview ? t("share.allowPreview") : t("preview.unsupportedHint")} />
-          <InfoChip icon="download" label={registeredShare.allowDownload ? t("share.allowDownload") : t("share.downloadBlocked")} />
+          <InfoChip icon={registeredShare.allowDownload ? "tick" : "ban"} label={registeredShare.allowDownload ? t("share.allowDownload") : t("share.downloadBlocked")} />
         </div>
       </section>
 
       <section className="external-share-side-card">
         <div className="external-share-side-card-heading">
           <LocalIcon name="user_group" size={17} />
-          <span>{t("share.shareInformation")}</span>
+          <h2>{t("share.shareInformation")}</h2>
         </div>
         <div className="external-share-fact-list">
           <FactRow label={t("settings.fileCount")} value={String(registeredShare.contentSummary?.fileCount ?? totalItems)} />
@@ -79,7 +80,7 @@ export function ExternalShareSidePanel({
   );
 }
 
-function InfoChip({ icon, label }: { icon: "clock" | "download" | "mail" | "time" | "visible"; label: string }) {
+function InfoChip({ icon, label }: { icon: "activity" | "ban" | "clock" | "download" | "mail" | "tick" | "visible"; label: string }) {
   return (
     <span className="external-share-info-chip">
       <LocalIcon name={icon} size={14} />
@@ -95,4 +96,19 @@ function FactRow({ label, value }: { label: string; value: string }) {
       <span className="icedr-truncate">{value || "--"}</span>
     </div>
   );
+}
+
+function formatSessionLimitLabel(
+  sessionLabel: string,
+  t: ReturnType<typeof useTranslations>,
+) {
+  const trimmed = sessionLabel.trim();
+  if (!trimmed) return t("share.noDownloadLimit");
+  if (/^\d+$/.test(trimmed)) {
+    const count = Number(trimmed);
+    return count > 0
+      ? t("share.downloadLimitValue", { count })
+      : t("share.noDownloadLimit");
+  }
+  return trimmed;
 }

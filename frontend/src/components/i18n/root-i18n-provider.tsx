@@ -1,14 +1,36 @@
-import { useMemo, useState, type ReactNode } from "react";
-import type { Locale } from "@/features/file/model";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { getIntlLocale, type Locale } from "@/features/file/model";
 import { getMessages } from "@/i18n/messages";
 import { I18nProvider } from "@/i18n/react";
 
 const localeStorageKey = "icedr.ui.locale";
+export const localeChangeEventName = "icedr:locale-change";
 
 export function RootI18nProvider({ children }: { children: ReactNode }) {
-  const [locale] = useState<Locale>(resolveInitialLocale);
+  const [locale, setLocale] = useState<Locale>(resolveInitialLocale);
   const [timeZone] = useState(resolveInitialTimeZone);
   const messages = useMemo(() => getMessages(locale), [locale]);
+
+  useEffect(() => {
+    document.documentElement.lang = getIntlLocale(locale);
+  }, [locale]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncLocale = (event?: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === "string" && event.detail.trim()) {
+        setLocale(event.detail);
+        return;
+      }
+      setLocale(resolveInitialLocale());
+    };
+    window.addEventListener(localeChangeEventName, syncLocale);
+    window.addEventListener("storage", syncLocale);
+    return () => {
+      window.removeEventListener(localeChangeEventName, syncLocale);
+      window.removeEventListener("storage", syncLocale);
+    };
+  }, []);
 
   return (
     <I18nProvider locale={locale} messages={messages} timeZone={timeZone}>
@@ -31,7 +53,7 @@ function readStoredLocale(): Locale | null {
 
   try {
     const value = window.localStorage.getItem(localeStorageKey);
-    return value === "en" || value === "zh" ? value : null;
+    return value && value.trim().length > 0 ? value : null;
   } catch {
     return null;
   }

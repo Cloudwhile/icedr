@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import { AppMenu } from "@/components/ui/app-menu";
 import { OAuthProviderMark } from "@/components/ui/oauth-provider-mark";
 import type { OAuthProviderTemplate } from "@/extensions/oauth/provider-catalog";
 import type { Palette } from "@/features/file/model";
@@ -129,17 +130,28 @@ export function OAuthProviderGroup({
           </div>
           {providers.length === 0 ? (
             <div className="drive-oauth-table-empty" role="row">
-              <div role="cell" style={{ alignItems: "center", display: "flex", gap: "8px" }}>
+              <div
+                role="cell"
+                style={{ alignItems: "center", display: "flex", gap: "8px" }}
+              >
                 <span>{t("admin.oauthProviderEmpty")}</span>
                 <ToolButton
+                  showLabel
                   disabled={savingKey !== null}
-                  label={t(onResetFilters ? "audit.resetFilters" : "admin.oauthAddProvider")}
+                  label={t(
+                    onResetFilters
+                      ? "audit.resetFilters"
+                      : "admin.oauthAddProvider",
+                  )}
                   onClick={onResetFilters ?? onCreate}
                   palette={palette}
                   tone={onResetFilters ? "neutral" : "accent"}
                   visual="surface"
                 >
-                  <LocalIcon name={onResetFilters ? "cross" : "plus"} size={16} />
+                  <LocalIcon
+                    name={onResetFilters ? "undo" : "plus"}
+                    size={16}
+                  />
                 </ToolButton>
               </div>
             </div>
@@ -260,8 +272,8 @@ function OAuthProviderRow({
         data-label={t("admin.oauthActions")}
         role="cell"
       >
-        <span className="drive-oauth-action-group">
         <ToolButton
+          showLabel
           disabled={busy}
           label={t("actions.edit")}
           onClick={onEdit}
@@ -271,27 +283,15 @@ function OAuthProviderRow({
         >
           <LocalIcon name="pencil" size={16} />
         </ToolButton>
-        <ToolButton
-          disabled={busy}
-          label={t("actions.copy")}
-          onClick={onDuplicate}
-          palette={palette}
-          size="sm"
-          visual="surface"
-        >
-          <LocalIcon name="copy" size={16} />
-        </ToolButton>
-        </span>
-        <span className="drive-oauth-action-group drive-oauth-action-group-risk">
         {provider.enabled ? (
           <ToolButton
+            showLabel
             disabled={protectedActive || busy}
-            isPending={savingKey === `deactivate:${provider.id}`}
-            label={
-              protectedActive
-                ? t("admin.oauthLastActiveRequired")
-                : t("admin.oauthDeactivate")
+            disabledReason={
+              protectedActive ? t("admin.oauthLastActiveRequired") : undefined
             }
+            isPending={savingKey === `deactivate:${provider.id}`}
+            label={t("admin.oauthDeactivate")}
             onClick={onDeactivate}
             palette={palette}
             size="sm"
@@ -302,7 +302,11 @@ function OAuthProviderRow({
           </ToolButton>
         ) : (
           <ToolButton
+            showLabel
             disabled={!provider.configured || busy}
+            disabledReason={
+              !provider.configured ? t("admin.oauthConfigRequired") : undefined
+            }
             isPending={savingKey === `activate:${provider.id}`}
             label={t("admin.oauthActivate")}
             onClick={onActivate}
@@ -314,23 +318,40 @@ function OAuthProviderRow({
             <LocalIcon name="power" size={16} />
           </ToolButton>
         )}
-        <ToolButton
-          disabled={protectedActive || busy}
-          isPending={savingKey === `delete:${provider.id}`}
-          label={
-            protectedActive
-              ? t("admin.oauthLastActiveRequired")
-              : t("actions.deletePermanently")
-          }
-          onClick={onDelete}
+        <AppMenu
+          ariaLabel={`${provider.displayName}: ${t("actions.more")}`}
+          items={[
+            {
+              disabled: busy,
+              icon: <LocalIcon name="copy" size={15} />,
+              label: t("actions.copy"),
+              onClick: onDuplicate,
+              value: "duplicate",
+            },
+            {
+              disabled: protectedActive || busy,
+              icon: <LocalIcon name="trash" size={15} />,
+              label: protectedActive
+                ? t("admin.oauthLastActiveRequired")
+                : t("actions.deletePermanently"),
+              onClick: onDelete,
+              separatorBefore: true,
+              tone: "danger",
+              value: "delete",
+            },
+          ]}
           palette={palette}
-          size="sm"
-          tone="danger"
-          visual="surface"
         >
-          <LocalIcon name="trash" size={16} />
-        </ToolButton>
-        </span>
+          <ToolButton
+            disabled={busy}
+            label={t("actions.more")}
+            palette={palette}
+            size="sm"
+            visual="surface"
+          >
+            <LocalIcon name="menu7" size={16} />
+          </ToolButton>
+        </AppMenu>
       </span>
     </div>
   );

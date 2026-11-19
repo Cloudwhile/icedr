@@ -18,24 +18,32 @@ export type AppTextareaProps = ComponentProps<typeof TextArea> & {
 };
 
 function fieldStyle(palette: Palette, invalid?: boolean): CSSProperties {
-  const inputBg = palette.surface1;
-  const inputHoverBg = palette.surface2;
+  const inputBg = palette.controlSurface;
+  const inputHoverBg = palette.surface1;
 
   return {
     "--app-field-bg": inputBg,
-    "--app-field-border": invalid ? palette.danger : palette.hairline,
+    "--app-field-border": invalid ? palette.danger : palette.controlBorder,
     "--app-field-color": palette.ink,
-    "--app-field-focus": invalid ? palette.danger : palette.primary,
+    "--app-field-focus": invalid ? palette.danger : (palette.focusOutline ?? palette.primary),
     "--app-field-focus-ring": invalid ? palette.dangerRing : palette.focusRing,
     "--app-field-hover-bg": inputHoverBg,
-    "--app-field-hover-border": invalid ? palette.danger : palette.hairlineStrong,
-    "--app-field-caret": palette.primaryHover,
+    "--app-field-hover-border": invalid ? palette.danger : palette.ink,
+    "--app-field-caret": palette.primaryText ?? palette.primaryHover,
   } as CSSProperties;
 }
 
 export function AppInput(props: AppInputProps) {
   if (props.type === "password") {
-    return <PasswordField disabled={props.disabled}>{(visible) => <InputField {...props} type={visible ? "text" : "password"} />}</PasswordField>;
+    return (
+      <PasswordField
+        disabled={props.disabled}
+        invalid={props.invalid || Boolean(props["aria-invalid"])}
+        style={{ ...fieldStyle(props.palette, props.invalid), ...props.style }}
+      >
+        {(visible) => <InputField {...props} type={visible ? "text" : "password"} />}
+      </PasswordField>
+    );
   }
   return <InputField {...props} />;
 }

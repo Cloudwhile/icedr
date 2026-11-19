@@ -26,16 +26,18 @@ export function ShareDetailsPanel({
 }) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [state, setState] = useState<{
     error: boolean;
+    nonce: number;
     share: RegisteredShare | null;
     token: string;
-  }>({ error: false, share: null, token: "" });
+  }>({ error: false, nonce: 0, share: null, token: "" });
   const [memberLimit, setMemberLimit] = useState({
     count: memberPageSize,
     token: "",
   });
-  const loading = state.token !== token;
+  const loading = state.token !== token || state.nonce !== reloadNonce;
   const share = loading ? null : state.share;
   const visibleMemberCount =
     memberLimit.token === token ? memberLimit.count : memberPageSize;
@@ -51,16 +53,16 @@ export function ShareDetailsPanel({
     void fetchRegisteredShareManagement(token)
       .then((result) => {
         if (!cancelled) {
-          setState({ error: !result, share: result ?? null, token });
+          setState({ error: !result, nonce: reloadNonce, share: result ?? null, token });
         }
       })
       .catch(() => {
-        if (!cancelled) setState({ error: true, share: null, token });
+        if (!cancelled) setState({ error: true, nonce: reloadNonce, share: null, token });
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [reloadNonce, token]);
 
   return (
     <aside
@@ -79,14 +81,24 @@ export function ShareDetailsPanel({
       </header>
 
       {loading ? (
-        <div className="share-details-state">
+        <div aria-label={t("app.loading")} aria-live="polite" className="share-details-state" role="status">
           <LoadingSpinner palette={palette} size={18} />
         </div>
       ) : state.error || !share ? (
-        <div className="share-details-state">
+        <div className="share-details-state" role="alert">
           <StatusPill palette={palette} tone="risk">
             {t("share.detailsLoadFailed")}
           </StatusPill>
+          <ToolButton
+            label={t("transfers.retry")}
+            onClick={() => setReloadNonce((current) => current + 1)}
+            palette={palette}
+            showLabel
+            size="sm"
+            visual="surface"
+          >
+            <LocalIcon name="refresh" size={15} />
+          </ToolButton>
         </div>
       ) : (
         <div className="share-details-body">

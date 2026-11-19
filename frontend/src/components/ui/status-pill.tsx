@@ -20,8 +20,8 @@ function getStatusPillColors(tone: StatusPillTone, palette: Palette) {
       accent: palette.danger,
       bg: `color-mix(in srgb, ${palette.danger} 9%, ${palette.surface1})`,
       borderColor: `color-mix(in srgb, ${palette.danger} 32%, ${palette.hairline})`,
-      color: palette.danger,
-      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.danger} 8%, #ffffff)`,
+      color: palette.dangerText ?? "var(--ui-danger-text)",
+      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.danger} 8%, ${palette.surface3})`,
     };
   }
 
@@ -31,7 +31,7 @@ function getStatusPillColors(tone: StatusPillTone, palette: Palette) {
       bg: `color-mix(in srgb, ${palette.success} 9%, ${palette.surface1})`,
       borderColor: `color-mix(in srgb, ${palette.success} 30%, ${palette.hairline})`,
       color: "var(--ui-success-text)",
-      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.success} 8%, #ffffff)`,
+      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.success} 8%, ${palette.surface3})`,
     };
   }
 
@@ -40,8 +40,8 @@ function getStatusPillColors(tone: StatusPillTone, palette: Palette) {
       accent: palette.primary,
       bg: `color-mix(in srgb, ${palette.primary} 9%, ${palette.surface1})`,
       borderColor: `color-mix(in srgb, ${palette.primary} 30%, ${palette.hairline})`,
-      color: palette.primaryHover,
-      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.primaryHover} 8%, #ffffff)`,
+      color: palette.primaryText ?? "var(--ui-accent-text)",
+      shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.primaryHover} 8%, ${palette.surface3})`,
     };
   }
 
@@ -50,7 +50,7 @@ function getStatusPillColors(tone: StatusPillTone, palette: Palette) {
     bg: `color-mix(in srgb, ${palette.surface1} 84%, ${palette.surface3})`,
     borderColor: `color-mix(in srgb, ${palette.hairlineStrong} 52%, ${palette.hairline})`,
     color: palette.muted,
-    shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.ink} 3%, #ffffff)`,
+    shadow: `inset 0 1px 0 color-mix(in srgb, ${palette.ink} 3%, ${palette.surface3})`,
   };
 }
 

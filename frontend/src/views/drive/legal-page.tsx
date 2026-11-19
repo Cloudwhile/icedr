@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import type { CSSProperties } from "react";
 import type { Palette } from "@/features/file/model";
 import {
   getLegalDocument,
@@ -19,203 +20,316 @@ import { LocalizedDriveShell, type DriveShellState } from "./drive-shell";
 import { LegalFooter } from "./legal-footer";
 import { LocalIcon } from "./drive-primitives";
 import { PublicPageNav } from "./public-page-nav";
+
 const orderedLegalLocales: LegalTextLocale[] = ["zh", "en"];
+
 export function LegalPageRoute({
-  documentKey
+  documentKey,
 }: {
   documentKey: LegalDocumentKey;
 }) {
-  return <LocalizedDriveShell>
+  return (
+    <LocalizedDriveShell>
       {shellState => <LegalPage {...shellState} documentKey={documentKey} />}
-    </LocalizedDriveShell>;
+    </LocalizedDriveShell>
+  );
 }
+
 function LegalPage({
   documentKey,
   locale,
   palette,
   setThemeMode,
   siteSettings,
-  themeMode
+  themeMode,
 }: {
   documentKey: LegalDocumentKey;
 } & DriveShellState) {
   const t = useTranslations();
   const primaryLanguage = getLegalTextLocale(locale);
-  return <div style={{
-    display: "flex",
-    height: "100dvh",
-    flexDirection: "column",
-    overflow: "hidden",
-    background: "transparent",
-    color: palette.ink,
-    fontSize: "var(--text-ui-base)",
-    letterSpacing: "0px"
-  }}>
-      <PublicPageNav palette={palette} setThemeMode={setThemeMode} siteSettings={siteSettings} themeMode={themeMode} />
 
-      <main style={{
-      flex: "1 1 auto",
-      minHeight: "0px",
-      overflowY: "auto",
-      overscrollBehavior: "contain"
-    }}>
-        <div className="icedr-r-padding-inline icedr-r-padding-block" style={{
-        width: "100%",
-        maxWidth: "1120px",
-        marginInline: "auto",
-        boxSizing: "border-box",
-        "--r-padding-inline-base": "16px",
-        "--r-padding-inline-md": "28px",
-        "--r-padding-inline-xl": "32px",
-        "--r-padding-block-base": "24px",
-        "--r-padding-block-md": "36px"
-      } as React.CSSProperties}>
-          <div style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "28px"
-        }}>
-            <div style={{
-            borderBottomWidth: "1px",
-            borderColor: palette.hairline,
-            paddingBottom: "24px"
-          }}>
-              <div style={{
-              alignItems: "center",
+  return (
+    <div
+      style={{
+        display: "flex",
+        minHeight: "100dvh",
+        flexDirection: "column",
+        overflowX: "clip",
+        background: "transparent",
+        color: palette.ink,
+        fontSize: "var(--text-ui-base)",
+        letterSpacing: "0px",
+      }}
+    >
+      <PublicPageNav
+        palette={palette}
+        setThemeMode={setThemeMode}
+        siteSettings={siteSettings}
+        themeMode={themeMode}
+      />
+
+      <main
+        id="main-content"
+        style={{
+          flex: "1 1 auto",
+          minHeight: "0px",
+        }}
+      >
+        <div
+          className="icedr-r-padding-inline icedr-r-padding-block"
+          style={
+            {
+              width: "100%",
+              maxWidth: "1120px",
+              marginInline: "auto",
+              boxSizing: "border-box",
+              "--r-padding-inline-base": "var(--space-4)",
+              "--r-padding-inline-md": "28px",
+              "--r-padding-inline-xl": "var(--space-8)",
+              "--r-padding-block-base": "var(--space-6)",
+              "--r-padding-block-md": "36px",
+            } as CSSProperties
+          }
+        >
+          <div
+            style={{
               display: "flex",
-              gap: "8px",
-              color: palette.primaryHover,
-              marginBottom: "12px"
-            }}>
-                <LocalIcon name={documentKey === "terms" ? "document" : "shield"} size={18} />
-                <span style={{
-                fontSize: "var(--text-ui-xs)",
-                fontWeight: "var(--font-weight-bold)",
-                textTransform: "uppercase"
-              }}>
+              flexDirection: "column",
+              gap: "28px",
+            }}
+          >
+            <header
+              style={{
+                borderBottomWidth: "1px",
+                borderColor: palette.hairline,
+                paddingBottom: "var(--space-6)",
+              }}
+            >
+              <div
+                style={{
+                  alignItems: "center",
+                  display: "flex",
+                  gap: "var(--space-2)",
+                  color: palette.primaryText ?? palette.primaryHover,
+                  marginBottom: "var(--space-3)",
+                }}
+              >
+                <LocalIcon
+                  name={documentKey === "terms" ? "document" : "lock_keyhole"}
+                  size={18}
+                />
+                <span
+                  style={{
+                    fontSize: "var(--text-ui-xs)",
+                    fontWeight: "var(--font-weight-bold)",
+                    letterSpacing: "var(--tracking-caps)",
+                    textTransform: "uppercase",
+                  }}
+                >
                   {t("legal.sectionLabel")}
                 </span>
               </div>
-              <h1 style={{
-              fontSize: "var(--text-ui-2xl)",
-              fontWeight: "var(--font-weight-bold)",
-              lineHeight: 1.5,
-              letterSpacing: "0px",
-              maxWidth: "820px"
-            }}>
+              <h1
+                style={{
+                  fontSize: "var(--text-ui-2xl)",
+                  fontWeight: "var(--font-weight-bold)",
+                  lineHeight: "var(--text-ui-2xl-line-height)",
+                  letterSpacing: "0px",
+                  margin: 0,
+                  maxWidth: "65ch",
+                }}
+              >
                 {t(getLegalDocumentTitleKey(documentKey, primaryLanguage))}
               </h1>
-              <span style={{
-              marginTop: "12px",
-              color: palette.subtle,
-              maxWidth: "820px",
-              lineHeight: "1.7"
-            }}>
+              <p
+                style={{
+                  margin: "12px 0 0",
+                  color: palette.subtle,
+                  maxWidth: "65ch",
+                  lineHeight: 1.7,
+                }}
+              >
                 {t(getLegalDocumentSubtitleKey(documentKey, primaryLanguage))}
-              </span>
-            </div>
+              </p>
+            </header>
 
             <LegalDocumentColumns documentKey={documentKey} palette={palette} />
           </div>
         </div>
-
-        <LegalFooter locale={locale} palette={palette} siteName={siteSettings.siteName} />
       </main>
-    </div>;
+
+      <LegalFooter
+        locale={locale}
+        palette={palette}
+        siteName={siteSettings.siteName}
+      />
+    </div>
+  );
 }
+
 export function LegalDocumentColumns({
   documentKey,
-  palette
+  palette,
 }: {
   documentKey: LegalDocumentKey;
   palette: Palette;
 }) {
   const document = getLegalDocument(documentKey);
   const t = useTranslations();
-  const readLegalMessage = (language: LegalTextLocale, key: string) => translateLocaleMessage(language, key);
-  return <div className="icedr-r-grid-template-columns icedr-r-gap" style={{
-    display: "grid",
-    "--r-grid-template-columns-base": "1fr",
-    "--r-grid-template-columns-lg": "1fr 1fr",
-    "--r-gap-base": "24px",
-    "--r-gap-lg": "32px",
-    alignItems: "start"
-  } as React.CSSProperties}>
-      {orderedLegalLocales.map(language => {
-      return <div key={language} lang={language === "zh" ? "zh-CN" : "en"} style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "20px",
-        minWidth: "0px"
-      }}>
-            <div>
-              <span style={{
-            color: palette.tertiary,
-            fontSize: "var(--text-ui-xs)",
-            fontWeight: "var(--font-weight-bold)",
-            textTransform: "uppercase"
-          }}>
-                {t(`legal.language.${language}`)}
-              </span>
-              <h2 style={{
-            marginTop: "4px",
-            // Preserve the legal document heading's existing line breaks.
-            fontSize: "calc(var(--text-ui-xl) - 2px)",
-            fontWeight: "var(--font-weight-bold)",
-            lineHeight: 1.5
-          }}>
-                {readLegalMessage(language, getLegalDocumentTitleKey(documentKey, language))}
-              </h2>
-              <span style={{
-            marginTop: "8px",
-            color: palette.subtle,
-            fontSize: "var(--text-ui-sm)"
-          }}>
-                {t(`legal.effectiveDate.${language}`)}: {readLegalMessage(language, getLegalDocumentEffectiveDateKey(documentKey, language))}
-              </span>
-            </div>
+  const readLegalMessage = (language: LegalTextLocale, key: string) =>
+    translateLocaleMessage(language, key);
 
-            <div style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "12px",
-          color: palette.ink,
-          lineHeight: "1.78"
-        }}>
-              {Array.from({ length: document.introCount }).map((_, index) => {
-            const key = getLegalDocumentIntroKey(documentKey, language, index);
-            return <span key={key}>{readLegalMessage(language, key)}</span>;
-          })}
-            </div>
-
-            {document.sections.map(section => <div key={section.index} style={{
-          borderTopWidth: "1px",
-          borderColor: palette.hairline,
-          paddingTop: "16px"
-        }}>
-                <h3 style={{
-            fontSize: "var(--text-ui-md)",
-            fontWeight: "var(--font-weight-bold)",
-            lineHeight: 1.5
-          }}>
-                  {readLegalMessage(language, getLegalDocumentSectionTitleKey(documentKey, language, section.index))}
-                </h3>
-                <div style={{
+  return (
+    <div
+      className="icedr-r-grid-template-columns icedr-r-gap"
+      style={
+        {
+          display: "grid",
+          "--r-grid-template-columns-base": "1fr",
+          "--r-grid-template-columns-lg": "1fr 1fr",
+          "--r-gap-base": "var(--space-6)",
+          "--r-gap-lg": "var(--space-8)",
+          alignItems: "start",
+        } as CSSProperties
+      }
+    >
+      {orderedLegalLocales.map(language => (
+        <article
+          key={language}
+          lang={language === "zh" ? "zh-CN" : "en"}
+          style={{
             display: "flex",
             flexDirection: "column",
-            gap: "12px",
-            marginTop: "12px",
-            color: palette.subtle,
-            lineHeight: "1.78"
-          }}>
-                  {Array.from({ length: section.bodyCount }).map((_, bodyIndex) => {
-              const key = getLegalDocumentSectionBodyKey(documentKey, language, section.index, bodyIndex);
-              return <span key={key}>{readLegalMessage(language, key)}</span>;
+            gap: "var(--space-5)",
+            minWidth: "0px",
+          }}
+        >
+          <div>
+            <span
+              style={{
+                color: palette.subtle,
+                display: "block",
+                fontSize: "var(--text-ui-xs)",
+                fontWeight: "var(--font-weight-bold)",
+                letterSpacing: "var(--tracking-caps)",
+                textTransform: "uppercase",
+              }}
+            >
+              {t(`legal.language.${language}`)}
+            </span>
+            <h2
+              style={{
+                margin: "4px 0 0",
+                // Preserve the legal document heading's existing line breaks.
+                fontSize: "calc(var(--text-ui-xl) - 2px)",
+                fontWeight: "var(--font-weight-bold)",
+                lineHeight: 1.4,
+                maxWidth: "65ch",
+              }}
+            >
+              {readLegalMessage(
+                language,
+                getLegalDocumentTitleKey(documentKey, language),
+              )}
+            </h2>
+            <p
+              style={{
+                margin: "8px 0 0",
+                color: palette.subtle,
+                fontSize: "var(--text-ui-sm)",
+                lineHeight: 1.5,
+                maxWidth: "65ch",
+              }}
+            >
+              {t(`legal.effectiveDate.${language}`)}:{" "}
+              {readLegalMessage(
+                language,
+                getLegalDocumentEffectiveDateKey(documentKey, language),
+              )}
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-3)",
+              color: palette.ink,
+              lineHeight: 1.75,
+            }}
+          >
+            {Array.from({ length: document.introCount }).map((_, index) => {
+              const key = getLegalDocumentIntroKey(
+                documentKey,
+                language,
+                index,
+              );
+              return (
+                <p key={key} style={{ margin: 0, maxWidth: "65ch" }}>
+                  {readLegalMessage(language, key)}
+                </p>
+              );
             })}
-                </div>
-              </div>)}
-          </div>;
-    })}
-    </div>;
+          </div>
+
+          {document.sections.map(section => (
+            <section
+              key={section.index}
+              style={{
+                borderTopWidth: "1px",
+                borderColor: palette.hairline,
+                paddingTop: "var(--space-4)",
+              }}
+            >
+              <h3
+                style={{
+                  margin: 0,
+                  fontSize: "var(--text-ui-md)",
+                  fontWeight: "var(--font-weight-bold)",
+                  lineHeight: 1.45,
+                  maxWidth: "65ch",
+                }}
+              >
+                {readLegalMessage(
+                  language,
+                  getLegalDocumentSectionTitleKey(
+                    documentKey,
+                    language,
+                    section.index,
+                  ),
+                )}
+              </h3>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "var(--space-3)",
+                  marginTop: "var(--space-3)",
+                  color: palette.subtle,
+                  lineHeight: 1.75,
+                }}
+              >
+                {Array.from({ length: section.bodyCount }).map(
+                  (_, bodyIndex) => {
+                    const key = getLegalDocumentSectionBodyKey(
+                      documentKey,
+                      language,
+                      section.index,
+                      bodyIndex,
+                    );
+                    return (
+                      <p key={key} style={{ margin: 0, maxWidth: "65ch" }}>
+                        {readLegalMessage(language, key)}
+                      </p>
+                    );
+                  },
+                )}
+              </div>
+            </section>
+          ))}
+        </article>
+      ))}
+    </div>
+  );
 }
 

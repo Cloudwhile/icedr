@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { CSSProperties, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "./cn";
+import { LocalIcon } from "./app-icon";
 import type { AppMenuItem } from "./app-menu";
 import type { Palette } from "@/features/file/model";
 
@@ -162,7 +163,8 @@ export function AppContextMenu({
 
   useEffect(() => {
     if (!open || !autoFocus) return;
-    const firstEnabledItem = menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    const checkedItem = menuRef.current?.querySelector<HTMLButtonElement>('button[data-checked="true"]:not(:disabled)');
+    const firstEnabledItem = checkedItem ?? menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
     firstEnabledItem?.focus({ preventScroll: true });
   }, [autoFocus, items, open]);
 
@@ -181,6 +183,7 @@ export function AppContextMenu({
         "--menu-bg": palette.overlay,
         "--menu-border": palette.hairlineStrong,
         "--menu-color": palette.ink,
+        "--menu-checked-color": palette.primaryText ?? palette.primaryHover,
         "--menu-danger": palette.danger,
         "--menu-hover": palette.surface3,
         "--menu-focus": palette.focusRing,
@@ -191,8 +194,10 @@ export function AppContextMenu({
     >
       {items.map((item) => (
         <button
+          aria-checked={item.checked !== undefined ? item.checked : undefined}
           aria-disabled={item.disabled ? "true" : undefined}
           className="icedr-context-menu-button"
+          data-checked={item.checked ? "true" : undefined}
           data-separator={item.separatorBefore ? "true" : undefined}
           data-tone={item.tone ?? "default"}
           disabled={item.disabled}
@@ -205,12 +210,17 @@ export function AppContextMenu({
           onPointerDown={() => {
             restoreFocusRef.current = false;
           }}
-          role="menuitem"
+          role={item.checked !== undefined ? "menuitemradio" : "menuitem"}
           type="button"
         >
           <span className="icedr-menu-item">
             {item.icon}
             <span>{item.label}</span>
+            {item.checked ? (
+              <span aria-hidden="true" className="icedr-menu-item-check">
+                <LocalIcon name="tick" size={14} />
+              </span>
+            ) : null}
           </span>
         </button>
       ))}

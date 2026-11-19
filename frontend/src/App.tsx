@@ -1,15 +1,16 @@
-import { AuthRoute } from "@/views/drive/auth-client";
-import { AdminApp } from "@/views/drive/admin-app";
-import { DriveApp } from "@/views/drive/drive-app";
-import { ExternalShareRoute } from "@/views/drive/external-share-route";
-import { LegalPageRoute } from "@/views/drive/legal-page";
-import { NotFoundRoute } from "@/views/drive/not-found-route";
-import { OAuthCallbackRoute } from "@/views/drive/oauth-callback-client";
-import { SetupRoute } from "@/views/drive/setup-client";
 import { usePathname, useRouter } from "@/compat/navigation";
 import type { DriveUserNav } from "@/features/file/model";
 import { useLocale, useTranslations } from "@/i18n/react";
-import { useEffect, useMemo } from "react";
+import { Suspense, lazy, useEffect, useMemo, type ReactNode } from "react";
+
+const AuthRoute = lazy(() => import("@/views/drive/auth-client").then((m) => ({ default: m.AuthRoute })));
+const AdminApp = lazy(() => import("@/views/drive/admin-app").then((m) => ({ default: m.AdminApp })));
+const DriveApp = lazy(() => import("@/views/drive/drive-app").then((m) => ({ default: m.DriveApp })));
+const ExternalShareRoute = lazy(() => import("@/views/drive/external-share-route").then((m) => ({ default: m.ExternalShareRoute })));
+const LegalPageRoute = lazy(() => import("@/views/drive/legal-page").then((m) => ({ default: m.LegalPageRoute })));
+const NotFoundRoute = lazy(() => import("@/views/drive/not-found-route").then((m) => ({ default: m.NotFoundRoute })));
+const OAuthCallbackRoute = lazy(() => import("@/views/drive/oauth-callback-client").then((m) => ({ default: m.OAuthCallbackRoute })));
+const SetupRoute = lazy(() => import("@/views/drive/setup-client").then((m) => ({ default: m.SetupRoute })));
 
 type DocumentTitleParts = {
   title: string;
@@ -40,24 +41,48 @@ export function App() {
   useDocumentTitle(documentTitle);
 
   const driveNav = driveRouteNavs[pathname];
-  if (driveNav) return <DriveApp initialActiveNav={driveNav} />;
-  if (pathname === "/dashboard" || pathname === "/files") return <RedirectTo target="/" />;
-  if (pathname === "/login") return <AuthRoute mode="login" />;
-  if (pathname === "/register") return <AuthRoute mode="register" />;
-  if (pathname === "/forgot-password") return <AuthRoute mode="forgot" />;
-  if (pathname === "/reset-password") return <AuthRoute mode="reset" />;
-  if (pathname === "/setup") return <SetupRoute />;
-  if (pathname === "/callback") return <OAuthCallbackRoute />;
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return <AdminApp />;
-  if (pathname === "/settings/external-share") {
-    return <RedirectTo target="/admin/external-share" />;
-  }
-  if (pathname === "/privacy") return <LegalPageRoute documentKey="privacy" />;
-  if (pathname === "/terms") return <LegalPageRoute documentKey="terms" />;
-  if (previewItemId) return <DriveApp initialPreviewItemId={previewItemId} />;
-  if (shareToken) return <ExternalShareRoute token={shareToken} />;
+  let content: ReactNode;
+  if (driveNav) content = <DriveApp initialActiveNav={driveNav} />;
+  else if (pathname === "/dashboard" || pathname === "/files") content = <RedirectTo target="/" />;
+  else if (pathname === "/login") content = <AuthRoute mode="login" />;
+  else if (pathname === "/register") content = <AuthRoute mode="register" />;
+  else if (pathname === "/forgot-password") content = <AuthRoute mode="forgot" />;
+  else if (pathname === "/reset-password") content = <AuthRoute mode="reset" />;
+  else if (pathname === "/setup") content = <SetupRoute />;
+  else if (pathname === "/callback") content = <OAuthCallbackRoute />;
+  else if (pathname === "/admin" || pathname.startsWith("/admin/")) content = <AdminApp />;
+  else if (pathname === "/settings/external-share") content = <RedirectTo target="/admin/external-share" />;
+  else if (pathname === "/privacy") content = <LegalPageRoute documentKey="privacy" />;
+  else if (pathname === "/terms") content = <LegalPageRoute documentKey="terms" />;
+  else if (previewItemId) content = <DriveApp initialPreviewItemId={previewItemId} />;
+  else if (shareToken) content = <ExternalShareRoute token={shareToken} />;
+  else content = <NotFoundRoute />;
 
-  return <NotFoundRoute />;
+  return <Suspense fallback={<RouteSuspenseFallback label={t("app.loading")} />}>{content}</Suspense>;
+}
+
+function RouteSuspenseFallback({ label }: { label: string }) {
+  return (
+    <div
+      aria-label={label}
+      aria-live="polite"
+      role="status"
+      style={{
+        alignItems: "center",
+        background: "var(--ui-canvas)",
+        color: "var(--ui-text-secondary)",
+        display: "flex",
+        fontSize: "var(--text-ui-sm)",
+        fontWeight: "var(--font-weight-medium)",
+        justifyContent: "center",
+        minHeight: "100dvh",
+        padding: "24px",
+        width: "100%",
+      }}
+    >
+      <span>{label}</span>
+    </div>
+  );
 }
 
 function RedirectTo({ target = "/admin" }: { target?: string }) {

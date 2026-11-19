@@ -71,16 +71,19 @@
     padding: 22px;
   }
 
-  .drive-links-summary {
+  .drive-links-summary,
+  .drive-transfers-summary {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .drive-links-summary-item:nth-child(3n) {
+  .drive-links-summary-item:nth-child(3n),
+  .drive-transfers-summary .drive-kpi-item:nth-child(3n) {
     border-right: 0;
   }
 
-  .drive-links-summary-item:nth-child(n + 4) {
-    border-top: 1px solid #edf2f7;
+  .drive-links-summary-item:nth-child(n + 4),
+  .drive-transfers-summary .drive-kpi-item:nth-child(n + 4) {
+    border-top: 1px solid var(--ui-border-subtle);
   }
 
   .drive-links-board,
@@ -114,6 +117,12 @@
 }
 
 @media (max-width: 900px) {
+  .drive-workspace-scroll[data-has-upload-hud="true"],
+  body:has(.drive-upload-hud) .drive-workspace-scroll,
+  body:has(.drive-upload-hud-presence) .drive-workspace-scroll {
+    padding-bottom: 136px;
+  }
+
   .workspace-notification-region {
     bottom: 108px;
     max-height: max(76px, calc(100dvh - 430px));
@@ -214,7 +223,7 @@
 
   .drive-page-title {
     /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 22px;
+    font-size: 22px;
     line-height: max(1.5em, 28px);
   }
 
@@ -256,8 +265,8 @@
   .drive-module-scope-strip,
   .drive-module-console-strip {
     font-size: var(--text-ui-xs);
-  line-height: 1.5;
-}
+    line-height: 1.5;
+  }
 
   .drive-module-panel-header {
     min-height: 50px;
@@ -291,8 +300,6 @@
     width: 100%;
   }
 
-  .drive-link-table .drive-module-table-head,
-  .drive-link-table .drive-module-table-row,
   .drive-audit-table .drive-module-table-head,
   .drive-audit-table .drive-module-table-row {
     min-width: 980px;
@@ -304,7 +311,7 @@
 
   .drive-settings-header h1 {
     /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 22px;
+    font-size: 22px;
     line-height: max(1.5em, 28px);
   }
 
@@ -344,20 +351,29 @@
     width: 100%;
   }
 
-  .drive-links-summary {
+  .drive-links-summary,
+  .drive-transfers-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .drive-links-summary-item:nth-child(3n) {
-    border-right: 1px solid #edf2f7;
+  .drive-links-summary-item:nth-child(3n),
+  .drive-transfers-summary .drive-kpi-item:nth-child(3n) {
+    border-right: 1px solid var(--ui-border-subtle);
   }
 
-  .drive-links-summary-item:nth-child(2n) {
+  .drive-links-summary-item:nth-child(2n),
+  .drive-transfers-summary .drive-kpi-item:nth-child(2n) {
     border-right: 0;
   }
 
-  .drive-links-summary-item:nth-child(n + 3) {
-    border-top: 1px solid #edf2f7;
+  .drive-links-summary-item:nth-child(n + 3),
+  .drive-transfers-summary .drive-kpi-item:nth-child(n + 3) {
+    border-top: 1px solid var(--ui-border-subtle);
+  }
+
+  .drive-transfers-summary .drive-kpi-item:last-child {
+    border-right: 0;
+    grid-column: 1 / -1;
   }
 
   .drive-settings-meta-grid,
@@ -390,11 +406,6 @@
     flex-wrap: wrap;
   }
 
-  .drive-link-table .drive-module-table-head,
-  .drive-link-table .drive-module-table-row {
-    min-width: 680px;
-  }
-
   .drive-audit-table .drive-module-table-head,
   .drive-audit-table .drive-module-table-row {
     min-width: 980px;
@@ -419,12 +430,18 @@
   }
 
   .drive-system-breakdown-panel > div {
-    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+    grid-template-columns: minmax(0, 1fr);
     padding-block: 8px;
   }
 
   .drive-system-breakdown-panel > div span:last-child {
     white-space: normal;
+  }
+}
+
+@media (max-width: 380px) {
+  .drive-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
   }
 }

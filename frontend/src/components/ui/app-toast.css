@@ -12,7 +12,7 @@
   right: 20px;
   top: 84px;
   width: min(380px, calc(100vw - 40px));
-  z-index: 240;
+  z-index: var(--z-toast, 240);
 }
 
 body:has(.icedr-file-preview-dialog) .icedr-toast-region {
@@ -146,7 +146,7 @@ body:has(.icedr-file-preview-dialog) .icedr-toast-region {
 .icedr-app-toast-description {
   color: var(--muted, #64748b);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 17px);
 }
 

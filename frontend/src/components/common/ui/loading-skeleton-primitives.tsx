@@ -2,15 +2,16 @@
 
 import { Skeleton } from "@heroui/react";
 import type { ComponentProps, CSSProperties } from "react";
+import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import type { Palette } from "@/features/file/model";
 
 function skeletonVars(palette: Palette): CSSProperties {
   return {
     "--skeleton-base": palette.surface2,
     "--skeleton-highlight": palette.surface3,
-    "--skeleton-sheen-soft": "rgba(245, 247, 250, 0.08)",
-    "--skeleton-sheen": "rgba(245, 247, 250, 0.2)",
-    "--skeleton-sheen-core": "rgba(255, 255, 255, 0.34)",
+    "--skeleton-sheen-soft": `color-mix(in srgb, ${palette.ink} 4%, transparent)`,
+    "--skeleton-sheen": `color-mix(in srgb, ${palette.ink} 8%, transparent)`,
+    "--skeleton-sheen-core": `color-mix(in srgb, ${palette.ink} 12%, transparent)`,
   } as CSSProperties;
 }
 
@@ -23,9 +24,11 @@ export function SkeletonBlock({
 }: {
   palette: Palette;
 } & ComponentProps<typeof Skeleton>) {
+  const reduceMotion = usePrefersReducedMotion();
+
   return (
     <Skeleton
-      animationType={animationType}
+      animationType={reduceMotion ? "none" : animationType}
       aria-hidden="true"
       className={className ? `icedr-skeleton ${className}` : "icedr-skeleton"}
       style={{

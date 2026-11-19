@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ChangeEvent,
@@ -80,8 +81,8 @@ const defaultMailSettings: MailSettings = {
   host: "",
   passwordConfigured: false,
   port: 587,
-  replyTo: "",
   secure: false,
+  replyTo: "",
   username: "",
   verifiedAt: null,
 };
@@ -100,6 +101,13 @@ type StorageDraftState = {
 };
 
 type PlatformSettingsSection = "access" | "delivery" | "general" | "storage";
+type PasskeyFieldName = "origin" | "rpId" | "rpName";
+
+const initialPasskeyTouched: Record<PasskeyFieldName, boolean> = {
+  origin: false,
+  rpId: false,
+  rpName: false,
+};
 
 const platformSettingsSections: Array<{
   icon: ComponentProps<typeof LocalIcon>["name"];
@@ -107,9 +115,9 @@ const platformSettingsSections: Array<{
   labelKey: string;
 }> = [
   { icon: "settings", id: "general", labelKey: "admin.platformGeneral" },
-  { icon: "shield", id: "access", labelKey: "admin.platformAccess" },
+  { icon: "lock_keyhole", id: "access", labelKey: "admin.platformAccess" },
   { icon: "mail", id: "delivery", labelKey: "admin.platformDelivery" },
-  { icon: "folder", id: "storage", labelKey: "admin.platformStorage" },
+  { icon: "storage", id: "storage", labelKey: "admin.platformStorage" },
 ];
 
 function settingChanged<T>(left: T, right: T) {
@@ -182,6 +190,9 @@ export function DriveSystemPlatformSettings({
   storageSettings,
 }: DriveSystemPlatformSettingsProps) {
   const t = useTranslations();
+  const unsavedBadgeId = useId();
+  const siteNameId = useId();
+  const minAuthMethodsId = useId();
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const translationInputRef = useRef<HTMLInputElement | null>(null);
   const [auth, setAuth] = useState<AuthSettings>(defaultAuthSettings);
@@ -189,6 +200,8 @@ export function DriveSystemPlatformSettings({
     defaultPublicSiteSettings,
   );
   const [passkey, setPasskey] = useState<PasskeySettings | null>(null);
+  const [passkeyTouched, setPasskeyTouched] = useState(initialPasskeyTouched);
+  const [passkeySubmitAttempted, setPasskeySubmitAttempted] = useState(false);
   const [mail, setMail] = useState<MailSettings>(defaultMailSettings);
   const [mailPassword, setMailPassword] = useState("");
   const [mailTestEmail, setMailTestEmail] = useState("");
@@ -293,6 +306,18 @@ export function DriveSystemPlatformSettings({
   };
   const hasUnsavedChanges = Object.values(dirtySections).some(Boolean);
 
+  const showPasskeyFieldError = (field: PasskeyFieldName) =>
+    Boolean(passkeyValidation?.errors[field]) &&
+    (passkeySubmitAttempted || passkeyTouched[field]);
+
+  const handlePasskeyBlur = (field: PasskeyFieldName) => {
+    const currentValue = passkey?.[field] ?? "";
+    const savedValue = savedPasskey?.[field] ?? "";
+    if (currentValue !== savedValue || Boolean(currentValue.trim())) {
+      setPasskeyTouched((current) => ({ ...current, [field]: true }));
+    }
+  };
+
   const saveSite = useCallback(async () => {
     setSavingKey("site");
     try {
@@ -368,6 +393,8 @@ export function DriveSystemPlatformSettings({
       setPasskey(siteResult.value.passkey);
       setSavedPasskey(siteResult.value.passkey);
     }
+    setPasskeyTouched(initialPasskeyTouched);
+    setPasskeySubmitAttempted(false);
   }, []);
 
   const saveAuthPolicy = useCallback(async () => {
@@ -387,11 +414,13 @@ export function DriveSystemPlatformSettings({
       !auth.passkeyConfigured &&
       !passkeyDraftReady
     ) {
+      setPasskeySubmitAttempted(true);
       const message = t("admin.passkeyConfigRequired");
       showToast(message, "error");
       throw new Error(message);
     }
     if (passkey && passkeyDirty && !passkeyValidation?.valid) {
+      setPasskeySubmitAttempted(true);
       const message = t(
         passkeyValidation?.firstError ?? "admin.passkeyConfigRequired",
       );
@@ -417,6 +446,8 @@ export function DriveSystemPlatformSettings({
       setSavedAuth(next.auth);
       setPasskey(next.passkey);
       setSavedPasskey(next.passkey);
+      setPasskeyTouched(initialPasskeyTouched);
+      setPasskeySubmitAttempted(false);
       showToast(t("admin.saved"), "success");
     } catch (error) {
       await refreshAuthoritativeAuthPolicy();
@@ -546,6 +577,8 @@ export function DriveSystemPlatformSettings({
     setSite(savedSite);
     setAuth(savedAuth);
     setPasskey(savedPasskey);
+    setPasskeyTouched(initialPasskeyTouched);
+    setPasskeySubmitAttempted(false);
     setMail(savedMail);
     setMailPassword("");
     setStorageDraftState(createStorageDraftState(storageSettings));
@@ -573,15 +606,23 @@ export function DriveSystemPlatformSettings({
       .finally(() => setSavingKey(null));
   };
 
+  const rpNameInvalid = showPasskeyFieldError("rpName");
+  const rpIdInvalid = showPasskeyFieldError("rpId");
+  const originInvalid = showPasskeyFieldError("origin");
+
   return (
     <>
       <nav
         className="drive-platform-section-nav"
         aria-label={t("settings.systemPlatform")}
       >
+        <span className="icedr-sr-only" id={unsavedBadgeId}>
+          {t("admin.unsavedSectionBadge")}
+        </span>
         {platformSettingsSections.map((item) => (
           <button
             aria-current={activeSection === item.id ? "page" : undefined}
+            aria-describedby={dirtySections[item.id] ? unsavedBadgeId : undefined}
             data-active={activeSection === item.id ? "true" : undefined}
             data-dirty={dirtySections[item.id] ? "true" : undefined}
             key={item.id}
@@ -590,6 +631,11 @@ export function DriveSystemPlatformSettings({
           >
             <LocalIcon name={item.icon} size={16} />
             <span>{t(item.labelKey)}</span>
+            {dirtySections[item.id] ? (
+              <span aria-hidden="true" className="drive-platform-dirty-badge">
+                {t("admin.unsavedSectionBadge")}
+              </span>
+            ) : null}
           </button>
         ))}
       </nav>
@@ -607,7 +653,8 @@ export function DriveSystemPlatformSettings({
           <SystemConfigBlock
             actions={
               <SystemBlockActions>
-                <ToolButton showLabel
+                <ToolButton
+                  showLabel
                   label={t("admin.chooseLogo")}
                   palette={palette}
                   onClick={pickLogo}
@@ -615,7 +662,8 @@ export function DriveSystemPlatformSettings({
                 >
                   <LocalIcon name="upload" size={17} />
                 </ToolButton>
-                <ToolButton showLabel
+                <ToolButton
+                  showLabel
                   label={t("admin.removeLogo")}
                   palette={palette}
                   onClick={() =>
@@ -628,15 +676,17 @@ export function DriveSystemPlatformSettings({
                 >
                   <LocalIcon name="trash" size={17} />
                 </ToolButton>
-                <ToolButton showLabel
+                <ToolButton
+                  showLabel
                   disabled={!siteDirty}
                   isPending={savingKey === "site"}
                   label={t("admin.save")}
                   palette={palette}
                   onClick={() => void saveSite().catch(() => undefined)}
-                  visual="solid"
-                 tone="accent">
-                  <LocalIcon name="save" size={17} />
+                  tone={siteDirty ? "accent" : "neutral"}
+                  visual="surface"
+                >
+                  <LocalIcon name="tick" size={17} />
                 </ToolButton>
               </SystemBlockActions>
             }
@@ -646,56 +696,70 @@ export function DriveSystemPlatformSettings({
             palette={palette}
             title={t("admin.siteBrand")}
           >
-            <div className="drive-system-brand-grid">
-              <div className="drive-system-logo-preview">
-                <AppImage
-                  alt=""
-                  src={site.authLogoDataUrl || "/logo.png"}
-                  unoptimized
-                  style={{
-                    height: "96px",
-                    maxHeight: 96,
-                    maxWidth: 96,
-                    objectFit: "contain",
-                    width: "96px",
-                  }}
-                />
-              </div>
-              <div className="drive-system-control-grid">
-                <SettingsField label={t("admin.siteName")}>
-                  <AppInput
-                    palette={palette}
-                    value={site.siteName}
-                    onChange={(event) =>
-                      setSite((current) => ({
-                        ...current,
-                        siteName: event.target.value,
-                      }))
+            <form
+              className="drive-system-block-form"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (siteDirty) void saveSite().catch(() => undefined);
+              }}
+            >
+              <div className="drive-system-brand-grid">
+                <div className="drive-system-logo-preview">
+                  <AppImage
+                    alt=""
+                    src={site.authLogoDataUrl || "/logo.png"}
+                    unoptimized
+                    style={{
+                      height: "96px",
+                      maxHeight: 96,
+                      maxWidth: 96,
+                      objectFit: "contain",
+                      width: "96px",
+                    }}
+                  />
+                </div>
+                <div className="drive-system-control-grid">
+                  <SettingsField
+                    htmlFor={siteNameId}
+                    label={t("admin.siteName")}
+                  >
+                    <AppInput
+                      id={siteNameId}
+                      palette={palette}
+                      value={site.siteName}
+                      onChange={(event) =>
+                        setSite((current) => ({
+                          ...current,
+                          siteName: event.target.value,
+                        }))
+                      }
+                    />
+                  </SettingsField>
+                  <SettingsFact
+                    label={t("settings.siteLogo")}
+                    value={
+                      site.authLogoDataUrl
+                        ? t("settings.configured")
+                        : t("settings.notConfigured")
                     }
                   />
-                </SettingsField>
-                <SettingsFact
-                  label={t("settings.siteLogo")}
-                  value={
-                    site.authLogoDataUrl
-                      ? t("settings.configured")
-                      : t("settings.notConfigured")
-                  }
-                />
+                </div>
               </div>
-            </div>
-            <input
-              ref={logoInputRef}
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              onChange={updateLogo}
-              style={{ display: "none" }}
-              type="file"
-            />
+              <input
+                ref={logoInputRef}
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                onChange={updateLogo}
+                style={{ display: "none" }}
+                type="file"
+              />
+            </form>
           </SystemConfigBlock>
 
           <SystemConfigBlock
             actions={
-              <ToolButton showLabel
+              <ToolButton
+                showLabel
                 isPending={savingKey === "translation"}
                 label={t("admin.translationUpload")}
                 palette={palette}
@@ -743,17 +807,17 @@ export function DriveSystemPlatformSettings({
         <>
           <SystemConfigBlock
             actions={
-              <ToolButton showLabel
+              <ToolButton
+                showLabel
                 disabled={!authDirty}
                 isPending={savingKey === "auth"}
                 label={t("admin.save")}
                 palette={palette}
-                onClick={() =>
-                  void saveAuthPolicy().catch(() => undefined)
-                }
-                visual="solid"
-               tone="accent">
-                <LocalIcon name="save" size={17} />
+                onClick={() => void saveAuthPolicy().catch(() => undefined)}
+                tone={authDirty ? "accent" : "neutral"}
+                visual="surface"
+              >
+                <LocalIcon name="tick" size={17} />
               </ToolButton>
             }
             description={t("settings.authSettingsSubtitle")}
@@ -762,112 +826,121 @@ export function DriveSystemPlatformSettings({
             palette={palette}
             title={t("admin.authMethods")}
           >
-            <div className="drive-system-control-grid">
-              <PolicyCheck
-                checked={auth.localEnabled}
-                label={t("admin.localAuth")}
-                onToggle={() =>
-                  setAuth((current) => ({
-                    ...current,
-                    localEnabled: !current.localEnabled,
-                  }))
-                }
-                palette={palette}
-              />
-              <PolicyCheck
-                checked={auth.oauthEnabled}
-                label={
-                  auth.oauthConfigured
-                    ? t("admin.oauthAuth")
-                    : t("admin.oauthAuthRequiresConfig")
-                }
-                onToggle={() =>
-                  setAuth((current) => ({
-                    ...current,
-                    oauthEnabled: !current.oauthEnabled,
-                  }))
-                }
-                palette={palette}
-              />
-              <PolicyCheck
-                checked={auth.passkeyEnabled}
-                label={
-                  auth.passkeyConfigured
-                    ? t("admin.passkeyAuth")
-                    : t("admin.passkeyAuthUnavailable")
-                }
-                onToggle={() =>
-                  setAuth((current) => ({
-                    ...current,
-                    passkeyEnabled: !current.passkeyEnabled,
-                  }))
-                }
-                palette={palette}
-              />
-              <AuthField
-                label={t("admin.minimumAuthenticationMethods")}
-                palette={palette}
-              >
-                <AppSelect
-                  aria-label={t("admin.minimumAuthenticationMethods")}
-                  onChange={(event) =>
+            <form
+              className="drive-system-block-form"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (authDirty) void saveAuthPolicy().catch(() => undefined);
+              }}
+            >
+              <div className="drive-system-control-grid">
+                <PolicyCheck
+                  checked={auth.localEnabled}
+                  label={t("admin.localAuth")}
+                  onToggle={() =>
                     setAuth((current) => ({
                       ...current,
-                      minimumAuthenticationMethods: Number(event.target.value),
+                      localEnabled: !current.localEnabled,
                     }))
                   }
-                  options={[
-                    {
-                      label: t("admin.minimumAuthenticationMethodsOne"),
-                      value: "1",
-                    },
-                    {
-                      label: t("admin.minimumAuthenticationMethodsTwo"),
-                      value: "2",
-                    },
-                  ]}
                   palette={palette}
-                  value={String(auth.minimumAuthenticationMethods)}
                 />
-              </AuthField>
-            </div>
-            <div className="drive-system-fact-grid">
-              <SettingsFact
-                label={t("settings.oauthConfiguration")}
-                value={
-                  auth.oauthConfigured
-                    ? t("settings.configured")
-                    : t("settings.notConfigured")
-                }
-              />
-              <SettingsFact
-                label={t("settings.passkeyConfiguration")}
-                value={
-                  auth.passkeyConfigured
-                    ? t("settings.configured")
-                    : t("settings.notConfigured")
-                }
-              />
-              <SettingsFact
-                label={t("settings.lastUpdated")}
-                value={formatSystemDate(auth.updatedAt)}
-              />
-            </div>
+                <PolicyCheck
+                  checked={auth.oauthEnabled}
+                  label={
+                    auth.oauthConfigured
+                      ? t("admin.oauthAuth")
+                      : t("admin.oauthAuthRequiresConfig")
+                  }
+                  onToggle={() =>
+                    setAuth((current) => ({
+                      ...current,
+                      oauthEnabled: !current.oauthEnabled,
+                    }))
+                  }
+                  palette={palette}
+                />
+                <PolicyCheck
+                  checked={auth.passkeyEnabled}
+                  label={
+                    auth.passkeyConfigured
+                      ? t("admin.passkeyAuth")
+                      : t("admin.passkeyAuthUnavailable")
+                  }
+                  onToggle={() =>
+                    setAuth((current) => ({
+                      ...current,
+                      passkeyEnabled: !current.passkeyEnabled,
+                    }))
+                  }
+                  palette={palette}
+                />
+                <SettingsField
+                  htmlFor={minAuthMethodsId}
+                  label={t("admin.minimumAuthenticationMethods")}
+                >
+                  <AppSelect
+                    id={minAuthMethodsId}
+                    onChange={(event) =>
+                      setAuth((current) => ({
+                        ...current,
+                        minimumAuthenticationMethods: Number(event.target.value),
+                      }))
+                    }
+                    options={[
+                      {
+                        label: t("admin.minimumAuthenticationMethodsOne"),
+                        value: "1",
+                      },
+                      {
+                        label: t("admin.minimumAuthenticationMethodsTwo"),
+                        value: "2",
+                      },
+                    ]}
+                    palette={palette}
+                    value={String(auth.minimumAuthenticationMethods)}
+                  />
+                </SettingsField>
+              </div>
+              <div className="drive-system-fact-grid">
+                <SettingsFact
+                  label={t("settings.oauthConfiguration")}
+                  value={
+                    auth.oauthConfigured
+                      ? t("settings.configured")
+                      : t("settings.notConfigured")
+                  }
+                />
+                <SettingsFact
+                  label={t("settings.passkeyConfiguration")}
+                  value={
+                    auth.passkeyConfigured
+                      ? t("settings.configured")
+                      : t("settings.notConfigured")
+                  }
+                />
+                <SettingsFact
+                  label={t("settings.lastUpdated")}
+                  value={formatSystemDate(auth.updatedAt)}
+                />
+              </div>
+            </form>
           </SystemConfigBlock>
 
           <SystemConfigBlock
             actions={
-              <ToolButton showLabel
+              <ToolButton
+                showLabel
                 disabled={!passkeyDirty}
                 isPending={savingKey === "auth"}
                 label={t("admin.save")}
                 palette={palette}
-                onClick={() =>
-                  void saveAuthPolicy().catch(() => undefined)
-                }
-                visual="solid"
-               tone="accent">
-                <LocalIcon name="save" size={17} />
+                onClick={() => void saveAuthPolicy().catch(() => undefined)}
+                tone={passkeyDirty ? "accent" : "neutral"}
+                visual="surface"
+              >
+                <LocalIcon name="tick" size={17} />
               </ToolButton>
             }
             description={t("settings.passkeySettingsSubtitle")}
@@ -876,57 +949,98 @@ export function DriveSystemPlatformSettings({
             palette={palette}
             title={t("admin.passkeySettings")}
           >
-            <div className="drive-system-control-grid">
-              <AuthField errorText={passkeyValidation?.errors.rpName ? t(passkeyValidation.errors.rpName) : undefined} invalid={Boolean(passkeyValidation?.errors.rpName)} label={t("admin.rpName")} palette={palette}>
-                <AuthInput
-                  invalid={Boolean(passkeyValidation?.errors.rpName)}
-                  maxLength={80}
-                  palette={palette}
-                  value={passkey?.rpName ?? ""}
-                  onChange={(event) =>
-                    setPasskey((current) =>
-                      current
-                        ? { ...current, rpName: event.target.value }
-                        : current,
-                    )
+            <form
+              className="drive-system-block-form"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (passkeyDirty) void saveAuthPolicy().catch(() => undefined);
+              }}
+            >
+              <div className="drive-system-control-grid">
+                <AuthField
+                  errorText={
+                    rpNameInvalid && passkeyValidation?.errors.rpName
+                      ? t(passkeyValidation.errors.rpName)
+                      : undefined
                   }
-                />
-              </AuthField>
-              <AuthField errorText={passkeyValidation?.errors.rpId ? t(passkeyValidation.errors.rpId) : undefined} invalid={Boolean(passkeyValidation?.errors.rpId)} label={t("admin.rpId")} palette={palette}>
-                <AuthInput
-                  autoCapitalize="none"
-                  invalid={Boolean(passkeyValidation?.errors.rpId)}
-                  maxLength={253}
+                  invalid={rpNameInvalid}
+                  label={t("admin.rpName")}
                   palette={palette}
-                  spellCheck={false}
-                  value={passkey?.rpId ?? ""}
-                  onChange={(event) =>
-                    setPasskey((current) =>
-                      current
-                        ? { ...current, rpId: event.target.value }
-                        : current,
-                    )
+                >
+                  <AuthInput
+                    invalid={rpNameInvalid}
+                    maxLength={80}
+                    palette={palette}
+                    value={passkey?.rpName ?? ""}
+                    onBlur={() => handlePasskeyBlur("rpName")}
+                    onChange={(event) =>
+                      setPasskey((current) =>
+                        current
+                          ? { ...current, rpName: event.target.value }
+                          : current,
+                      )
+                    }
+                  />
+                </AuthField>
+                <AuthField
+                  errorText={
+                    rpIdInvalid && passkeyValidation?.errors.rpId
+                      ? t(passkeyValidation.errors.rpId)
+                      : undefined
                   }
-                />
-              </AuthField>
-              <AuthField errorText={passkeyValidation?.errors.origin ? t(passkeyValidation.errors.origin) : undefined} invalid={Boolean(passkeyValidation?.errors.origin)} label={t("admin.origin")} palette={palette}>
-                <AuthInput
-                  autoCapitalize="none"
-                  invalid={Boolean(passkeyValidation?.errors.origin)}
-                  maxLength={2048}
+                  invalid={rpIdInvalid}
+                  label={t("admin.rpId")}
                   palette={palette}
-                  spellCheck={false}
-                  value={passkey?.origin ?? ""}
-                  onChange={(event) =>
-                    setPasskey((current) =>
-                      current
-                        ? { ...current, origin: event.target.value }
-                        : current,
-                    )
+                >
+                  <AuthInput
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    invalid={rpIdInvalid}
+                    maxLength={253}
+                    palette={palette}
+                    spellCheck={false}
+                    value={passkey?.rpId ?? ""}
+                    onBlur={() => handlePasskeyBlur("rpId")}
+                    onChange={(event) =>
+                      setPasskey((current) =>
+                        current
+                          ? { ...current, rpId: event.target.value }
+                          : current,
+                      )
+                    }
+                  />
+                </AuthField>
+                <AuthField
+                  errorText={
+                    originInvalid && passkeyValidation?.errors.origin
+                      ? t(passkeyValidation.errors.origin)
+                      : undefined
                   }
-                />
-              </AuthField>
-            </div>
+                  invalid={originInvalid}
+                  label={t("admin.origin")}
+                  palette={palette}
+                >
+                  <AuthInput
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    invalid={originInvalid}
+                    maxLength={2048}
+                    palette={palette}
+                    spellCheck={false}
+                    value={passkey?.origin ?? ""}
+                    onBlur={() => handlePasskeyBlur("origin")}
+                    onChange={(event) =>
+                      setPasskey((current) =>
+                        current
+                          ? { ...current, origin: event.target.value }
+                          : current,
+                      )
+                    }
+                  />
+                </AuthField>
+              </div>
+            </form>
           </SystemConfigBlock>
         </>
       ) : null}

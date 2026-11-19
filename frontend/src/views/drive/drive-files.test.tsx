@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { palettes, type DriveItem } from "@/features/file/model";
@@ -27,7 +27,7 @@ const items: DriveItem[] = ["report.txt", "notes.txt", "brief.txt"].map((name, i
   parentId: null,
   shared: false,
   sizeBytes: 128,
-  starred: false,
+  starred: index === 0,
 }));
 const gridItems = [...items, ...items.map((item, index) => ({ ...item, id: `file-${index + 4}`, name: `copy-${item.name}` }))];
 
@@ -45,6 +45,18 @@ describe("FilesModule", () => {
     fireEvent.contextMenu(row);
     fireEvent.click(await screen.findByRole("menuitem", { name: "actions.open" }));
     expect(openPreview).toHaveBeenCalledWith(items[0].id);
+  });
+
+  it("exposes scope=col on table headers and avoids invalid aria-selected on plain rows", () => {
+    const { container } = render(<KeyboardFilesHarness viewMode="list" />);
+    const headers = Array.from(container.querySelectorAll("thead th"));
+    expect(headers.length).toBeGreaterThan(0);
+    headers.forEach((header) => {
+      expect(header).toHaveAttribute("scope", "col");
+    });
+
+    const row = container.querySelector<HTMLElement>('[data-drive-item-id="file-1"]')!;
+    expect(row).not.toHaveAttribute("aria-selected");
   });
 
   it.each(["list", "grid"] as const)("keeps the %s Tab entry stable when row controls receive focus", (viewMode) => {
@@ -70,7 +82,31 @@ describe("FilesModule", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent(title);
     expect(container.querySelector(".drive-empty-state-actions")).not.toBeInTheDocument();
-    expect(container.querySelector(".drive-empty-state-icon svg")).toHaveAttribute("width", "44");
+    expect(container.querySelector(".drive-empty-state-icon")).toHaveAttribute("data-primary", "true");
+    expect(container.querySelector(".drive-empty-state-icon svg")).toHaveAttribute("width", "24");
+  });
+
+  it("ranks Upload as primary CTA ahead of New folder in empty folders", () => {
+    render(
+      <KeyboardFilesHarness
+        currentFolderId="folder-empty"
+        fileItems={[]}
+        overrides={{
+          createMenuItems: [
+            { label: "New folder", onClick: noop, value: "new-folder" },
+            { label: "Upload", onClick: noop, value: "upload" },
+          ],
+        }}
+        viewMode="list"
+      />,
+    );
+
+    const actions = screen.getByLabelText("files.emptyFolderTitle");
+    const buttons = within(actions).getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("Upload");
+    expect(buttons[0]).toHaveAttribute("data-tone", "primary");
+    expect(buttons[1]).toHaveTextContent("New folder");
+    expect(buttons[1]).toHaveAttribute("data-tone", "surface");
   });
 
   it("leaves multi-selection actions to the workspace toolbar", () => {
@@ -132,33 +168,34 @@ describe("FilesModule", () => {
     fireEvent.keyDown(rows[0], { key: "ArrowDown", shiftKey: true });
     fireEvent.keyDown(rows[1], { key: "ArrowDown", shiftKey: true });
 
-    expect(rows.map((row) => row.getAttribute("aria-selected"))).toEqual(["true", "true", "true"]);
+    expect(rows.map((row) => row.hasAttribute("data-selected"))).toEqual([true, true, true]);
     expect(document.activeElement).toBe(rows[2]);
 
     fireEvent.keyDown(rows[2], { key: "ArrowUp", shiftKey: true });
 
-    expect(rows.map((row) => row.getAttribute("aria-selected"))).toEqual(["true", "true", "false"]);
+    expect(rows.map((row) => row.hasAttribute("data-selected"))).toEqual([true, true, false]);
     expect(document.activeElement).toBe(rows[1]);
   });
 
-  it("uses the rendered grid column count for vertical range selection", () => {
+  it("uses semantic list/listitem on FileGrid and rendered column count for vertical range selection", () => {
     render(<KeyboardFilesHarness fileItems={gridItems} viewMode="grid" />);
-    const grid = screen.getByRole("listbox", { name: "app.refreshTarget.files" });
+    const grid = screen.getByRole("list", { name: "app.refreshTarget.files" });
     grid.style.gridTemplateColumns = "repeat(3, 188px)";
-    const options = screen.getAllByRole("option");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    const cards = screen.getAllByRole("listitem");
 
-    expect(grid).toHaveAttribute("aria-multiselectable", "true");
-    fireEvent.click(options[0]);
-    options[0]?.focus();
-    fireEvent.keyDown(options[0], { key: "ArrowDown", shiftKey: true });
+    fireEvent.click(cards[0]);
+    cards[0]?.focus();
+    fireEvent.keyDown(cards[0], { key: "ArrowDown", shiftKey: true });
 
-    expect(document.activeElement).toBe(options[3]);
-    expect(options.map((option) => option.getAttribute("aria-selected"))).toEqual(["true", "true", "true", "true", "false", "false"]);
+    expect(document.activeElement).toBe(cards[3]);
+    expect(cards.map((card) => card.hasAttribute("data-selected"))).toEqual([true, true, true, true, false, false]);
+    expect(within(cards[0]).getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.keyDown(options[3], { key: "ArrowUp", shiftKey: true });
+    fireEvent.keyDown(cards[3], { key: "ArrowUp", shiftKey: true });
 
-    expect(document.activeElement).toBe(options[0]);
-    expect(options.map((option) => option.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false"]);
+    expect(document.activeElement).toBe(cards[0]);
+    expect(cards.map((card) => card.hasAttribute("data-selected"))).toEqual([true, false, false, false, false, false]);
   });
 
   it.each([
@@ -173,16 +210,16 @@ describe("FilesModule", () => {
     fireEvent.keyDown(row!, { key, shiftKey });
 
     expect(screen.getByRole("menu", { name: "actions.more" })).toBeInTheDocument();
-    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(row).toHaveAttribute("data-selected", "");
 
     fireEvent.keyDown(window, { key: "Escape" });
 
     expect(screen.queryByRole("menu", { name: "actions.more" })).not.toBeInTheDocument();
-    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(row).toHaveAttribute("data-selected", "");
 
     fireEvent.keyDown(row!, { key: "Escape" });
 
-    expect(row).toHaveAttribute("aria-selected", "false");
+    expect(row).not.toHaveAttribute("data-selected");
   });
 });
 
@@ -194,7 +231,7 @@ describe("FilesModule operation shortcuts", () => {
     const row = container.querySelector<HTMLElement>("[data-drive-item-id]")!;
     row.focus();
     fireEvent.keyDown(row, { key: "a", [modifier]: true });
-    expect(container.querySelectorAll('[data-drive-item-id][aria-selected="true"]')).toHaveLength(items.length);
+    expect(container.querySelectorAll("[data-drive-item-id][data-selected]")).toHaveLength(items.length);
     fireEvent.keyDown(row, { key: "c", [modifier]: true });
     expect(action).toHaveBeenLastCalledWith("copy", items);
     fireEvent.keyDown(row, { key: "x", [modifier]: true });
@@ -255,7 +292,7 @@ describe("FilesModule operation shortcuts", () => {
     fireEvent.keyDown(row, { key: "a", ctrlKey: true, isComposing: true });
     fireEvent.keyDown(row, { key: "Delete", isComposing: true });
     fireEvent.keyDown(row, { key: "F2", isComposing: true });
-    expect(container.querySelectorAll('[data-drive-item-id][aria-selected="true"]')).toHaveLength(0);
+    expect(container.querySelectorAll("[data-drive-item-id][data-selected]")).toHaveLength(0);
     rerender(<KeyboardFilesHarness viewMode="list" overrides={{ renamingItemId: items[0].id, canPaste: true, onBlankPaste: paste, onKeyboardAction: action, onRenameItem: rename }} />);
     const input = screen.getByRole("textbox");
     for (const key of ["a", "c", "x", "v"]) fireEvent.keyDown(input, { key, ctrlKey: true });

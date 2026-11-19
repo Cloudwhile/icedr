@@ -1,23 +1,33 @@
 ﻿"use client";
 
+import type { CSSProperties } from "react";
 import { useRouter } from "@/compat/navigation";
+import { ActionButton } from "@/components/ui/action-button";
 import { useTranslations } from "@/i18n/react";
 import { LocalIcon } from "./drive-primitives";
 import { LegalFooter } from "./legal-footer";
 import { LocalizedDriveShell, type DriveShellState } from "./drive-shell";
 import { PublicPageNav } from "./public-page-nav";
-import type { Palette } from "@/features/file/model";
+
+/* Hierarchy constraint brief:
+ * - Primary: 404 display heading + page-not-found title
+ * - Secondary: concise recovery explanation capped at 52ch
+ * - Actions: single primary CTA (openHome), two quiet surface secondaries (goBack, reload)
+ */
 export function NotFoundRoute() {
-  return <LocalizedDriveShell>
+  return (
+    <LocalizedDriveShell>
       {state => <NotFoundContent {...state} />}
-    </LocalizedDriveShell>;
+    </LocalizedDriveShell>
+  );
 }
+
 function NotFoundContent({
   locale,
   palette,
   setThemeMode,
   siteSettings,
-  themeMode
+  themeMode,
 }: DriveShellState) {
   const t = useTranslations();
   const router = useRouter();
@@ -28,109 +38,148 @@ function NotFoundContent({
     }
     router.push("/");
   };
-  return <div style={{
-    display: "flex",
-    minHeight: "100dvh",
-    flexDirection: "column",
-    background: "transparent",
-    color: palette.ink
-  }}>
-      <PublicPageNav palette={palette} setThemeMode={setThemeMode} siteSettings={siteSettings} themeMode={themeMode} />
 
-      <div className="icedr-r-padding-inline icedr-r-padding-block" style={{
-      display: "flex",
-      flex: "1 1 auto",
-      minHeight: "0px",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      textAlign: "center",
-      "--r-padding-inline-base": "20px",
-      "--r-padding-inline-md": "32px",
-      "--r-padding-inline-xl": "48px",
-      "--r-padding-block-base": "32px",
-      "--r-padding-block-md": "40px"
-    } as React.CSSProperties}>
-        <div style={{
+  return (
+    <div
+      style={{
         display: "flex",
+        minHeight: "100dvh",
         flexDirection: "column",
-        gap: "20px",
-        alignItems: "center",
-        maxWidth: "540px"
-      }}>
-          <h1 className="icedr-r-font-size" style={{
-          color: palette.ink,
-          "--r-font-size-base": "72px",
-          "--r-font-size-md": "72px",
-          fontWeight: "var(--font-weight-bold)",
-          lineHeight: "1",
-          letterSpacing: "0px"
-        } as React.CSSProperties}>
-            404
-          </h1>
-          <span style={{
-          color: palette.muted,
-          fontSize: "var(--text-ui-base)",
-          lineHeight: "1.7",
-          maxWidth: "500px"
-        }}>
+        overflowX: "clip",
+        background: "transparent",
+        color: palette.ink,
+      }}
+    >
+      <PublicPageNav
+        palette={palette}
+        setThemeMode={setThemeMode}
+        siteSettings={siteSettings}
+        themeMode={themeMode}
+      />
+
+      <main
+        id="main-content"
+        className="icedr-r-padding-inline icedr-r-padding-block"
+        style={
+          {
+            display: "flex",
+            flex: "1 1 auto",
+            minHeight: "0px",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            "--r-padding-inline-base": "var(--space-5)",
+            "--r-padding-inline-md": "var(--space-8)",
+            "--r-padding-inline-xl": "var(--space-12)",
+            "--r-padding-block-base": "var(--space-8)",
+            "--r-padding-block-md": "var(--space-10)",
+          } as CSSProperties
+        }
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-5)",
+            alignItems: "center",
+            maxWidth: "36rem",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-2)",
+              alignItems: "center",
+            }}
+          >
+            <h1
+              className="icedr-r-font-size"
+              style={
+                {
+                  color: palette.ink,
+                  "--r-font-size-base": "clamp(3.25rem, 8vw, 4.5rem)",
+                  "--r-font-size-md": "clamp(3.25rem, 8vw, 4.5rem)",
+                  fontWeight: "var(--font-weight-bold)",
+                  lineHeight: 1,
+                  letterSpacing: "-0.03em",
+                  margin: 0,
+                } as CSSProperties
+              }
+            >
+              404
+            </h1>
+            <h2
+              style={{
+                color: palette.ink,
+                fontSize: "var(--text-ui-lg)",
+                fontWeight: "var(--font-weight-semibold)",
+                lineHeight: "var(--text-ui-lg-line-height)",
+                margin: 0,
+              }}
+            >
+              {t("notFound.title")}
+            </h2>
+          </div>
+
+          <p
+            style={{
+              color: palette.muted,
+              fontSize: "var(--text-ui-base)",
+              lineHeight: 1.65,
+              maxWidth: "52ch",
+              margin: 0,
+            }}
+          >
             {t("notFound.description")}
-          </span>
-          <div style={{
-          display: "flex",
-          gap: "12px",
-          alignItems: "center",
-          justifyContent: "center",
-          flexWrap: "wrap"
-        }}>
-            <ActionButton label={t("notFound.openHome")} palette={palette} onClick={() => router.push("/")} icon="folder" />
-            <ActionButton label={t("notFound.goBack")} palette={palette} onClick={goBack} icon="arrow_left" />
-            <ActionButton label={t("notFound.reload")} palette={palette} onClick={() => window.location.reload()} icon="refresh" />
+          </p>
+
+          <div
+            style={{
+              display: "flex",
+              gap: "var(--space-3)",
+              alignItems: "center",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              marginTop: "var(--space-1)",
+            }}
+          >
+            <ActionButton
+              icon={<LocalIcon name="house" size={16} />}
+              onClick={() => router.push("/")}
+              palette={palette}
+              tone="primary"
+            >
+              {t("notFound.openHome")}
+            </ActionButton>
+            <ActionButton
+              icon={<LocalIcon name="arrow_left" size={16} />}
+              onClick={goBack}
+              palette={palette}
+              tone="surface"
+            >
+              {t("notFound.goBack")}
+            </ActionButton>
+            <ActionButton
+              icon={<LocalIcon name="refresh" size={16} />}
+              onClick={() => window.location.reload()}
+              palette={palette}
+              tone="surface"
+            >
+              {t("notFound.reload")}
+            </ActionButton>
           </div>
         </div>
-      </div>
+      </main>
 
-      <LegalFooter locale={locale} palette={palette} siteName={siteSettings.siteName} />
-    </div>;
+      <LegalFooter
+        locale={locale}
+        palette={palette}
+        siteName={siteSettings.siteName}
+      />
+    </div>
+  );
 }
-function ActionButton({
-  icon,
-  label,
-  onClick,
-  palette
-}: {
-  icon: "arrow_left" | "folder" | "refresh";
-  label: string;
-  onClick: () => void;
-  palette: Palette;
-}) {
-  return <button aria-label={label} onClick={onClick} className="icedr-has-hover icedr-has-active" style={{
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "8px",
-    minHeight: "40px",
-    paddingInline: "12px",
-    borderRadius: "var(--radius-md)",
-    background: "transparent",
-    color: palette.subtle,
-    borderWidth: "1px",
-    borderColor: palette.hairline,
-    transition: "background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease)",
-    "--hover-bg": palette.surface2,
-    "--hover-border-color": palette.hairlineStrong,
-    "--hover-color": palette.ink,
-    "--hover-transform": "translateY(-1px)",
-    "--active-bg": palette.surface3,
-    "--active-transform": "translateY(0) scale(0.98)"
-  } as React.CSSProperties}>
-      <LocalIcon name={icon} size={17} />
-      <span style={{
-      fontSize: "var(--text-ui-xs)",
-      fontWeight: "var(--font-weight-semibold)",
-      lineHeight: 1.5
-    }}>
-        {label}
-      </span>
-    </button>;
-}
+
 

@@ -263,17 +263,21 @@ export function useDriveTransfers({
     targetSpaceScope = spaceScopeRef.current,
   ) => {
     if (!targetWorkspaceId) return null;
-    try {
-      const usage = await fetchStorageUsage(targetWorkspaceId, targetSpaceScope);
-      storageUsageContextRef.current = `${targetWorkspaceId}:${targetSpaceScope}`;
-      setStorageUsage(usage);
-      return usage;
-    } catch {
-      return storageUsage?.workspaceId === targetWorkspaceId && storageUsage.spaceScope === targetSpaceScope
-        ? storageUsage
-        : null;
-    }
-  }, [storageUsage]);
+    let freshUsage: StorageUsage | null = null;
+    await runLatestStorageUsageRequest(
+      async () => {
+        freshUsage = await fetchStorageUsage(targetWorkspaceId, targetSpaceScope);
+        return freshUsage;
+      },
+      (usage) => {
+        if (workspaceIdRef.current !== targetWorkspaceId || spaceScopeRef.current !== targetSpaceScope) return;
+        storageUsageContextRef.current = `${targetWorkspaceId}:${targetSpaceScope}`;
+        setStorageUsage(usage);
+      },
+      () => undefined,
+    );
+    return freshUsage ?? (storageUsage?.workspaceId === targetWorkspaceId && storageUsage.spaceScope === targetSpaceScope ? storageUsage : null);
+  }, [runLatestStorageUsageRequest, storageUsage]);
   const showStorageInsufficient = useCallback(() => {
     showWorkspaceNotification({
       dedupeKey: "upload-storage-insufficient",

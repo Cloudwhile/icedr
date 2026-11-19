@@ -6,7 +6,7 @@ import {
   type createUploadDriveFileTask,
 } from "@/features/file/actions";
 import { persistUploadPreferences } from "@/features/file/upload-preferences";
-import { DriveApiError, type FileNodeResponse } from "@/lib/drive-api";
+import { DriveApiError, type FileNodeResponse, type StorageUsage } from "@/lib/drive-api";
 import { useDriveTransfers } from "./use-drive-transfers";
 
 const mocks = vi.hoisted(() => ({
@@ -190,9 +190,25 @@ describe("upload batch feedback", () => {
   });
 });
 
+describe("storage usage across spaces", () => {
+  it("keeps the current space's usage when an older upload preflight completes", async () => {
+    const pending = deferred<StorageUsage>();
+    const personalUsage = { workspaceId: "workspace-1", spaceScope: "personal", usedBytes: 0, quotaBytes: null } as StorageUsage;
+    mocks.fetchStorageUsage.mockReturnValueOnce(pending.promise).mockResolvedValue(personalUsage);
+    const { result, rerender } = renderTransfers();
+    let upload!: Promise<void>;
+    act(() => { upload = result.current.uploadDroppedFiles(files("delayed.txt")); });
+    rerender({ spaceScope: "personal" });
+    await act(async () => { await result.current.refreshStorageUsage(); });
+    expect(result.current.storageUsage).toBe(personalUsage);
+    await act(async () => { pending.resolve({ ...personalUsage, spaceScope: "workspace" }); await upload; });
+    expect(result.current.storageUsage).toBe(personalUsage);
+  });
+});
+
 function renderTransfers(overrides: Partial<Parameters<typeof useDriveTransfers>[0]> = {}) {
   const showFeedback = vi.fn();
-  const hook = renderHook(() => useDriveTransfers({
+  const options: Parameters<typeof useDriveTransfers>[0] = {
     activateNav: vi.fn(),
     currentDirectoryItems: [],
     currentFolderId: null,
@@ -201,8 +217,8 @@ function renderTransfers(overrides: Partial<Parameters<typeof useDriveTransfers>
     showFeedback,
     spaceScope: "workspace",
     workspaceId: "workspace-1",
-    ...overrides,
-  }));
+  };
+  const hook = renderHook((props) => useDriveTransfers({ ...options, ...props }), { initialProps: overrides });
   return { ...hook, showFeedback };
 }
 

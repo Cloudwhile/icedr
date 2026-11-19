@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 import { AppDialogShell } from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
@@ -27,12 +27,13 @@ export type UploadConflictDialogProps = {
 const conflictOptions: Array<{
   icon: LocalIconName;
   key: UploadConflictStrategy;
+  recommended?: boolean;
   tone?: "danger" | "neutral" | "success";
 }> = [
-  { icon: "ban", key: "skip", tone: "neutral" },
-  { icon: "save", key: "overwrite", tone: "danger" },
-  { icon: "abc", key: "rename", tone: "success" },
-  { icon: "refresh", key: "version", tone: "neutral" },
+  { icon: "file_plus", key: "rename", recommended: true, tone: "neutral" },
+  { icon: "restore", key: "version", tone: "neutral" },
+  { icon: "arrow_right", key: "skip", tone: "neutral" },
+  { icon: "file_up", key: "overwrite", tone: "neutral" },
 ];
 
 export function UploadConflictDialog({
@@ -45,12 +46,13 @@ export function UploadConflictDialog({
   palette,
 }: UploadConflictDialogProps) {
   const t = useTranslations();
+  const titleId = useId();
   const visibleNames = fileNames.slice(0, 4);
   const hiddenCount = Math.max(0, fileNames.length - visibleNames.length);
 
   return (
     <AppDialogShell
-      aria-label={discardConfirmation?.title ?? t("upload.conflictTitle", { count: conflictCount })}
+      aria-labelledby={titleId}
       className="icedr-upload-conflict-dialog"
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
@@ -63,7 +65,7 @@ export function UploadConflictDialog({
       size="md"
       style={{
         "--upload-conflict-border": palette.hairline,
-        "--upload-conflict-focus": palette.focusRing,
+        "--upload-conflict-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         "--upload-conflict-hover": palette.surface2,
         "--upload-conflict-muted": palette.subtle,
       } as CSSProperties}
@@ -75,7 +77,7 @@ export function UploadConflictDialog({
               <LocalIcon name="exclamation" size={18} />
             </span>
             <div>
-              <h2>{discardConfirmation.title}</h2>
+              <h2 id={titleId}>{discardConfirmation.title}</h2>
               <p>{discardConfirmation.description}</p>
             </div>
             <ToolButton
@@ -88,7 +90,6 @@ export function UploadConflictDialog({
           </header>
           <footer className="icedr-confirmation-actions">
             <button onClick={discardConfirmation.onCancel} type="button">
-              <LocalIcon name="cross" size={15} />
               <span>{t("actions.cancel")}</span>
             </button>
             <button data-tone="warning" onClick={discardConfirmation.onConfirm} type="button">
@@ -100,8 +101,8 @@ export function UploadConflictDialog({
       ) : <div className="icedr-upload-conflict-frame">
         <header className="icedr-upload-conflict-header">
           <div className="icedr-upload-conflict-title">
-            <LocalIcon name="upload" size={18} color={palette.primaryHover} />
-            <span>{t("upload.conflictTitle", { count: conflictCount })}</span>
+            <LocalIcon name="upload" size={18} color={palette.primaryText ?? palette.primaryHover} />
+            <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("upload.conflictTitle", { count: conflictCount })}</h2>
           </div>
           <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
             <LocalIcon name="cross" size={17} />
@@ -119,6 +120,7 @@ export function UploadConflictDialog({
           {conflictOptions.map((option) => (
             <button
               className="icedr-upload-conflict-option"
+              data-recommended={option.recommended ? "true" : undefined}
               data-tone={option.tone}
               key={option.key}
               onClick={() => onSelect(option.key)}

@@ -1,5 +1,6 @@
 .admin-integrity-target {
-  border: 1px solid var(--drive-ui-line);
+  background: var(--ui-surface-subtle);
+  border-radius: var(--radius-md);
   display: grid;
   gap: 10px;
   grid-column: 1 / -1;
@@ -44,10 +45,10 @@
 .admin-integrity-target-status,
 .admin-integrity-target-results small {
   color: var(--drive-ui-muted);
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 14px);
+  line-height: max(1.5em, 15px);
 }
 
 .admin-integrity-target-search {
@@ -61,11 +62,13 @@
 
 .admin-integrity-target-status [role="alert"],
 .admin-integrity-target-selection > [role="alert"] {
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-target-results {
-  border: 1px solid var(--drive-ui-line);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--radius-sm);
   display: grid;
   max-height: 190px;
   min-width: 0;
@@ -99,7 +102,7 @@
 }
 
 .admin-integrity-target-results > button:focus-visible {
-  outline: 2px solid var(--ui-focus-ring);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: -2px;
 }
 
@@ -107,9 +110,9 @@
 .admin-integrity-target-selected-icon {
   align-items: center;
   background: var(--drive-ui-surface-soft);
-  border: 1px solid var(--drive-ui-line);
+  border: 0;
   border-radius: var(--radius-xs);
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   display: inline-flex;
   height: 24px;
   justify-content: center;
@@ -128,16 +131,16 @@
 }
 
 .admin-integrity-target-meta [data-status="verified"] {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-integrity-target-meta [data-status="mismatch"],
 .admin-integrity-target-meta [data-status="pending"] {
-  color: var(--drive-ui-warning);
+  color: var(--ui-warning-text);
 }
 
 .admin-integrity-target-meta [data-status="failed"] {
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-integrity-target-results strong,
@@ -162,7 +165,7 @@
 }
 
 .admin-integrity-target-selected-icon {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-integrity-target-selection code {
@@ -179,8 +182,7 @@
 }
 
 .admin-integrity-target-selection > [role="alert"] {
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
   grid-column: 2 / -1;
   line-height: 1.5;
 }

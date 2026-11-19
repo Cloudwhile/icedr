@@ -1,9 +1,7 @@
 "use client";
 
 import { useDriveDrop } from "@/components/drive/use-drive-drop";
-
 import { readViewPreference, persistViewPreference } from "@/features/file/view-preference";
-
 import { usePathname, useRouter } from "@/compat/navigation";
 import { isAdminUser } from "@/features/auth/permissions";
 import { useTranslations } from "@/i18n/react";
@@ -17,6 +15,7 @@ import { FileOpenWithDialog } from "@/components/ui/file-open-with-dialog";
 import { DriveUploadHud } from "@/components/ui/drive-upload-hud";
 import { DriveHiddenFileInput } from "@/components/ui/drive-hidden-file-input";
 import { DriveDestructiveDialogs } from "@/components/drive/drive-destructive-dialogs";
+import { DriveFilterPanel } from "@/components/drive/drive-filter-panel";
 import { UploadConflictDialogs } from "@/components/drive/upload-conflict-dialogs";
 import { WorkspaceRefreshStatus } from "@/components/drive/workspace-refresh-status";
 import { AppLoading, LdrsLoadingState, WorkspaceSkeleton } from "@/components/common/ui/loading-state";
@@ -24,12 +23,10 @@ import { DriveFileCollectionSkeleton } from "@/components/drive/file-collection-
 import { findDriveItem, getChildItems, getFolderPath, getItemKind, type DriveItem, type DriveUserNav, type LanguageOption, type Locale, type Palette, type ThemeMode, type ThemePreference } from "@/features/file/model";
 import { createDriveThemeVariables } from "@/features/file/theme-tokens";
 import { copyTextToClipboard, createShareUrl } from "@/features/file/actions";
-import { createGeneratedFileTemplate, type GeneratedFileKind } from "@/features/file/generated-files";
 import { canOpenFilePreview, getDefaultFileOpenWith, getFileOpenWithOptions, getFileOpenWithStorageKey, type FileOpenWithApp } from "@/features/file/open-with";
-import { clearStoredAuthToken, createFolderNode, defaultPublicSiteSettings, fetchFileNode, fetchFileNodesByState, fetchPublicSiteSettings, fetchWorkspaces, fetchWorkspaceShareSettings, getDriveApiErrorMessage, logoutLocalUser, resolvePublicSiteName, updateFileNodeState, type AuthUser, type DriveSpaceScope, type PublicSiteSettings, type WorkspaceResponse, type WorkspaceShareSettings } from "@/lib/drive-api";
+import { clearStoredAuthToken, defaultPublicSiteSettings, fetchFileNode, fetchFileNodesByState, fetchPublicSiteSettings, fetchWorkspaces, fetchWorkspaceShareSettings, getDriveApiErrorMessage, logoutLocalUser, resolvePublicSiteName, type AuthUser, type DriveSpaceScope, type PublicSiteSettings, type WorkspaceResponse, type WorkspaceShareSettings } from "@/lib/drive-api";
 import { mapFileNodeToDriveItem } from "@/features/file/mappers";
 import { DriveShareDialog } from "./drive-share-dialog";
-import { LegalFooter } from "./legal-footer";
 import { fetchRegisteredSharesForWorkspace, revokeRegisteredShare, type RegisteredShare } from "@/features/share/registry";
 import { DetailsPanel } from "./drive-details-panel";
 import { AppHeader, Sidebar, WorkspaceBar } from "./drive-layout";
@@ -39,8 +36,8 @@ import { LinksModule } from "./drive-modules";
 import { TransfersModule } from "./drive-transfers";
 import { LocalIcon } from "./drive-primitives";
 import { DriveSettingsWorkspace } from "./drive-settings";
-import { DriveFilterPanel } from "./drive-search";
-import { isStorageCapacityError, useDriveTransfers } from "./use-drive-transfers";
+import { defaultDriveSearchFilters } from "./drive-search-model";
+import { useDriveTransfers } from "./use-drive-transfers";
 import { useDriveSearch } from "./use-drive-search";
 import { useDriveFileActions } from "./use-drive-file-actions";
 import { useDriveDetailsPanel } from "./use-drive-details-panel";
@@ -53,9 +50,10 @@ import {
 } from "./drive-refresh-result";
 import { useDriveRefreshFeedback } from "./use-drive-refresh-feedback";
 import { useDriveWorkspaceRefresh } from "./use-drive-workspace-refresh";
+import { useDriveStar } from "./use-drive-star";
+import { useDriveItemCreation } from "./use-drive-item-creation";
 import { useDriveItemRename } from "./use-drive-item-rename";
 import {
-  createUniqueDriveName,
   driveNavPaths,
   getPreviewOpenWith,
   getRememberedFileOpenWith,
@@ -125,7 +123,6 @@ export function DriveWorkbench({
   const [shareSettingsError, setShareSettingsError] = useState<string | null>(null);
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(defaultPublicSiteSettings);
   const [transfersAttentionRequestKey, setTransfersAttentionRequestKey] = useState(0);
-  const workspaceTimerRef = useRef<number | null>(null);
   const spaceSwitchRequestRef = useRef(0);
   const bootLoadingStartedRef = useRef(0);
   const initialPreviewOpenedRef = useRef(false);
@@ -224,6 +221,13 @@ export function DriveWorkbench({
     spaceScope,
     workspaceId,
   });
+  const resetFilterValues = useCallback(() => {
+    setSearchFilters((current) => ({
+      ...defaultDriveSearchFilters,
+      sortBy: current.sortBy,
+      sortDirection: current.sortDirection,
+    }));
+  }, [setSearchFilters]);
   const clearSearchContext = useCallback(() => {
     setQuery("");
     clearSearchFilters();
@@ -239,6 +243,7 @@ export function DriveWorkbench({
     updated: searchFilters.updated,
   });
   const selectionSearchContextRef = useRef(selectionSearchContextKey);
+  const directoryOperationContextKey = JSON.stringify([workspaceId, spaceScope, activeNavForView, currentFolderId, selectionSearchContextKey]);
 
   useEffect(() => {
     if (selectionSearchContextRef.current === selectionSearchContextKey) return;
@@ -255,11 +260,6 @@ export function DriveWorkbench({
     if (isTimeZonePreferenceValue(activeUserTimeZone)) setTimeZonePreference(activeUserTimeZone);
   }, [activeUserId, activeUserLocale, activeUserTheme, activeUserTimeZone, setLocale, setThemePreference, setTimeZonePreference]);
 
-  useEffect(() => {
-    return () => {
-      if (workspaceTimerRef.current) window.clearTimeout(workspaceTimerRef.current);
-    };
-  }, []);
   useEffect(() => {
     workspaceIdRef.current = workspaceId;
   }, [workspaceId]);
@@ -433,12 +433,6 @@ export function DriveWorkbench({
       stale,
     );
   }, [getApiFeedback, runLatestShareSettingsRequest]);
-  const queueWorkspaceLoading = () => {
-    if (bootLoading) return;
-    if (workspaceTimerRef.current) window.clearTimeout(workspaceTimerRef.current);
-    setWorkspaceLoading(true);
-    workspaceTimerRef.current = window.setTimeout(() => setWorkspaceLoading(false), 180);
-  };
   const showFeedback = useCallback((message: string, tone: WorkspaceNotificationTone) => {
     showWorkspaceNotification({
       title: message,
@@ -525,10 +519,21 @@ export function DriveWorkbench({
     requestRenameItem: startRenameItem,
     setRenamingItemId,
   } = useDriveItemRename({
+    contextKey: directoryOperationContextKey,
     getApiFeedback,
     refreshDriveItems,
     setSelected,
     showFeedback,
+  });
+  const toggleStar = useDriveStar({
+    contextKey: JSON.stringify([workspaceId, spaceScope]), getApiFeedback, items: allKnownItems,
+    setArchivedItems, setDriveItems, showFeedback,
+  });
+  const { createFolder, createGeneratedFile, creatingFolder } = useDriveItemCreation({
+    activateNav, contextKey: directoryOperationContextKey, currentDirectoryItems, currentFolderId,
+    disabled: workspaceBlocking, getApiFeedback, refreshDriveItems, refreshStorageUsage,
+    setFocusedItemId, setRenamingItemId, setSelected, showFeedback, showStorageInsufficient,
+    spaceScope, startUploadFile, uploadActor, workspaceId,
   });
   const handleWorkspaceRefreshComplete = useDriveRefreshFeedback(locale);
   const refreshTasks = useMemo(() => ({
@@ -548,7 +553,7 @@ export function DriveWorkbench({
     onComplete: handleWorkspaceRefreshComplete,
     tasks: refreshTasks,
   });
-  const workspaceBusy = workspaceBlocking || workspaceRefreshing || fileMutationPending;
+  const workspaceBusy = workspaceBlocking || workspaceRefreshing || fileMutationPending || creatingFolder;
   useEffect(() => {
     let cancelled = false;
     const progressTimer = window.setTimeout(() => {
@@ -588,7 +593,6 @@ export function DriveWorkbench({
   const selectSpaceScope = (nextSpaceScope: DriveSpaceScope) => {
     if (nextSpaceScope === spaceScopeRef.current) return;
     const switchRequest = ++spaceSwitchRequestRef.current;
-    if (workspaceTimerRef.current) window.clearTimeout(workspaceTimerRef.current);
     spaceScopeRef.current = nextSpaceScope;
     setSpaceScope(nextSpaceScope);
     activateNav("drive");
@@ -634,6 +638,15 @@ export function DriveWorkbench({
     setDetailsOpen(false);
     setSidebarOpen(false);
   };
+  const openLinks = () => {
+    activateNav("links");
+    setCurrentFolderId(null);
+    setSelected([]);
+    setRenamingItemId(null);
+    setFocusedItemId(null);
+    setDetailsOpen(false);
+    setSidebarOpen(false);
+  };
   const openFailedTransfers = () => {
     setTransfersAttentionRequestKey((current) => current + 1);
     openTransfers();
@@ -661,71 +674,6 @@ export function DriveWorkbench({
   const clearSelection = () => {
     setSelected([]);
     setFocusedItemId(null);
-  };
-  const toggleStar = (id: string) => {
-    const item = findDriveItem(id, allKnownItems);
-    if (!item) return;
-    void updateFileNodeState(id, {
-      starred: !item.starred
-    }).then(updatedNode => {
-      const updatedItem = mapFileNodeToDriveItem(updatedNode);
-      setDriveItems(current => withShareFlags(current.map(candidate => candidate.id === id ? updatedItem : candidate), registeredShares));
-      setArchivedItems(current => withShareFlags(current.map(candidate => candidate.id === id ? updatedItem : candidate), registeredShares));
-    }).catch((error) => showFeedback(getApiFeedback(error, "app.favoriteFailed", "form"), "error"));
-  };
-  const createFolder = () => {
-    if (!workspaceId) {
-      showFeedback(t("app.folderCreateFailed"), "error");
-      return;
-    }
-    const name = createUniqueDriveName(t("actions.newFolder"), currentDirectoryItems);
-    activateNav("drive");
-    queueWorkspaceLoading();
-    void createFolderNode({
-      name,
-      owner: uploadActor,
-      parentNodeId: currentFolderId,
-      spaceScope,
-      workspaceId
-    }).then(createdNode => Promise.all([refreshDriveItems(), refreshStorageUsage()]).then(() => createdNode)).then(createdNode => {
-      setSelected([createdNode.id]);
-      setFocusedItemId(null);
-      setRenamingItemId(createdNode.id);
-      showFeedback(t("app.folderCreated"), "success");
-    }).catch((error) => showFeedback(getApiFeedback(error, "app.folderCreateFailed", "form"), "error")).finally(() => {
-      if (workspaceTimerRef.current) window.clearTimeout(workspaceTimerRef.current);
-      workspaceTimerRef.current = window.setTimeout(() => setWorkspaceLoading(false), 180);
-    });
-  };
-  const uploadGeneratedFile = (fileName: string, content: BlobPart[], mimeType: string) => {
-    if (!workspaceId) {
-      showFeedback(t("app.uploadFailed"), "error");
-      return;
-    }
-    const file = new File(content, fileName, {
-      type: mimeType
-    });
-    startUploadFile(file, {
-      onCompleted: createdNode => {
-        setSelected([createdNode.id]);
-        setFocusedItemId(null);
-        setRenamingItemId(createdNode.id);
-        showFeedback(t("app.fileCreated"), "success");
-      },
-      onFailed: error => {
-        if (isStorageCapacityError(error)) {
-          showStorageInsufficient();
-          void refreshStorageUsage();
-          return;
-        }
-        showFeedback(getApiFeedback(error, "app.uploadFailed", "form"), "error");
-      }
-    }, "drive");
-  };
-  const createGeneratedFile = (type: GeneratedFileKind) => {
-    const template = createGeneratedFileTemplate(type);
-    const fileName = createUniqueDriveName(template.defaultName, currentDirectoryItems);
-    uploadGeneratedFile(fileName, template.content, template.mimeType);
   };
   const requestRenameItem = (item: DriveItem) => {
     setFocusedItemId(null);
@@ -842,12 +790,12 @@ export function DriveWorkbench({
     setShareOpen(true);
   };
   const createMenuItems: AppMenuItem[] = [
-    { icon: <LocalIcon name="folder" size={15} />, label: t("actions.newFolder"), onClick: createFolder, value: "new-folder" },
+    { icon: <LocalIcon name="folder" size={15} />, label: t("actions.newFolder"), disabled: workspaceBlocking || creatingFolder, onClick: createFolder, value: "new-folder" },
     { icon: <LocalIcon name="document" size={15} />, label: t("actions.newTextFile"), onClick: () => createGeneratedFile("txt"), value: "new-text" },
     { icon: <LocalIcon name="document" size={15} />, label: t("actions.newMarkdownFile"), onClick: () => createGeneratedFile("md"), value: "new-markdown" },
     { icon: <LocalIcon name="document" size={15} />, label: t("actions.newWordFile"), onClick: () => createGeneratedFile("doc"), value: "new-word" },
     { icon: <LocalIcon name="grid" size={15} />, label: t("actions.newCsvFile"), onClick: () => createGeneratedFile("csv"), value: "new-csv" },
-    { icon: <LocalIcon name="document" size={15} />, label: t("actions.newJsonFile"), onClick: () => createGeneratedFile("json"), value: "new-json" },
+    { icon: <LocalIcon name="code" size={15} />, label: t("actions.newJsonFile"), onClick: () => createGeneratedFile("json"), value: "new-json" },
     { icon: <LocalIcon name="upload" size={15} />, label: t("app.upload"), onClick: triggerUpload, separatorBefore: true, value: "upload" }
   ];
   const toolbarActionTargets = selectedItems.length > 0 ? selectedItems : focusedItem ? [focusedItem] : activeItem ? [activeItem] : [];
@@ -857,26 +805,26 @@ export function DriveWorkbench({
     ? [{ icon: <LocalIcon name="paste" size={15} />, label: t("actions.paste"), onClick: pasteClipboard, value: "paste" }]
     : [];
   const toolbarSelectionMenuItems: AppMenuItem[] = [
-    { icon: <LocalIcon name="copy" size={15} />, label: t("actions.copyLink"), onClick: () => copyItemsLink(toolbarActionTargets), disabled: !toolbarHasActionTarget, value: "copy-link" },
+    { icon: <LocalIcon name="link" size={15} />, label: t("actions.copyLink"), onClick: () => copyItemsLink(toolbarActionTargets), disabled: !toolbarHasActionTarget, value: "copy-link" },
     { icon: <LocalIcon name="copy" size={15} />, label: t("actions.copy"), onClick: () => copyItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "copy" },
     { icon: <LocalIcon name="cut" size={15} />, label: t("actions.cut"), onClick: () => cutItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "move" },
     ...toolbarPasteMenuItems,
     activeNavForView === "trash"
       ? { icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => restoreItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || restorePending, value: "restore" }
-      : { icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, tone: "danger", value: "archive" },
+      : { icon: <LocalIcon name="archive" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, value: "archive" },
     activeNavForView === "trash"
       ? { icon: <LocalIcon name="trash" size={15} />, label: t("actions.deletePermanently"), onClick: () => deletePermanentlyItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || permanentDeletePending, separatorBefore: true, tone: "danger", value: "delete" }
       : { icon: <LocalIcon name="info" size={15} />, label: t("app.details"), onClick: () => openDetailsPanel(toolbarActionTargets[0]?.id), disabled: !toolbarHasActionTarget, value: "details" },
   ];
   const sortMenuItems: AppMenuItem[] = [
-    { icon: <LocalIcon name="clock" size={15} />, label: t("filters.sortUpdatedDesc"), onClick: () => applyDriveSort("updatedAt", "desc"), value: "updatedAt:desc" },
-    { icon: <LocalIcon name="clock" size={15} />, label: t("filters.sortUpdatedAsc"), onClick: () => applyDriveSort("updatedAt", "asc"), value: "updatedAt:asc" },
-    { icon: <LocalIcon name="abc" size={15} />, label: t("filters.sortNameAsc"), onClick: () => applyDriveSort("name", "asc"), value: "name:asc" },
-    { icon: <LocalIcon name="abc" size={15} />, label: t("filters.sortNameDesc"), onClick: () => applyDriveSort("name", "desc"), value: "name:desc" },
-    { icon: <LocalIcon name="file" size={15} />, label: t("filters.sortSizeDesc"), onClick: () => applyDriveSort("sizeBytes", "desc"), value: "sizeBytes:desc" },
-    { icon: <LocalIcon name="file" size={15} />, label: t("filters.sortSizeAsc"), onClick: () => applyDriveSort("sizeBytes", "asc"), value: "sizeBytes:asc" },
-    { icon: <LocalIcon name="calendar" size={15} />, label: t("filters.sortCreatedDesc"), onClick: () => applyDriveSort("createdAt", "desc"), value: "createdAt:desc" },
-    { icon: <LocalIcon name="calendar" size={15} />, label: t("filters.sortCreatedAsc"), onClick: () => applyDriveSort("createdAt", "asc"), value: "createdAt:asc" },
+    { checked: searchFilters.sortBy === "updatedAt" && searchFilters.sortDirection === "desc", icon: <LocalIcon name="clock" size={15} />, label: t("filters.sortUpdatedDesc"), onClick: () => applyDriveSort("updatedAt", "desc"), value: "updatedAt:desc" },
+    { checked: searchFilters.sortBy === "updatedAt" && searchFilters.sortDirection === "asc", icon: <LocalIcon name="clock" size={15} />, label: t("filters.sortUpdatedAsc"), onClick: () => applyDriveSort("updatedAt", "asc"), value: "updatedAt:asc" },
+    { checked: searchFilters.sortBy === "name" && searchFilters.sortDirection === "asc", icon: <LocalIcon name="abc" size={15} />, label: t("filters.sortNameAsc"), onClick: () => applyDriveSort("name", "asc"), value: "name:asc" },
+    { checked: searchFilters.sortBy === "name" && searchFilters.sortDirection === "desc", icon: <LocalIcon name="abc" size={15} />, label: t("filters.sortNameDesc"), onClick: () => applyDriveSort("name", "desc"), value: "name:desc" },
+    { checked: searchFilters.sortBy === "sizeBytes" && searchFilters.sortDirection === "desc", icon: <LocalIcon name="file" size={15} />, label: t("filters.sortSizeDesc"), onClick: () => applyDriveSort("sizeBytes", "desc"), value: "sizeBytes:desc" },
+    { checked: searchFilters.sortBy === "sizeBytes" && searchFilters.sortDirection === "asc", icon: <LocalIcon name="file" size={15} />, label: t("filters.sortSizeAsc"), onClick: () => applyDriveSort("sizeBytes", "asc"), value: "sizeBytes:asc" },
+    { checked: searchFilters.sortBy === "createdAt" && searchFilters.sortDirection === "desc", icon: <LocalIcon name="calendar" size={15} />, label: t("filters.sortCreatedDesc"), onClick: () => applyDriveSort("createdAt", "desc"), value: "createdAt:desc" },
+    { checked: searchFilters.sortBy === "createdAt" && searchFilters.sortDirection === "asc", icon: <LocalIcon name="calendar" size={15} />, label: t("filters.sortCreatedAsc"), onClick: () => applyDriveSort("createdAt", "asc"), value: "createdAt:asc" },
   ];
   const openSettings = () => {
     activateNav("settings");
@@ -898,8 +846,11 @@ export function DriveWorkbench({
     onMove: (items, folderId) => void moveItemsToFolder(items, folderId),
     onUpload: (files, folderId) => void uploadDroppedFiles(files, folderId, driveItems.filter((item) => item.parentId === folderId)).catch((error) => showFeedback(getApiFeedback(error, "app.uploadFailed"), "error")),
   });
+  const collectionEmpty = !workspaceBusy && activeModule === "drive" && filteredFiles.length === 0 && !query.trim() && !hasSearchFilters;
+
   return <div {...dropHandlers} className="drive-shell" data-theme={themeMode} style={createDriveThemeVariables(palette) as React.CSSProperties}>
-      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
+      <a className="drive-skip-link" href="#drive-main-content">{t("app.skipToMain")}</a>
+      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
 
       <div className="drive-main-grid" style={{
       "--drive-grid-columns": "var(--drive-ui-sidebar-width) minmax(0, 1fr)"
@@ -917,12 +868,24 @@ export function DriveWorkbench({
         setSidebarOpen(false);
       }} closeSidebar={() => setSidebarOpen(false)} />
 
-        <div className="drive-workspace">
+        <main id="drive-main-content" className="drive-workspace" inert={sidebarOpen || undefined}>
           <div className="drive-workspace-scroll" data-details-open={showDetailsPanel ? "true" : undefined}>
               {activeModule !== "settings" ? (
                 <WorkspaceBar
                   activeNav={activeNavForView}
+                  collectionEmpty={collectionEmpty}
                   createMenuItems={createMenuItems}
+                  filterPanel={activeModule === "drive" && filtersActive ? (
+                    <DriveFilterPanel
+                      filters={searchFilters}
+                      id="drive-filter-panel"
+                      onChange={setSearchFilters}
+                      onClear={resetFilterValues}
+                      onClose={toggleFilters}
+                      palette={palette}
+                    />
+                  ) : null}
+                  filterPanelOpen={filtersActive}
                   filtersActive={filtersActive || hasSearchFilters}
                   folderPath={folderPath}
                   hasActionTarget={toolbarHasActionTarget}
@@ -934,7 +897,7 @@ export function DriveWorkbench({
                   onShareSelection={() => shareItems(toolbarActionTargets)}
                   onToggleFilters={toggleFilters}
                   onTriggerUpload={triggerUpload}
-                  operationPending={fileMutationPending}
+                  operationPending={fileMutationPending || creatingFolder}
                   palette={palette}
                   refreshing={workspaceRefreshing}
                   rootLabel={currentSpaceRootLabel}
@@ -951,14 +914,6 @@ export function DriveWorkbench({
                 refreshing={workspaceRefreshing}
                 summary={workspaceRefreshSummary}
               />
-              {activeModule === "drive" && filtersActive ? (
-                <DriveFilterPanel
-                  filters={searchFilters}
-                  onChange={setSearchFilters}
-                  onClear={clearSearchFilters}
-                  palette={palette}
-                />
-              ) : null}
 
             <div className="drive-workspace-content" data-details-open={showDetailsPanel ? "true" : undefined}>
               <MotionSurface key={`${activeModule}-${currentFolderId ?? "root"}`} preset="surface" aria-busy={workspaceBusy} className="drive-workspace-body">
@@ -991,14 +946,11 @@ export function DriveWorkbench({
               {showDetailsPanel && workspaceLoading ? <div className="drive-details-panel">
                   <LdrsLoadingState compact label={t("app.syncing")} palette={palette} minHeight="100%" size={24} />
                 </div> : null}
-              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onDownloadItems={downloadItems} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} /> : null}
+              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onDownloadItems={downloadItems} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} /> : null}
             </div>
           </div>
           <WorkspaceNotificationStack closeLabel={t("app.close")} palette={palette} />
-        </div>
-        <div className="drive-footer-slot">
-          <LegalFooter locale={locale} palette={palette} siteName={siteSettings.siteName} />
-        </div>
+        </main>
       </div>
 
       <DriveHiddenFileInput inputRef={uploadInputRef} onChange={handleUploadFiles} />
@@ -1019,7 +971,7 @@ export function DriveWorkbench({
     }} open={shareOpen} palette={palette} policyLoadError={shareSettingsError} rootTitle={currentSpaceRootLabel} selectedItems={selectedItems} sourceItems={allKnownItems} themeMode={themeMode} workspaceId={workspaceId ?? undefined} workspaceSettings={shareSettings} />
       <DriveFilePreviewDialog
         adjacentItems={filteredFiles.filter(canOpenFilePreview)}
-        onNavigate={(item) => { setSelected([item.id]); setPreviewState({ itemId: item.id, openWith: getDefaultFileOpenWith(item) }); }}
+        onNavigate={(item) => { setSelected([item.id]); setPreviewState({ itemId: item.id, openWith: getPreviewOpenWith(item) }); }}
         item={previewItem}
         itemId={previewState?.itemId ?? null}
         locale={locale}

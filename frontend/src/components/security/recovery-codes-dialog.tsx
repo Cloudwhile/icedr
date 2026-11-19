@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import type { Palette } from "@/features/file/model";
-import { useLocale, useTranslations } from "@/i18n/react";
+import { useId, useState } from "react";
+import { getIntlLocale, type Palette } from "@/features/file/model";
+import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import type { RecoveryCodeSet } from "@/lib/drive-api";
 import { ActionButton } from "@/components/ui/action-button";
 import {
@@ -27,6 +27,8 @@ export function RecoveryCodesDialog({
   palette: Palette;
 }) {
   const locale = useLocale();
+  const timeZone = useTimeZone();
+  const titleId = useId();
   const t = useTranslations();
   const [busyAction, setBusyAction] = useState<"copy" | "download" | null>(null);
   const codes = codeSet?.codes ?? [];
@@ -47,7 +49,7 @@ export function RecoveryCodesDialog({
   const downloadCodes = () => {
     if (!codeSet || busyAction) return;
     setBusyAction("download");
-    const generatedAt = formatDate(codeSet.generatedAt, locale);
+    const generatedAt = formatDate(codeSet.generatedAt, locale, timeZone);
     const content = [
       t("settings.recoveryCodesTitle"),
       t("settings.recoveryCodesGeneratedAt", { date: generatedAt }),
@@ -71,6 +73,7 @@ export function RecoveryCodesDialog({
 
   return (
     <AppDialogShell
+      aria-labelledby={titleId}
       className="icedr-recovery-codes-dialog"
       onOpenChange={(nextOpen) => !nextOpen && onClose()}
       open={Boolean(codeSet)}
@@ -80,13 +83,13 @@ export function RecoveryCodesDialog({
     >
       <AppDialogHeader className="icedr-security-dialog-header">
         <div className="icedr-security-dialog-heading">
-          <LocalIcon name="shield" size={18} />
+          <LocalIcon name="key" size={18} />
           <div>
-            <AppDialogTitle>{t("settings.recoveryCodesTitle")}</AppDialogTitle>
+            <AppDialogTitle id={titleId}>{t("settings.recoveryCodesTitle")}</AppDialogTitle>
             <span>
               {codeSet
                 ? t("settings.recoveryCodesGeneratedAt", {
-                    date: formatDate(codeSet.generatedAt, locale),
+                    date: formatDate(codeSet.generatedAt, locale, timeZone),
                   })
                 : ""}
             </span>
@@ -165,11 +168,12 @@ async function copyText(value: string) {
   textarea.remove();
 }
 
-function formatDate(value: string, locale: string) {
+function formatDate(value: string, locale: string, timeZone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "--";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }

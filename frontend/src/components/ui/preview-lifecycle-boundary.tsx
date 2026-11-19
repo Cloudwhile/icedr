@@ -79,8 +79,9 @@ export function PreviewLifecycleBoundary({
           label={t("transfers.retry")}
           onClick={onRetry}
           palette={palette}
+          showLabel
           tone="accent"
-          visual="surface"
+          visual="solid"
         >
           <LocalIcon name="refresh" size={17} />
         </ToolButton>

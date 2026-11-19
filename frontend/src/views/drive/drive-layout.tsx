@@ -1,8 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "@/i18n/react";
+import { DriveSearchBox } from "@/components/drive/drive-search-bar";
 import { FileOperationStatus } from "@/components/drive/file-operation-status";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { UserAccountMenu } from "@/components/ui/user-account-menu";
 import { ActionButton } from "@/components/ui/action-button";
 import { MotionSurface } from "@/components/ui/motion";
@@ -14,8 +15,7 @@ import { DriveDirectoryTree } from "@/components/drive/drive-directory-tree";
 import { ResponsiveBreadcrumbs } from "@/components/drive/responsive-breadcrumbs";
 import { formatFileSize, navItems, type DriveItem, type DriveUserNav, type Locale, type LocalIconName, type Palette } from "@/features/file/model";
 import type { AuthUser, StorageUsage } from "@/lib/drive-api";
-import { LocalIcon, ToolButton } from "./drive-primitives";
-import { DriveSearchBox } from "./drive-search";
+import { LocalIcon, Tip, ToolButton } from "./drive-primitives";
 
 const buttonTypeAttr: { type?: "button" } = {
   type: "button",
@@ -43,6 +43,7 @@ export type DriveHeaderProps = {
   query: string;
   refreshing: boolean;
   setQuery: Dispatch<SetStateAction<string>>;
+  sidebarOpen?: boolean;
   siteName: string;
 };
 
@@ -63,15 +64,16 @@ export function AppHeader({
   searchResultCount,
   searchResults,
   setQuery,
+  sidebarOpen = false,
   siteName,
 }: DriveHeaderProps) {
   const t = useTranslations();
 
   return (
-    <header className="drive-header">
+    <header className="drive-header" inert={sidebarOpen || undefined}>
       <div className="drive-header-brand">
         <div className="drive-mobile-only">
-          <ToolButton label={t("app.menu")} palette={palette} tooltipPlacement="bottom start" onClick={openSidebar}>
+          <ToolButton active={sidebarOpen} label={t("app.menu")} palette={palette} tooltipPlacement="bottom start" onClick={openSidebar}>
             <LocalIcon name="menu" size={17} />
           </ToolButton>
         </div>
@@ -189,7 +191,7 @@ export function Sidebar({
   );
 
   const navList = (
-    <div className="drive-sidebar-nav">
+    <nav className="drive-sidebar-nav" aria-label={t("app.name")}>
       <div className="drive-space-panel">
         <SpaceScopeSelector
           activeIcon={activeSpaceIcon}
@@ -236,8 +238,7 @@ export function Sidebar({
         })}
         <SidebarNavButton active={activeNav === "settings"} icon="settings" label={t("app.settings")} onClick={() => setActiveNav("settings")} />
       </div>
-
-    </div>
+    </nav>
   );
 
   return (
@@ -253,11 +254,12 @@ export function Sidebar({
             aria-label={t("app.close")}
             className="drive-mobile-sidebar-backdrop"
             onClick={closeSidebar}
+            tabIndex={-1}
           />
-          <MobileSidebarPanel>
+          <MobileSidebarPanel ariaLabel={t("app.name")} onClose={closeSidebar}>
             <div className="drive-mobile-sidebar-header">
               <span className="drive-mobile-sidebar-title">{t("app.name")}</span>
-              <ToolButton label={t("app.close")} palette={palette} onClick={closeSidebar}>
+              <ToolButton className="drive-mobile-sidebar-close" label={t("app.close")} palette={palette} onClick={closeSidebar}>
                 <LocalIcon name="cross" size={17} />
               </ToolButton>
             </div>
@@ -295,25 +297,48 @@ function SpaceScopeSelector({
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   const selectorRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+
+    const activeItem = menuRef.current?.querySelector<HTMLButtonElement>('[data-active="true"]')
+      ?? menuRef.current?.querySelector<HTMLButtonElement>("button");
+    activeItem?.focus({ preventScroll: true });
 
     const closeOnOutsidePress = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && selectorRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+      if (!items.length) return;
+      const currentIndex = items.findIndex((item) => item === document.activeElement);
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIndex = currentIndex < 0 ? 0 : (currentIndex + delta + items.length) % items.length;
+        items[nextIndex]?.focus({ preventScroll: true });
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        items[event.key === "Home" ? 0 : items.length - 1]?.focus({ preventScroll: true });
+      }
     };
 
     window.addEventListener("pointerdown", closeOnOutsidePress, true);
-    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("keydown", handleKeyDown);
 
     return () => {
       window.removeEventListener("pointerdown", closeOnOutsidePress, true);
-      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
 
@@ -322,9 +347,17 @@ function SpaceScopeSelector({
       <button
         {...buttonTypeAttr}
         aria-expanded={open}
+        aria-haspopup="menu"
         aria-label={t("app.spaceScope")}
         className="drive-space-trigger"
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && !open) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+        ref={triggerRef}
       >
         <span className="drive-space-trigger-main">
           <span className="drive-space-trigger-icon">
@@ -341,7 +374,7 @@ function SpaceScopeSelector({
         </span>
       </button>
       {open ? (
-        <div className="drive-space-inline-menu" role="menu" aria-label={t("app.spaceScope")}>
+        <div className="drive-space-inline-menu" ref={menuRef} role="menu" aria-label={t("app.spaceScope")}>
           <button
             {...buttonTypeAttr}
             className="drive-space-inline-item"
@@ -382,9 +415,65 @@ function SpaceScopeSelector({
   );
 }
 
-function MobileSidebarPanel({ children }: { children: React.ReactNode }) {
+function MobileSidebarPanel({
+  ariaLabel,
+  children,
+  onClose,
+}: {
+  ariaLabel: string;
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const closeButton = panelRef.current?.querySelector<HTMLButtonElement>(".drive-mobile-sidebar-close")
+      ?? panelRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    closeButton?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const focusable = Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [onClose]);
+
   return (
-    <MotionSurface preset="panel-left" className="drive-mobile-sidebar-panel">
+    <MotionSurface
+      aria-label={ariaLabel}
+      aria-modal="true"
+      className="drive-mobile-sidebar-panel"
+      preset="panel-left"
+      ref={panelRef}
+      role="dialog"
+    >
       {children}
     </MotionSurface>
   );
@@ -418,7 +507,10 @@ function SidebarNavButton({
 export type WorkspaceBarProps = {
   operationPending?: boolean;
   activeNav: DriveUserNav;
+  collectionEmpty?: boolean;
   createMenuItems: AppMenuItem[];
+  filterPanel?: ReactNode;
+  filterPanelOpen?: boolean;
   filtersActive: boolean;
   folderPath: DriveItem[];
   hasActionTarget: boolean;
@@ -443,7 +535,10 @@ export type WorkspaceBarProps = {
 export function WorkspaceBar({
   operationPending = false,
   activeNav,
+  collectionEmpty = false,
   createMenuItems,
+  filterPanel,
+  filterPanelOpen = false,
   filtersActive,
   folderPath,
   hasActionTarget,
@@ -483,11 +578,11 @@ export function WorkspaceBar({
   const hasSelection = selectionCount > 0;
   const trashRestoreAction = selectionMenuItems.find((item) => item.value === "restore");
   const trashDeleteAction = selectionMenuItems.find((item) => item.value === "delete");
-  const mobileMenuButtonStyle = {
+  const toolTriggerStyle = {
     "--tool-bg": palette.surface1,
     "--tool-border": palette.hairline,
     "--tool-color": palette.subtle,
-    "--tool-focus": palette.focusRing,
+    "--tool-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
     "--tool-hover-bg": palette.surface2,
     "--tool-hover-border": palette.hairlineStrong,
     "--tool-hover-color": palette.ink,
@@ -564,10 +659,10 @@ export function WorkspaceBar({
                       </>
                     ) : (
                       <>
-                        <ToolButton label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
+                        <ToolButton showLabel label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
                           <LocalIcon name="share2" size={17} />
                         </ToolButton>
-                        <ToolButton label={t("actions.download")} palette={palette} visual="surface" onClick={onDownloadSelection}>
+                        <ToolButton showLabel label={t("actions.download")} palette={palette} visual="surface" onClick={onDownloadSelection}>
                           <LocalIcon name="download" size={17} />
                         </ToolButton>
                       </>
@@ -577,15 +672,7 @@ export function WorkspaceBar({
                         {...buttonTypeAttr}
                         aria-label={t("actions.more")}
                         className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-more-trigger"
-                        style={{
-                          "--tool-bg": palette.surface1,
-                          "--tool-border": palette.hairline,
-                          "--tool-color": palette.subtle,
-                          "--tool-focus": palette.focusRing,
-                          "--tool-hover-bg": palette.surface2,
-                          "--tool-hover-border": palette.hairlineStrong,
-                          "--tool-hover-color": palette.ink,
-                        } as React.CSSProperties}
+                        style={toolTriggerStyle}
                       >
                         <LocalIcon name="menu7" size={17} />
                       </button>
@@ -595,40 +682,48 @@ export function WorkspaceBar({
                 <div className="drive-toolbar-spacer" />
                 <div className="drive-toolbar-control-cluster">
                   <div className="drive-toolbar-group drive-toolbar-filter-group">
-                    <ToolButton active={filtersActive} label={t("app.filter")} palette={palette} visual="surface" onClick={onToggleFilters}>
-                      <LocalIcon name="slider" size={17} />
-                    </ToolButton>
-                    <AppMenu ariaLabel={t("filters.sort")} items={sortMenuItems} palette={palette}>
+                    <Tip content={t("app.filter")} palette={palette}>
                       <button
                         {...buttonTypeAttr}
-                        aria-label={t("filters.sort")}
-                        className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-sort-trigger"
-                        style={{
-                          "--tool-bg": palette.surface1,
-                          "--tool-border": palette.hairline,
-                          "--tool-color": palette.subtle,
-                          "--tool-focus": palette.focusRing,
-                          "--tool-hover-bg": palette.surface2,
-                          "--tool-hover-border": palette.hairlineStrong,
-                          "--tool-hover-color": palette.ink,
-                        } as React.CSSProperties}
+                        aria-controls={filterPanelOpen ? "drive-filter-panel" : undefined}
+                        aria-expanded={filterPanelOpen}
+                        aria-label={t("app.filter")}
+                        className={`icedr-tool-button icedr-tool-button-md icedr-tool-button-surface${filtersActive ? " is-active" : ""}`}
+                        data-active={filtersActive ? "true" : undefined}
+                        data-drive-filter-toggle="true"
+                        onClick={onToggleFilters}
+                        style={toolTriggerStyle}
                       >
-                        <LocalIcon name="sort" size={17} />
+                        <LocalIcon name="filter" size={17} />
                       </button>
-                    </AppMenu>
+                    </Tip>
+                    {!collectionEmpty ? (
+                      <AppMenu ariaLabel={t("filters.sort")} items={sortMenuItems} palette={palette}>
+                        <button
+                          {...buttonTypeAttr}
+                          aria-label={t("filters.sort")}
+                          className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-sort-trigger"
+                          style={toolTriggerStyle}
+                        >
+                          <LocalIcon name="sort" size={17} />
+                        </button>
+                      </AppMenu>
+                    ) : null}
                   </div>
-                  <div className="drive-toolbar-group drive-toolbar-view-group">
-                    <SegmentedToolGroup
-                      ariaLabel={`${t("files.listView")} / ${t("files.gridView")}`}
-                      onChange={setViewMode}
-                      options={[
-                        { icon: <LocalIcon name="list" size={17} />, label: t("files.listView"), value: "list" },
-                        { icon: <LocalIcon name="grid" size={17} />, label: t("files.gridView"), value: "grid" },
-                      ]}
-                      palette={palette}
-                      value={viewMode}
-                    />
-                  </div>
+                  {!collectionEmpty ? (
+                    <div className="drive-toolbar-group drive-toolbar-view-group">
+                      <SegmentedToolGroup
+                        ariaLabel={`${t("files.listView")} / ${t("files.gridView")}`}
+                        onChange={setViewMode}
+                        options={[
+                          { icon: <LocalIcon name="list" size={17} />, label: t("files.listView"), value: "list" },
+                          { icon: <LocalIcon name="grid" size={17} />, label: t("files.gridView"), value: "grid" },
+                        ]}
+                        palette={palette}
+                        value={viewMode}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -669,7 +764,7 @@ export function WorkspaceBar({
                       {...buttonTypeAttr}
                       aria-label={t("actions.more")}
                       className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-mobile-menu-trigger"
-                      style={mobileMenuButtonStyle}
+                      style={toolTriggerStyle}
                     >
                       <LocalIcon name="menu7" size={18} />
                     </button>
@@ -686,7 +781,7 @@ export function WorkspaceBar({
                 </ToolButton>
                 {isPathView ? (
                   <>
-                    <ToolButton className="drive-mobile-upload-trigger" label={t("app.upload")} palette={palette} visual="surface" onClick={onTriggerUpload}>
+                    <ToolButton className="drive-mobile-upload-trigger" label={t("app.upload")} palette={palette} tone="accent" visual="solid" onClick={onTriggerUpload}>
                       <LocalIcon name="upload" size={18} />
                     </ToolButton>
                     <AppMenu ariaLabel={t("actions.create")} items={createMenuItems} palette={palette}>
@@ -694,7 +789,7 @@ export function WorkspaceBar({
                         {...buttonTypeAttr}
                         aria-label={t("actions.create")}
                         className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-mobile-menu-trigger"
-                        style={mobileMenuButtonStyle}
+                        style={toolTriggerStyle}
                       >
                         <LocalIcon name="plus" size={18} />
                       </button>
@@ -703,22 +798,37 @@ export function WorkspaceBar({
                 ) : null}
                 {isFileListView ? (
                   <>
-                  <ToolButton active={filtersActive} label={t("app.filter")} palette={palette} visual="surface" onClick={onToggleFilters}>
-                    <LocalIcon name="slider" size={18} />
-                  </ToolButton>
-                    <AppMenu ariaLabel={t("filters.sort")} items={sortMenuItems} palette={palette}>
-                      <button type="button" aria-label={t("filters.sort")} className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface" style={mobileMenuButtonStyle}>
-                        <LocalIcon name="sort" size={18} />
-                      </button>
-                    </AppMenu>
-                    <ToolButton label={t(viewMode === "list" ? "files.gridView" : "files.listView")} palette={palette} visual="surface" onClick={() => setViewMode(viewMode === "list" ? "grid" : "list")}>
-                      <LocalIcon name={viewMode === "list" ? "grid" : "list"} size={18} />
-                    </ToolButton>
+                    <button
+                      {...buttonTypeAttr}
+                      aria-controls={filterPanelOpen ? "drive-filter-panel" : undefined}
+                      aria-expanded={filterPanelOpen}
+                      aria-label={t("app.filter")}
+                      className={`icedr-tool-button icedr-tool-button-md icedr-tool-button-surface${filtersActive ? " is-active" : ""}`}
+                      data-active={filtersActive ? "true" : undefined}
+                      data-drive-filter-toggle="true"
+                      onClick={onToggleFilters}
+                      style={toolTriggerStyle}
+                    >
+                      <LocalIcon name="filter" size={18} />
+                    </button>
+                    {!collectionEmpty ? (
+                      <>
+                        <AppMenu ariaLabel={t("filters.sort")} items={sortMenuItems} palette={palette}>
+                          <button type="button" aria-label={t("filters.sort")} className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface" style={toolTriggerStyle}>
+                            <LocalIcon name="sort" size={18} />
+                          </button>
+                        </AppMenu>
+                        <ToolButton label={t(viewMode === "list" ? "files.gridView" : "files.listView")} palette={palette} visual="surface" onClick={() => setViewMode(viewMode === "list" ? "grid" : "list")}>
+                          <LocalIcon name={viewMode === "list" ? "grid" : "list"} size={18} />
+                        </ToolButton>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
               </div>
             )}
           </div>
+          {filterPanel}
         </>
       ) : null}
     </div>

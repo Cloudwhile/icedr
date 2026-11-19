@@ -3,7 +3,7 @@
 import { AppTextarea } from "@/components/ui/app-input";
 import { useRouter } from "@/compat/navigation";
 import { useTranslations } from "@/i18n/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { MotionPresence } from "@/components/ui/motion";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
@@ -144,13 +144,16 @@ export function ExternalShareAdminSettingsPage({
           }}
         >
           <ToolButton
-            label={t("app.up")}
+            showLabel
+            label={t("app.backToWorkspace")}
             palette={palette}
+            size="sm"
+            visual="surface"
             onClick={() => router.push("/")}
           >
             <LocalIcon name="arrow_left" size={17} />
           </ToolButton>
-          <LocalIcon name="link" size={18} color={palette.secure} />
+          <LocalIcon name="link" size={18} color={palette.successText ?? palette.secure} />
           <div style={{ minWidth: "0px" }}>
             <span
               className="icedr-truncate"
@@ -160,7 +163,7 @@ export function ExternalShareAdminSettingsPage({
             </span>
             <span
               className="icedr-truncate"
-              style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}
+              style={{ color: palette.muted, fontSize: "var(--text-ui-xs)" }}
             >
               {t("admin.externalLinkPolicySubtitle")}
             </span>
@@ -216,6 +219,10 @@ export function ExternalShareAdminSettingsPanel({
   workspaceId: string;
 }) {
   const t = useTranslations();
+  const defaultExpiryId = useId();
+  const defaultExpiryUnitId = useId();
+  const maxExpiryId = useId();
+  const maxExpiryUnitId = useId();
   const [confirmPublic, setConfirmPublic] = useState(false);
   const [anonymousPolicy, setAnonymousPolicy] =
     useState<AnonymousAccessPolicy>("email-required");
@@ -233,6 +240,7 @@ export function ExternalShareAdminSettingsPanel({
   const [domains, setDomains] = useState("");
   const [authSettings, setAuthSettings] = useState<AuthSettings | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [undoActions, setUndoActions] = useState<UndoActions>({});
   const [savedWorkspaceSnapshot, setSavedWorkspaceSnapshot] =
     useState<WorkspaceShareForm | null>(null);
@@ -372,12 +380,14 @@ export function ExternalShareAdminSettingsPanel({
   };
   const saveDomainDraft = async () => {
     const previous = savedWorkspaceRef.current;
-    if (saving) throw new Error("Workspace share settings are already saving");
+    if (saving || savingRef.current)
+      throw new Error("Workspace share settings are already saving");
     if (!previous || !domainDirty) return;
     const next = currentWorkspaceForm({
       allowedDomains: parseDomains(),
       emailRule: "domains",
     });
+    savingRef.current = true;
     setSaving(true);
     try {
       const settings = await updateWorkspaceShareSettings(workspaceId, next);
@@ -390,6 +400,7 @@ export function ExternalShareAdminSettingsPanel({
       showToast(t("admin.saveFailed"), "error");
       throw error;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -418,13 +429,13 @@ export function ExternalShareAdminSettingsPanel({
             className="external-share-admin-kicker"
             style={{
               alignItems: "center",
-              color: palette.subtle,
+              color: palette.muted,
               display: "flex",
               fontSize: "var(--text-ui-xs)",
               gap: "8px",
             }}
           >
-            <LocalIcon name="link" size={14} color={palette.secure} />
+            <LocalIcon name="link" size={14} color={palette.successText ?? palette.secure} />
             <span>{t("admin.externalShareBreadcrumb")}</span>
           </div>
 
@@ -443,61 +454,67 @@ export function ExternalShareAdminSettingsPanel({
         palette={palette}
         title={t("admin.anonymousPolicy")}
       >
-        <SettingItem
-          palette={palette}
-          undoAction={
-            anonymousPolicy === "blocked"
-              ? undoActions.anonymousPolicy
-              : undefined
-          }
+        <div
+          aria-label={t("admin.anonymousPolicy")}
+          role="radiogroup"
+          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
         >
-          <RadioRow
-            active={anonymousPolicy === "blocked"}
-            label={t("admin.blockAnonymous")}
-            onClick={() =>
-              commitWorkspaceForm("anonymousPolicy", {
-                anonymousAccess: "blocked",
-              })
+          <SettingItem
+            palette={palette}
+            undoAction={
+              anonymousPolicy === "blocked"
+                ? undoActions.anonymousPolicy
+                : undefined
             }
+          >
+            <RadioRow
+              active={anonymousPolicy === "blocked"}
+              label={t("admin.blockAnonymous")}
+              onClick={() =>
+                commitWorkspaceForm("anonymousPolicy", {
+                  anonymousAccess: "blocked",
+                })
+              }
+              palette={palette}
+            />
+          </SettingItem>
+          <SettingItem
             palette={palette}
-          />
-        </SettingItem>
-        <SettingItem
-          palette={palette}
-          undoAction={
-            anonymousPolicy === "email-required"
-              ? undoActions.anonymousPolicy
-              : undefined
-          }
-        >
-          <RadioRow
-            active={anonymousPolicy === "email-required"}
-            label={t("admin.emailRequiredAnonymous")}
-            onClick={() =>
-              commitWorkspaceForm("anonymousPolicy", {
-                anonymousAccess: "email-required",
-              })
+            undoAction={
+              anonymousPolicy === "email-required"
+                ? undoActions.anonymousPolicy
+                : undefined
             }
+          >
+            <RadioRow
+              active={anonymousPolicy === "email-required"}
+              label={t("admin.emailRequiredAnonymous")}
+              onClick={() =>
+                commitWorkspaceForm("anonymousPolicy", {
+                  anonymousAccess: "email-required",
+                })
+              }
+              palette={palette}
+            />
+          </SettingItem>
+          <div className="external-share-public-risk" style={{ borderTop: `1px solid ${palette.hairlineStrong}`, paddingTop: "12px", marginTop: "4px" }}>
+          <SettingItem
             palette={palette}
-          />
-        </SettingItem>
-        <div className="external-share-public-risk" style={{ borderTop: `1px solid ${palette.hairlineStrong}`, paddingTop: "12px", marginTop: "4px" }}>
-        <SettingItem
-          palette={palette}
-          undoAction={
-            anonymousPolicy === "public"
-              ? undoActions.anonymousPolicy
-              : undefined
-          }
-        >
-          <RadioRow
-            active={anonymousPolicy === "public"}
-            label={t("admin.publicAnonymous")}
-            onClick={() => { if (!saving && savedWorkspaceSnapshot && anonymousPolicy !== "public") setConfirmPublic(true); }}
-            palette={palette}
-            tone="risk"
-          />
-        </SettingItem>
+            undoAction={
+              anonymousPolicy === "public"
+                ? undoActions.anonymousPolicy
+                : undefined
+            }
+          >
+            <RadioRow
+              active={anonymousPolicy === "public"}
+              label={t("admin.publicAnonymous")}
+              onClick={() => { if (!saving && savedWorkspaceSnapshot && anonymousPolicy !== "public") setConfirmPublic(true); }}
+              palette={palette}
+              tone="risk"
+            />
+          </SettingItem>
+          </div>
         </div>
       </AdminSection>
 
@@ -541,76 +558,96 @@ export function ExternalShareAdminSettingsPanel({
         palette={palette}
         title={t("admin.emailRules")}
       >
-        <SettingItem
-          palette={palette}
-          undoAction={emailRule === "any" ? undoActions.emailRule : undefined}
+        <div
+          aria-label={t("admin.emailRules")}
+          role="radiogroup"
+          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
         >
-          <RadioRow
-            active={emailRule === "any"}
-            label={t("admin.anyEmail")}
-            onClick={() =>
-              commitWorkspaceForm("emailRule", {
-                allowedDomains: [],
-                emailRule: "any",
-              })
+          <SettingItem
+            palette={palette}
+            undoAction={emailRule === "any" ? undoActions.emailRule : undefined}
+          >
+            <RadioRow
+              active={emailRule === "any"}
+              label={t("admin.anyEmail")}
+              onClick={() =>
+                commitWorkspaceForm("emailRule", {
+                  allowedDomains: [],
+                  emailRule: "any",
+                })
+              }
+              palette={palette}
+            />
+          </SettingItem>
+          <SettingItem
+            palette={palette}
+            undoAction={
+              emailRule === "domains" && !domainDirty
+                ? undoActions.emailRule
+                : undefined
             }
-            palette={palette}
-          />
-        </SettingItem>
-        <SettingItem
-          palette={palette}
-          undoAction={
-            emailRule === "domains" && !domainDirty
-              ? undoActions.emailRule
-              : undefined
-          }
-        >
-          <RadioRow
-            active={emailRule === "domains"}
-            label={t("admin.specifiedDomains")}
-            onClick={() => setEmailRule("domains")}
-            palette={palette}
-          />
-        </SettingItem>
+          >
+            <RadioRow
+              active={emailRule === "domains"}
+              label={t("admin.specifiedDomains")}
+              onClick={() => setEmailRule("domains")}
+              palette={palette}
+            />
+          </SettingItem>
+        </div>
         <MotionPresence show={emailRule === "domains"} preset="surface">
           <InlineConfigPanel palette={palette}>
-            <AppTextarea palette={palette}
-              aria-label={t("admin.specifiedDomains")}
-              className="icedr-has-focus"
-              value={domains}
-              onChange={(event) => setDomains(event.target.value)}
-              style={
-                {
-                  "--focus-border-color": palette.primary,
-                  "--focus-box-shadow": `0 0 0 1px ${palette.focusRing}`,
-                  background: "transparent",
-                  borderColor: palette.hairline,
-                  color: palette.ink,
-                  minHeight: "84px",
-                } as React.CSSProperties
-              }
-            />
-            <SettingActionBar
-              canReset={
-                domainDirty ||
-                Boolean(undoActions.emailRule || undoActions.allowedDomains)
-              }
-              canSave={domainDirty}
-              onReset={
-                domainDirty
-                  ? resetDomainDraft
-                  : (undoActions.emailRule ?? undoActions.allowedDomains)
-              }
-              onSave={() => {
+            <form
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
                 void saveDomainDraft().catch(() => undefined);
               }}
-              palette={palette}
-              resetLabel={
-                domainDirty ? t("admin.revertChanges") : t("admin.undo")
-              }
-              saveLabel={t("admin.save")}
-              saving={saving}
-            />
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              <AppTextarea
+                palette={palette}
+                aria-label={t("admin.specifiedDomains")}
+                autoCapitalize="none"
+                autoCorrect="off"
+                className="icedr-has-focus"
+                spellCheck={false}
+                value={domains}
+                onChange={(event) => setDomains(event.target.value)}
+                style={
+                  {
+                    "--focus-border-color":
+                      palette.focusOutline ?? palette.primary,
+                    "--focus-box-shadow": `0 0 0 2px ${palette.focusOutline ?? palette.focusRing}`,
+                    background: palette.controlSurface,
+                    borderColor: palette.controlBorder,
+                    color: palette.ink,
+                    minHeight: "84px",
+                  } as React.CSSProperties
+                }
+              />
+              <SettingActionBar
+                canReset={
+                  domainDirty ||
+                  Boolean(undoActions.emailRule || undoActions.allowedDomains)
+                }
+                canSave={domainDirty}
+                onReset={
+                  domainDirty
+                    ? resetDomainDraft
+                    : (undoActions.emailRule ?? undoActions.allowedDomains)
+                }
+                onSave={() => {
+                  void saveDomainDraft().catch(() => undefined);
+                }}
+                palette={palette}
+                resetLabel={
+                  domainDirty ? t("admin.revertChanges") : t("admin.undo")
+                }
+                saveLabel={t("admin.save")}
+                saving={saving}
+              />
+            </form>
           </InlineConfigPanel>
         </MotionPresence>
       </AdminSection>
@@ -628,20 +665,30 @@ export function ExternalShareAdminSettingsPanel({
             {
               "--r-grid-template-columns-base": "1fr",
               "--r-grid-template-columns-md": "160px 1fr",
+              alignItems: "center",
               display: "grid",
               gap: "12px",
             } as React.CSSProperties
           }
         >
-          <span style={{ color: palette.subtle }}>
+          <label
+            htmlFor={defaultExpiryId}
+            style={{
+              color: palette.muted,
+              fontSize: "var(--text-ui-sm)",
+              fontWeight: "var(--font-weight-semibold)",
+            }}
+          >
             {t("admin.defaultExpiry")}
-          </span>
+          </label>
           <SettingItem
             palette={palette}
             undoAction={undoActions.defaultExpiresDays}
           >
-            <div style={{ alignItems: "center", display: "flex" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
               <PolicyInput
+                aria-describedby={defaultExpiryUnitId}
+                id={defaultExpiryId}
                 inputMode="numeric"
                 palette={palette}
                 value={defaultExpiresDays}
@@ -657,20 +704,29 @@ export function ExternalShareAdminSettingsPanel({
                   setDefaultExpiresDays(event.target.value.replace(/\D/g, ""))
                 }
               />
-              <span style={{ color: palette.muted }}>
+              <span id={defaultExpiryUnitId} style={{ color: palette.muted }}>
                 {t("share.units.days")}
               </span>
             </div>
           </SettingItem>
-          <span style={{ color: palette.subtle }}>
+          <label
+            htmlFor={maxExpiryId}
+            style={{
+              color: palette.muted,
+              fontSize: "var(--text-ui-sm)",
+              fontWeight: "var(--font-weight-semibold)",
+            }}
+          >
             {t("admin.maximumExpiry")}
-          </span>
+          </label>
           <SettingItem
             palette={palette}
             undoAction={undoActions.maxExpiresDays}
           >
-            <div style={{ alignItems: "center", display: "flex" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
               <PolicyInput
+                aria-describedby={maxExpiryUnitId}
+                id={maxExpiryId}
                 inputMode="numeric"
                 palette={palette}
                 value={maxExpiresDays}
@@ -683,7 +739,7 @@ export function ExternalShareAdminSettingsPanel({
                   setMaxExpiresDays(event.target.value.replace(/\D/g, ""))
                 }
               />
-              <span style={{ color: palette.muted }}>
+              <span id={maxExpiryUnitId} style={{ color: palette.muted }}>
                 {t("share.units.days")}
               </span>
             </div>
@@ -706,7 +762,7 @@ export function ExternalShareAdminSettingsPanel({
       <AdminSection
         className="external-share-section-audit"
         description={t("admin.securityAuditDescription")}
-        icon={<LocalIcon name="shield" size={16} />}
+        icon={<LocalIcon name="audit" size={16} />}
         palette={palette}
         title={t("admin.securityAudit")}
       >

@@ -107,12 +107,22 @@ export function AppTooltip({
 
   useEffect(() => {
     if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        clearTimer(openTimerRef);
+        clearTimer(closeTimerRef);
+        setOpen(false);
+        setPosition(null);
+      }
+    };
     window.addEventListener("resize", resolvePosition);
     window.addEventListener("scroll", resolvePosition, true);
+    window.addEventListener("keydown", handleKeyDown, true);
 
     return () => {
       window.removeEventListener("resize", resolvePosition);
       window.removeEventListener("scroll", resolvePosition, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [open, resolvePosition]);
 

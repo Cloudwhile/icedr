@@ -85,7 +85,7 @@ export function AdminSystemStatus({
           }
         />
         <StatusMetric
-          icon="grid"
+          icon="activity"
           label={t("admin.memoryUsage")}
           tone="neutral"
           value={memoryUsage}
@@ -94,7 +94,7 @@ export function AdminSystemStatus({
 
       <div className="admin-system-status-sections">
         <StatusSection
-          icon="info"
+          icon="server"
           rows={systemRows}
           title={t("settings.systemInformation")}
         />

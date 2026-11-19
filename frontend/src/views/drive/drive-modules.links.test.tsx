@@ -9,10 +9,12 @@ vi.mock("@/components/ui/motion", () => ({
   MotionList: ({
     children,
     className,
+    ...rest
   }: {
     children: ReactNode;
     className?: string;
-  }) => <div className={className}>{children}</div>,
+    role?: string;
+  }) => <div className={className} {...rest}>{children}</div>,
 }));
 
 vi.mock("@/components/ui/share-details-panel", () => ({
@@ -30,20 +32,51 @@ vi.mock("@/i18n/react", () => ({
   ) => values?.count === undefined ? key : `${key}:${values.count}`,
 }));
 
+vi.mock("@/components/ui/confirmation-dialog", () => ({
+  ConfirmationDialog: ({
+    confirmLabel,
+    description,
+    onClose,
+    onConfirm,
+    open,
+    title,
+  }: {
+    confirmLabel: string;
+    description: string;
+    onClose: () => void;
+    onConfirm: () => void;
+    open: boolean;
+    title: string;
+  }) =>
+    open ? (
+      <div aria-label={title} role="dialog">
+        <p>{description}</p>
+        <button onClick={onClose} type="button">
+          actions.cancel
+        </button>
+        <button onClick={onConfirm} type="button">
+          {confirmLabel}
+        </button>
+      </div>
+    ) : null,
+}));
+
 vi.mock("./drive-primitives", () => ({
   ItemIcon: () => null,
   LocalIcon: () => null,
   StatusPill: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   ToolButton: ({
     children,
+    disabled,
     label,
     onClick,
   }: {
     children: ReactNode;
+    disabled?: boolean;
     label: string;
     onClick: () => void;
   }) => (
-    <button aria-label={label} onClick={onClick} type="button">
+    <button aria-label={label} disabled={disabled} onClick={onClick} type="button">
       {children}
     </button>
   ),
@@ -124,5 +157,51 @@ describe("LinksModule focused share", () => {
 
     rerender(<LinksModule {...createProps([focusedShare, riskShare])} />);
     expect(screen.queryByTestId("share-details-panel")).not.toBeInTheDocument();
+  });
+
+  it("reports download permissions honestly, counts active expiring-soon links, and confirms before closing", () => {
+    const activeDownloadShare = createShare("share-download", {
+      allowDownload: true,
+      expiresDays: 5,
+      status: "active",
+      title: "Budget.xlsx",
+    });
+    const previewOnlyShare = createShare("share-preview", {
+      allowDownload: false,
+      expiresDays: 30,
+      status: "active",
+      title: "Draft.pdf",
+    });
+    const expiredShare = createShare("share-expired", {
+      allowDownload: false,
+      expiresDays: 3,
+      status: "expired",
+      title: "Old.zip",
+    });
+    const props = createProps([activeDownloadShare, previewOnlyShare, expiredShare]);
+
+    render(<LinksModule {...props} />);
+
+    expect(screen.getByRole("table", { name: "links.title" })).toBeInTheDocument();
+    expect(screen.getByText("links.allowDownload")).toBeInTheDocument();
+    expect(screen.getAllByText("links.previewOnly")).toHaveLength(2);
+    expect(screen.queryByText("links.anyone")).not.toBeInTheDocument();
+    expect(screen.queryByText("links.teamOnly")).not.toBeInTheDocument();
+
+    const summaryItems = screen.getAllByRole("listitem");
+    expect(summaryItems[4]).toHaveTextContent("1");
+    expect(summaryItems[4]).toHaveTextContent("links.expiringSoon");
+
+    const closeButtons = screen.getAllByRole("button", { name: "links.closeLink" });
+    expect(closeButtons[0]).not.toBeDisabled();
+    expect(closeButtons[2]).toBeDisabled();
+
+    fireEvent.click(closeButtons[0]);
+    expect(props.onCloseLink).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "links.closeConfirmTitle" });
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "links.closeLink" }).at(-1)!);
+    expect(props.onCloseLink).toHaveBeenCalledWith("share-download");
   });
 });

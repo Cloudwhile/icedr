@@ -93,48 +93,76 @@ export function AuthPrimaryButton({
 export function AuthStatusNotice({
   palette,
   showIcon = true,
-  status
+  status,
 }: {
   palette: Palette;
   showIcon?: boolean;
   status: AuthNoticeStatus;
 }) {
   const tone = getAuthStatusTone(status.tone, palette);
-  return <div role={status.tone === "error" ? "alert" : "status"} aria-live={status.tone === "error" ? "assertive" : "polite"} style={{
-    display: "flex",
-    alignItems: "flex-start",
-    padding: "12px",
-    borderRadius: "var(--radius-md)",
-    background: tone.bg,
-    borderWidth: "1px",
-    borderColor: tone.borderColor,
-    color: palette.ink,
-    fontSize: "var(--text-ui-xs)",
-    lineHeight: "1.5",
-    boxShadow: tone.shadow
-  }}>
-      {showIcon ? status.tone === "success" ? <div aria-hidden="true" style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: tone.iconColor
-    }}>
-          <AnimatedCheckMark size={16} />
-        </div> : <LocalIcon name={tone.icon} size={16} color={tone.iconColor} /> : null}
+  return (
+    <div
+      role={status.tone === "error" ? "alert" : "status"}
+      aria-live={status.tone === "error" ? "assertive" : "polite"}
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: "var(--space-2)",
+        padding: "12px",
+        borderRadius: "var(--radius-md)",
+        background: tone.bg,
+        borderWidth: "1px",
+        borderColor: tone.borderColor,
+        color: palette.ink,
+        fontSize: "var(--text-ui-xs)",
+        lineHeight: 1.5,
+        boxShadow: tone.shadow,
+      }}
+    >
+      {showIcon ? (
+        status.tone === "success" ? (
+          <div
+            aria-hidden="true"
+            style={{
+              display: "flex",
+              flexShrink: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              marginTop: "1px",
+              color: tone.iconColor,
+            }}
+          >
+            <AnimatedCheckMark size={16} />
+          </div>
+        ) : (
+          <span
+            aria-hidden="true"
+            style={{ display: "inline-flex", flexShrink: 0, marginTop: "1px" }}
+          >
+            <LocalIcon name={tone.icon} size={16} color={tone.iconColor} />
+          </span>
+        )
+      ) : null}
       <span>{status.message}</span>
-    </div>;
+    </div>
+  );
 }
 function AuthButtonLoader() {
-  return <div aria-hidden="true" style={{
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "20px",
-    height: "20px",
-    color: "currentColor"
-  }}>
-    <l-tail-chase size="18" speed="1.75" color="currentColor" />
-    </div>;
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: "20px",
+        height: "20px",
+        color: "currentColor",
+      }}
+    >
+      <l-tail-chase size="18" speed="1.75" color="currentColor" />
+    </div>
+  );
 }
 function getAuthStatusTone(tone: AuthNoticeTone, palette: Palette) {
   if (tone === "error") {
@@ -142,8 +170,8 @@ function getAuthStatusTone(tone: AuthNoticeTone, palette: Palette) {
       bg: `color-mix(in srgb, ${palette.danger} 12%, ${palette.surface2})`,
       borderColor: `color-mix(in srgb, ${palette.danger} 42%, ${palette.hairline})`,
       icon: "exclamation" as const,
-      iconColor: palette.danger,
-      shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.danger} 72%, transparent)`
+      iconColor: palette.dangerText ?? palette.danger,
+      shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.danger} 72%, transparent)`,
     };
   }
   if (tone === "success") {
@@ -151,15 +179,15 @@ function getAuthStatusTone(tone: AuthNoticeTone, palette: Palette) {
       bg: `color-mix(in srgb, ${palette.success} 12%, ${palette.surface2})`,
       borderColor: `color-mix(in srgb, ${palette.success} 40%, ${palette.hairline})`,
       icon: "tick" as const,
-      iconColor: palette.success,
-      shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.success} 68%, transparent)`
+      iconColor: palette.successText ?? palette.success,
+      shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.success} 68%, transparent)`,
     };
   }
   return {
     bg: `color-mix(in srgb, ${palette.info} 10%, ${palette.surface2})`,
     borderColor: `color-mix(in srgb, ${palette.info} 34%, ${palette.hairline})`,
     icon: "info" as const,
-    iconColor: palette.info,
-    shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.info} 62%, transparent)`
+    iconColor: palette.infoText ?? palette.info,
+    shadow: `inset 3px 0 0 color-mix(in srgb, ${palette.info} 62%, transparent)`,
   };
 }

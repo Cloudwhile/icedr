@@ -83,11 +83,13 @@
   min-width: 0;
 }
 
-.icedr-file-preview-dialog-media .icedr-file-preview-title-block strong {
+.icedr-file-preview-dialog-media .icedr-file-preview-title-block strong,
+.icedr-file-preview-dialog-media .icedr-file-preview-title-block h2 {
   color: #f8fafc;
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 17px);
+  margin: 0;
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-title-block span {
@@ -97,25 +99,31 @@
   line-height: max(1.5em, 15px);
 }
 
-.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button,
-.icedr-file-preview-dialog-media .icedr-preview-media-toolbar .icedr-tool-button,
-.icedr-file-preview-dialog-media .icedr-preview-metadata-heading .icedr-tool-button {
+.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not([data-visual="solid"]),
+.icedr-file-preview-dialog-media .icedr-preview-media-toolbar .icedr-tool-button:not([data-visual="solid"]),
+.icedr-file-preview-dialog-media .icedr-preview-metadata-heading .icedr-tool-button:not([data-visual="solid"]) {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
   color: #b8c2d1;
 }
 
-.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button {
+.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not(.icedr-tool-button-labeled) {
   border-radius: var(--radius-sm);
-  height: 34px;
-  min-width: 34px;
-  width: 34px;
+  height: 36px;
+  min-width: 36px;
+  width: 36px;
 }
 
-.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
-.icedr-file-preview-dialog-media .icedr-preview-media-toolbar .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
-.icedr-file-preview-dialog-media .icedr-preview-metadata-heading .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover {
+.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button.icedr-tool-button-labeled {
+  border-radius: var(--radius-sm);
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+.icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
+.icedr-file-preview-dialog-media .icedr-preview-media-toolbar .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
+.icedr-file-preview-dialog-media .icedr-preview-metadata-heading .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover {
   background: rgba(255, 255, 255, 0.09);
   border-color: transparent;
   color: #ffffff;
@@ -383,10 +391,15 @@
     display: none;
   }
 
-  .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button {
-    height: 32px;
-    min-width: 32px;
-    width: 32px;
+  .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not(.icedr-tool-button-labeled) {
+    height: 38px;
+    min-width: 38px;
+    width: 38px;
+  }
+
+  .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button.icedr-tool-button-labeled {
+    min-height: 38px;
+    padding: 0 10px;
   }
 
   .icedr-file-preview-dialog-media .icedr-preview-media-stage {

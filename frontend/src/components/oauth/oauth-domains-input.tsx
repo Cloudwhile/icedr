@@ -26,10 +26,13 @@ export function OAuthDomainsInput({
   }
   return (
     <AppInput
+      autoCapitalize="none"
+      autoCorrect="off"
       disabled={disabled}
       invalid={invalid}
       palette={palette}
       placeholder={placeholder}
+      spellCheck={false}
       value={edit.raw}
       onChange={(event) => {
         const raw = event.target.value;

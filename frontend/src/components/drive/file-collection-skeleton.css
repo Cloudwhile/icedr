@@ -27,7 +27,13 @@
 
 .drive-file-skeleton[data-view="grid"] {
   gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 188px));
+}
+
+@media (max-width: 380px) {
+  .drive-file-skeleton[data-view="grid"] {
+    grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
+  }
 }
 
 .drive-file-skeleton[data-view="grid"] .drive-file-skeleton-item {

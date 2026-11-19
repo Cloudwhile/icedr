@@ -1,10 +1,10 @@
 "use client";
 
 import { startRegistration } from "@simplewebauthn/browser";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "@/compat/navigation";
-import type { Palette } from "@/features/file/model";
-import { useLocale, useTranslations } from "@/i18n/react";
+import { getIntlLocale, type Palette } from "@/features/file/model";
+import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import {
   createPasskeyRegistrationOptions,
   deletePasskey,
@@ -52,7 +52,7 @@ import {
   type PasskeySensitiveAction,
 } from "./passkey-manager-state";
 import "./passkey-manager.css";
-import { clearOAuthBrowserFlow } from '@/features/auth/oauth-browser-flow';
+import { clearOAuthBrowserFlow } from "@/features/auth/oauth-browser-flow";
 
 export function PasskeyManager({
   initialMethodStatus = null,
@@ -64,6 +64,9 @@ export function PasskeyManager({
   palette: Palette;
 }) {
   const locale = useLocale();
+  const timeZone = useTimeZone();
+  const registerTitleId = useId();
+  const renameTitleId = useId();
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useTranslations();
@@ -126,11 +129,12 @@ export function PasskeyManager({
   const defaultName = useMemo(
     () =>
       t("settings.passkeyDefaultName", {
-        date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
-          new Date(),
-        ),
+        date: new Intl.DateTimeFormat(getIntlLocale(locale), {
+          dateStyle: "medium",
+          ...(timeZone ? { timeZone } : {}),
+        }).format(new Date()),
       }),
-    [locale, t],
+    [locale, t, timeZone],
   );
 
   const completeSensitiveAction = useCallback(
@@ -297,7 +301,7 @@ export function PasskeyManager({
         className="drive-settings-section drive-security-overview"
       >
         <SecuritySectionHeader
-          icon="shield"
+          icon="lock_keyhole"
           title={t("settings.accountSecurityStatus")}
           trailing={
             <StatusPill
@@ -367,7 +371,7 @@ export function PasskeyManager({
           title={t("settings.passkeyDevices")}
           trailing={
             <div className="drive-passkey-manager-actions">
-              <ToolButton showLabel
+              <ToolButton
                 disabled={!authSettings?.passkeyConfigured || !authSettings.passkeyEnabled || loading || Boolean(savingKey)}
                 label={
                   authSettings?.passkeyConfigured
@@ -376,6 +380,7 @@ export function PasskeyManager({
                 }
                 onClick={beginRegistration}
                 palette={palette}
+                showLabel
                 visual="surface"
               >
                 <LocalIcon name="plus" size={16} />
@@ -438,7 +443,7 @@ export function PasskeyManager({
                   <div className="drive-passkey-row" key={passkey.id} role="row">
                     <div className="drive-passkey-device-cell" role="cell">
                       <span className="drive-passkey-row-icon" aria-hidden="true">
-                        <LocalIcon name="laptop" size={17} />
+                        <LocalIcon name="fingerprint" size={17} />
                       </span>
                       <div className="drive-passkey-row-copy">
                         <strong>{passkey.name}</strong>
@@ -452,12 +457,12 @@ export function PasskeyManager({
                     <div className="drive-passkey-activity-cell" role="cell">
                       <strong>
                         {passkey.lastUsedAt
-                          ? formatPasskeyDate(passkey.lastUsedAt, locale)
+                          ? formatPasskeyDate(passkey.lastUsedAt, locale, timeZone)
                           : t("settings.passkeyNeverUsed")}
                       </strong>
                       <span>
                         {t("settings.passkeyCreated", {
-                          date: formatPasskeyDate(passkey.createdAt, locale),
+                          date: formatPasskeyDate(passkey.createdAt, locale, timeZone),
                         })}
                       </span>
                     </div>
@@ -470,6 +475,9 @@ export function PasskeyManager({
                           setRenameValue(passkey.name);
                         }}
                         palette={palette}
+                        showLabel
+                        size="sm"
+                        visual="surface"
                       >
                         <LocalIcon name="pencil" size={15} />
                       </ToolButton>
@@ -483,7 +491,10 @@ export function PasskeyManager({
                         }
                         onClick={() => setDeleteTarget(passkey)}
                         palette={palette}
-                        tone="danger"
+                        showLabel
+                        size="sm"
+                        tone="neutral"
+                        visual="surface"
                       >
                         <LocalIcon name="trash" size={15} />
                       </ToolButton>
@@ -512,10 +523,10 @@ export function PasskeyManager({
         className="drive-settings-section drive-recovery-manager"
       >
         <SecuritySectionHeader
-          icon="shield"
+          icon="key"
           title={t("settings.recoveryCodesTitle")}
           trailing={
-            <ToolButton showLabel
+            <ToolButton
               disabled={loading || !methodStatus || Boolean(savingKey)}
               label={
                 (methodStatus?.methods.recoveryCodes ?? 0) > 0
@@ -524,7 +535,8 @@ export function PasskeyManager({
               }
               onClick={requestRecoveryCodeGeneration}
               palette={palette}
-              tone={(methodStatus?.methods.recoveryCodes ?? 0) > 0 ? "danger" : "success"}
+              showLabel
+              tone="neutral"
               visual="surface"
             >
               <LocalIcon
@@ -557,6 +569,7 @@ export function PasskeyManager({
       </section>
 
       <AppDialogShell
+        aria-labelledby={registerTitleId}
         className="drive-passkey-dialog"
         onOpenChange={(open) => !open && setRegisterOpen(false)}
         open={registerOpen}
@@ -566,7 +579,7 @@ export function PasskeyManager({
         <AppDialogHeader>
           <div className="drive-passkey-dialog-heading">
             <LocalIcon name="key" size={18} />
-            <AppDialogTitle>{t("settings.passkeyAdd")}</AppDialogTitle>
+            <AppDialogTitle id={registerTitleId}>{t("settings.passkeyAdd")}</AppDialogTitle>
           </div>
           <ToolButton
             disabled={Boolean(savingKey)}
@@ -577,34 +590,47 @@ export function PasskeyManager({
             <LocalIcon name="cross" size={16} />
           </ToolButton>
         </AppDialogHeader>
-        <AppDialogBody>
-          <label className="drive-passkey-name-field">
-            <span>{t("admin.passkeyName")}</span>
-            <AppInput
-              autoComplete="off"
-              autoFocus
-              maxLength={80}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => event.key === "Enter" && requestRegistration()}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (name.trim()) requestRegistration();
+          }}
+        >
+          <AppDialogBody>
+            <label className="drive-passkey-name-field">
+              <span>{t("admin.passkeyName")}</span>
+              <AppInput
+                autoComplete="off"
+                autoFocus
+                maxLength={80}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (name.trim()) requestRegistration();
+                }}
+                palette={palette}
+                value={name}
+              />
+            </label>
+          </AppDialogBody>
+          <AppDialogFooter>
+            <ActionButton
+              disabled={!name.trim()}
+              icon={<LocalIcon name="key" size={16} />}
               palette={palette}
-              value={name}
-            />
-          </label>
-        </AppDialogBody>
-        <AppDialogFooter>
-          <ActionButton
-            disabled={!name.trim()}
-            icon={<LocalIcon name="arrow_right" size={16} />}
-            onClick={requestRegistration}
-            palette={palette}
-            tone="primary"
-          >
-            {t("settings.passkeyContinue")}
-          </ActionButton>
-        </AppDialogFooter>
+              tone="primary"
+              type="submit"
+            >
+              {t("settings.passkeyContinue")}
+            </ActionButton>
+          </AppDialogFooter>
+        </form>
       </AppDialogShell>
 
       <AppDialogShell
+        aria-labelledby={renameTitleId}
         className="drive-passkey-dialog"
         onOpenChange={(open) => !open && setRenameTarget(null)}
         open={Boolean(renameTarget)}
@@ -614,7 +640,7 @@ export function PasskeyManager({
         <AppDialogHeader>
           <div className="drive-passkey-dialog-heading">
             <LocalIcon name="pencil" size={18} />
-            <AppDialogTitle>{t("settings.passkeyRename")}</AppDialogTitle>
+            <AppDialogTitle id={renameTitleId}>{t("settings.passkeyRename")}</AppDialogTitle>
           </div>
           <ToolButton
             disabled={Boolean(savingKey)}
@@ -625,32 +651,44 @@ export function PasskeyManager({
             <LocalIcon name="cross" size={16} />
           </ToolButton>
         </AppDialogHeader>
-        <AppDialogBody>
-          <label className="drive-passkey-name-field">
-            <span>{t("admin.passkeyName")}</span>
-            <AppInput
-              autoComplete="off"
-              autoFocus
-              maxLength={80}
-              onChange={(event) => setRenameValue(event.target.value)}
-              onKeyDown={(event) => event.key === "Enter" && saveRename()}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveRename();
+          }}
+        >
+          <AppDialogBody>
+            <label className="drive-passkey-name-field">
+              <span>{t("admin.passkeyName")}</span>
+              <AppInput
+                autoComplete="off"
+                autoFocus
+                maxLength={80}
+                onChange={(event) => setRenameValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  saveRename();
+                }}
+                palette={palette}
+                value={renameValue}
+              />
+            </label>
+          </AppDialogBody>
+          <AppDialogFooter>
+            <ActionButton
+              disabled={!renameValue.trim()}
+              icon={<LocalIcon name="tick" size={16} />}
+              isPending={Boolean(renameTarget && savingKey === `rename:${renameTarget.id}`)}
               palette={palette}
-              value={renameValue}
-            />
-          </label>
-        </AppDialogBody>
-        <AppDialogFooter>
-          <ActionButton
-            disabled={!renameValue.trim()}
-            icon={<LocalIcon name="save" size={16} />}
-            isPending={Boolean(renameTarget && savingKey === `rename:${renameTarget.id}`)}
-            onClick={saveRename}
-            palette={palette}
-            tone="primary"
-          >
-            {t("actions.save")}
-          </ActionButton>
-        </AppDialogFooter>
+              tone="primary"
+              type="submit"
+            >
+              {t("actions.save")}
+            </ActionButton>
+          </AppDialogFooter>
+        </form>
       </AppDialogShell>
 
       <ConfirmationDialog
@@ -724,7 +762,7 @@ function SecuritySectionHeader({
   title,
   trailing,
 }: {
-  icon: "key" | "shield";
+  icon: "key" | "lock_keyhole";
   title: string;
   trailing?: React.ReactNode;
 }) {
@@ -732,7 +770,7 @@ function SecuritySectionHeader({
     <header className="drive-security-section-header">
       <div>
         <LocalIcon name={icon} size={16} />
-        <span>{title}</span>
+        <h3>{title}</h3>
       </div>
       {trailing ? <div>{trailing}</div> : null}
     </header>
@@ -856,11 +894,12 @@ function clearOAuthStepUpQuery(
   router.replace(`/settings?${next.toString()}`);
 }
 
-function formatPasskeyDate(value: string, locale: string) {
+function formatPasskeyDate(value: string, locale: string, timeZone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "--";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }

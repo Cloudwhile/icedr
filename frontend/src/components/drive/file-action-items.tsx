@@ -53,7 +53,7 @@ export function buildFileActionItems({
     ];
   }
   const actionItems: AppMenuItem[] = [
-    { icon: <LocalIcon name={isFolder ? "folder" : "visible"} size={15} />, label: t("actions.open"), onClick: () => onOpen(item), value: "open" },
+    { icon: <LocalIcon name={isFolder ? "folder_open" : "visible"} size={15} />, label: t("actions.open"), onClick: () => onOpen(item), value: "open" },
     editable ? { icon: <LocalIcon name="pencil" size={15} />, label: t("actions.edit"), onClick: () => onEdit(item), value: "edit" } : null,
     { icon: <LocalIcon name="share2" size={15} />, label: t("actions.share"), onClick: () => onShare(item), separatorBefore: true, value: "share" },
     { icon: <LocalIcon name="link" size={15} />, label: t("actions.copyLink"), onClick: () => onCopy(item), value: "copy-link" },
@@ -63,16 +63,15 @@ export function buildFileActionItems({
     { icon: <LocalIcon name="cut" size={15} />, label: t("actions.cut"), onClick: () => onCut(item), value: "cut-node" },
     { icon: <LocalIcon name="info" size={15} />, label: t("app.details"), onClick: () => onShowDetails(item), separatorBefore: true, value: "details" },
     {
-      icon: <LocalIcon name="star" size={15} color={item.starred ? palette.primaryHover : "currentColor"} />,
+      icon: <LocalIcon filled={item.starred} name="star" size={15} color={item.starred ? palette.primaryHover : "currentColor"} />,
       label: item.starred ? t("actions.unstar") : t("actions.star"),
       onClick: onToggleStar,
       value: "star",
     },
     item.archivedAt
       ? { icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => onRestore(item), value: "restore" }
-      : { icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => onArchive(item), disabled: destructivePending?.archive, separatorBefore: true, tone: "danger", value: "archive" },
+      : { icon: <LocalIcon name="archive" size={15} />, label: t("actions.archive"), onClick: () => onArchive(item), disabled: destructivePending?.archive, separatorBefore: true, value: "archive" },
   ].filter(Boolean) as AppMenuItem[];
 
   return actionItems;
 }
-

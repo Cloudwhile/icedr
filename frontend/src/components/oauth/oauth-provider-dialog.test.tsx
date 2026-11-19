@@ -62,4 +62,42 @@ describe("OAuth field error presentation", () => {
     fireEvent.change(input, { target: { value: `${(input as HTMLInputElement).value}two.example` } });
     expect(input).toHaveValue("one.example,two.example");
   });
+
+  it("omits the redundant Save and activate button when editing an active provider and labels Clear client secret", () => {
+    const activeDraft = {
+      ...createOAuthDraft(getOAuthProviderTemplate("oidc"), "https://app.example"),
+      clientSecretConfigured: true,
+      configured: true,
+      enabled: true,
+      id: "oauth-active-1",
+    };
+    render(
+      <RootI18nProvider>
+        <OAuthProviderDialog
+          draft={activeDraft}
+          mode="edit"
+          onClearSecret={vi.fn()}
+          onClose={vi.fn()}
+          onCopy={vi.fn()}
+          onDraftChange={vi.fn()}
+          onSave={vi.fn()}
+          onSecretChange={vi.fn()}
+          onSelectTemplate={vi.fn()}
+          onTest={vi.fn()}
+          palette={palettes.light}
+          savingKey={null}
+          secret=""
+          testResult={null}
+          validationErrorKey={null}
+        />
+      </RootI18nProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save and activate" }),
+    ).not.toBeInTheDocument();
+    const clearButton = screen.getByRole("button", { name: "Clear client secret" });
+    expect(clearButton).toHaveTextContent("Clear client secret");
+  });
 });

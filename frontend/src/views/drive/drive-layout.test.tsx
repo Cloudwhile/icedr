@@ -1,7 +1,7 @@
 import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { palettes } from "@/features/file/model";
-import { WorkspaceBar, type WorkspaceBarProps } from "./drive-layout";
+import { Sidebar, WorkspaceBar, type WorkspaceBarProps } from "./drive-layout";
 
 vi.mock("@/i18n/react", () => ({
   useLocale: () => "en_US",
@@ -73,6 +73,47 @@ describe("WorkspaceBar", () => {
     ).toBeDisabled();
   });
 
+  it("exposes aria-expanded on the filter toggle and hides sort/view clutter when collection is empty", () => {
+    const { container, rerender } = renderWorkspaceBar({
+      collectionEmpty: true,
+      filterPanelOpen: false,
+    });
+    const desktopToolbar = container.querySelector(".drive-workspace-tools-desktop") as HTMLElement;
+    expect(within(desktopToolbar).getByRole("button", { name: "app.filter" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(desktopToolbar).queryByRole("button", { name: "filters.sort" })).not.toBeInTheDocument();
+    expect(container.querySelector(".drive-toolbar-view-group")).not.toBeInTheDocument();
+
+    rerender(
+      <WorkspaceBar
+        activeNav="drive"
+        collectionEmpty={false}
+        createMenuItems={[]}
+        filterPanelOpen
+        filtersActive
+        folderPath={[]}
+        hasActionTarget={false}
+        onClearSelection={noop}
+        onDownloadSelection={noop}
+        onNavigateFolder={noop}
+        onNavigateRoot={noop}
+        onRefresh={noop}
+        onShareSelection={noop}
+        onToggleFilters={noop}
+        onTriggerUpload={noop}
+        palette={palettes.light}
+        refreshing={false}
+        rootLabel="Drive"
+        selectionCount={0}
+        selectionMenuItems={[]}
+        setViewMode={noop}
+        sortMenuItems={[]}
+        viewMode="grid"
+      />,
+    );
+    expect(within(desktopToolbar).getByRole("button", { name: "app.filter" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(desktopToolbar).getByRole("button", { name: "filters.sort" })).toBeInTheDocument();
+  });
+
   it("uses restore actions for a selected trash item", () => {
     const { container } = renderWorkspaceBar({
       activeNav: "trash",
@@ -107,5 +148,32 @@ describe("WorkspaceBar", () => {
         name: "actions.share",
       }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Sidebar", () => {
+  it("renders primary navigation inside a semantic nav landmark", () => {
+    const { getByRole } = render(
+      <Sidebar
+        activeNav="drive"
+        closeSidebar={noop}
+        currentFolderId={null}
+        directoryItems={[]}
+        folderPath={[]}
+        onNavigateFolder={noop}
+        onNavigateRoot={noop}
+        onSelectPersonalSpace={noop}
+        onSelectWorkspaceSpace={noop}
+        palette={palettes.light}
+        rootLabel="Workspace"
+        setActiveNav={noop}
+        sidebarOpen={false}
+        spaceScope="workspace"
+        storageUsage={null}
+        workspaceLabel="Workspace"
+      />,
+    );
+
+    expect(getByRole("navigation", { name: "app.name" })).toBeInTheDocument();
   });
 });

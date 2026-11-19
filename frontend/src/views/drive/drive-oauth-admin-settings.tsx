@@ -200,6 +200,11 @@ export function OAuthAdminSettingsPage({
       .filter((group) => group.rows.length > 0 || providerFilter !== "all");
   }, [providerFilter, providers, query, statusFilter]);
   const hasResultFilters = statusFilter !== "all" || query.trim().length > 0;
+  const isTrulyEmpty =
+    providers.length === 0 &&
+    !hasResultFilters &&
+    providerFilter === "all" &&
+    !loadError;
   const resetProviderFilters = () => {
     setProviderFilter("all");
     setStatusFilter("all");
@@ -587,16 +592,19 @@ export function OAuthAdminSettingsPage({
         <div className="drive-oauth-toolbar">
           <div className="drive-oauth-admin-overview">
             <div className="drive-oauth-overview-actions">
-              <ToolButton showLabel
-                disabled={savingKey !== null}
-                label={t("admin.addOAuth")}
-                palette={palette}
-                onClick={() => openCreate()}
-                tone="accent"
-                visual="surface"
-              >
-                <LocalIcon name="plus" size={18} />
-              </ToolButton>
+              {!isTrulyEmpty ? (
+                <ToolButton
+                  showLabel
+                  disabled={savingKey !== null}
+                  label={t("admin.addOAuth")}
+                  palette={palette}
+                  onClick={() => openCreate()}
+                  tone="accent"
+                  visual="surface"
+                >
+                  <LocalIcon name="plus" size={18} />
+                </ToolButton>
+              ) : null}
               <StatusPill
                 palette={palette}
                 tone={authSettings?.oauthEnabled ? "secure" : "risk"}
@@ -633,64 +641,66 @@ export function OAuthAdminSettingsPage({
             </div>
             <OAuthSummary summary={summary} />
           </div>
-          <div className="drive-oauth-filterbar">
-            <AppSelect
-              aria-label={t("admin.oauthProvider")}
-              disabled={savingKey !== null}
-              onChange={(event) =>
-                setProviderFilter(
-                  event.target.value as OAuthProviderKey | "all",
-                )
-              }
-              options={[
-                { label: t("admin.oauthAllProviders"), value: "all" },
-                ...oauthProviderTemplates.map((template) => ({
-                  label: template.displayName,
-                  value: template.key,
-                })),
-              ]}
-              palette={palette}
-              value={providerFilter}
-            />
-            <AppSelect
-              aria-label={t("admin.oauthStatus")}
-              disabled={savingKey !== null}
-              onChange={(event) =>
-                setStatusFilter(event.target.value as OAuthStatusFilter)
-              }
-              options={[
-                { label: t("admin.oauthStatusAll"), value: "all" },
-                { label: t("admin.oauthActive"), value: "active" },
-                { label: t("settings.configured"), value: "configured" },
-                { label: t("admin.oauthDraft"), value: "draft" },
-              ]}
-              palette={palette}
-              value={statusFilter}
-            />
-            <div className="drive-oauth-search-field">
-              <LocalIcon name="search" size={15} />
-              <AppInput
-                aria-label={t("admin.oauthSearch")}
+          {!isTrulyEmpty ? (
+            <div className="drive-oauth-filterbar">
+              <AppSelect
+                aria-label={t("admin.oauthProvider")}
                 disabled={savingKey !== null}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) =>
+                  setProviderFilter(
+                    event.target.value as OAuthProviderKey | "all",
+                  )
+                }
+                options={[
+                  { label: t("admin.oauthAllProviders"), value: "all" },
+                  ...oauthProviderTemplates.map((template) => ({
+                    label: template.displayName,
+                    value: template.key,
+                  })),
+                ]}
                 palette={palette}
-                placeholder={t("admin.oauthSearchPlaceholder")}
-                value={query}
+                value={providerFilter}
               />
+              <AppSelect
+                aria-label={t("admin.oauthStatus")}
+                disabled={savingKey !== null}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value as OAuthStatusFilter)
+                }
+                options={[
+                  { label: t("admin.oauthStatusAll"), value: "all" },
+                  { label: t("admin.oauthActive"), value: "active" },
+                  { label: t("settings.configured"), value: "configured" },
+                  { label: t("admin.oauthDraft"), value: "draft" },
+                ]}
+                palette={palette}
+                value={statusFilter}
+              />
+              <div className="drive-oauth-search-field">
+                <LocalIcon name="search" size={15} />
+                <AppInput
+                  aria-label={t("admin.oauthSearch")}
+                  disabled={savingKey !== null}
+                  onChange={(event) => setQuery(event.target.value)}
+                  palette={palette}
+                  placeholder={t("admin.oauthSearchPlaceholder")}
+                  value={query}
+                />
+              </div>
+              <ToolButton
+                isPending={savingKey === "refresh"}
+                label={t("actions.refresh")}
+                palette={palette}
+                onClick={() => {
+                  refreshOAuthData();
+                }}
+                size="sm"
+                visual="surface"
+              >
+                <LocalIcon name="refresh" size={16} />
+              </ToolButton>
             </div>
-            <ToolButton
-              isPending={savingKey === "refresh"}
-              label={t("actions.refresh")}
-              palette={palette}
-              onClick={() => {
-                refreshOAuthData();
-              }}
-              size="sm"
-              visual="surface"
-            >
-              <LocalIcon name="refresh" size={16} />
-            </ToolButton>
-          </div>
+          ) : null}
         </div>
         <div className="drive-oauth-provider-groups">
           {loadError && providers.length === 0 ? null : filteredGroups.length === 0 ? (
@@ -703,9 +713,9 @@ export function OAuthAdminSettingsPage({
                 onClick={hasResultFilters ? resetProviderFilters : () => openCreate()}
                 palette={palette}
                 tone={hasResultFilters ? "neutral" : "accent"}
-                visual="surface"
+                visual={hasResultFilters ? "surface" : "solid"}
               >
-                <LocalIcon name={hasResultFilters ? "cross" : "plus"} size={16} />
+                <LocalIcon name={hasResultFilters ? "undo" : "plus"} size={16} />
               </ToolButton>
             </div>
           ) : (
@@ -872,9 +882,7 @@ function GlobalOAuthPrompt({
             onClick={onClose}
             palette={palette}
             visual="surface"
-          >
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
+          />
           <ToolButton showLabel
             isPending={loading}
             label={t("admin.oauthEnableGlobalTitle")}

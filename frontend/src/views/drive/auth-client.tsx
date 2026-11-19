@@ -1,6 +1,7 @@
 "use client";
 
 import { MotionLayoutGroup, MotionPresence, useMotionReveal, useMotionStagger } from "@/components/ui/motion";
+import { LdrsLoadingState } from "@/components/common/ui/loading-state";
 import Link from "@/compat/link";
 import { usePathname, useRouter, useSearchParams } from "@/compat/navigation";
 import { useTranslations } from "@/i18n/react";
@@ -35,6 +36,7 @@ type AuthPageMode = "login" | "register" | "forgot" | "reset";
 type PasswordResetStep = "request" | "verify" | "reset";
 type AuthStatus = AuthNoticeStatus | null;
 type AuthFormValues = Partial<{
+  code: string;
   email: string;
   password: string;
   confirmPassword: string;
@@ -47,7 +49,15 @@ export function AuthRoute({
 }: {
   mode: AuthPageMode;
 }) {
-  return <Suspense fallback={null}>
+  return <Suspense fallback={<div aria-live="polite" role="status" style={{
+    alignItems: "center",
+    background: "var(--background)",
+    color: "var(--muted)",
+    display: "flex",
+    fontSize: "var(--text-ui-xs)",
+    justifyContent: "center",
+    minHeight: "100dvh"
+  }} />}>
       <LocalizedDriveShell>
         {shellState => <AuthPage {...shellState} mode={mode} />}
       </LocalizedDriveShell>
@@ -90,6 +100,7 @@ function AuthPage({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<AuthStatus>(null);
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
+  const [dirtyFields, setDirtyFields] = useState<Partial<Record<AuthFieldName, boolean>>>({});
   const [statusMode, setStatusMode] = useState<AuthPageMode>(mode);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authRedirectReadyKey, setAuthRedirectReadyKey] = useState<string | null>(null);
@@ -214,6 +225,7 @@ function AuthPage({
       setStatusMode(mode);
       setStatus(null);
       setFieldErrors({});
+      setDirtyFields({});
       setDisplayName("");
       setPassword("");
       setConfirmPassword("");
@@ -514,7 +526,58 @@ function AuthPage({
       });
     });
   };
-  if (authRedirectReadyKey !== authRedirectKey && !oauthCode) return null;
+  const validateFieldAfterInteraction = (field: AuthFieldName, overrides: AuthFormValues = {}) => {
+    const validation = validateAuthSubmission({
+      code: normalizeAuthCodeValue(overrides.code ?? code, passwordResetCodeLength),
+      confirmPassword: overrides.confirmPassword ?? confirmPassword,
+      displayName: overrides.displayName ?? displayName,
+      email: overrides.email ?? email,
+      mode,
+      password: overrides.password ?? password,
+      step: passwordResetStep,
+    });
+    return validation.errors[field];
+  };
+  const handleFieldBlur = (field: AuthFieldName) => {
+    if (!dirtyFields[field]) return;
+    const nextError = validateFieldAfterInteraction(field);
+    setFieldErrors(current => {
+      if (!nextError) {
+        if (!current[field]) return current;
+        const nextErrors = { ...current };
+        delete nextErrors[field];
+        return nextErrors;
+      }
+      if (current[field] === nextError) return current;
+      return { ...current, [field]: nextError };
+    });
+  };
+  const syncExistingFieldError = (field: AuthFieldName, overrides: AuthFormValues) => {
+    setDirtyFields(current => current[field] ? current : { ...current, [field]: true });
+    setFieldErrors(current => {
+      if (!current[field]) return current;
+      const nextError = validateFieldAfterInteraction(field, overrides);
+      if (!nextError) {
+        const nextErrors = { ...current };
+        delete nextErrors[field];
+        return nextErrors;
+      }
+      if (current[field] === nextError) return current;
+      return { ...current, [field]: nextError };
+    });
+  };
+  if (authRedirectReadyKey !== authRedirectKey && !oauthCode) {
+    return <div className="icedr-auth-page" data-auth-mode={mode} data-theme={themeMode} style={{
+      "--auth-canvas": palette.canvas,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: "100dvh",
+      color: palette.ink
+    } as React.CSSProperties}>
+        <LdrsLoadingState label={t("app.loading")} minHeight="100dvh" palette={palette} />
+      </div>;
+  }
   return <div ref={pageRef} className="icedr-auth-page" data-auth-mode={mode} data-theme={themeMode} style={{
     "--auth-canvas": palette.canvas,
     "--auth-surface": palette.surface1,
@@ -534,20 +597,16 @@ function AuthPage({
     "--auth-danger": palette.danger,
     "--auth-shadow-card": palette.shadowCard,
     "--auth-shadow-popover": palette.shadowPopover,
-    WebkitOverflowScrolling: "touch",
     display: "flex",
     flexDirection: "column",
-    height: "100dvh",
     minHeight: "100dvh",
-    overflowY: "hidden",
-    overflowX: "hidden",
-    overscrollBehaviorY: "contain",
+    overflowX: "clip",
     background: "transparent",
     color: palette.ink,
     fontSize: "var(--text-ui-base)",
     letterSpacing: "0px"
   } as React.CSSProperties}>
-      <main className="icedr-auth-main">
+      <main id="main-content" className="icedr-auth-main">
         <section className="icedr-auth-shell">
           <section className="icedr-auth-panel">
             <div className="icedr-auth-panel-top">
@@ -555,26 +614,30 @@ function AuthPage({
               <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
             </div>
             <div ref={formRef} className="icedr-auth-form-slot">
-              <AuthFormCard authCopy={authCopy} authSettings={authSettings} busy={busy} currentUser={currentUser} confirmPassword={confirmPassword} displayName={displayName} email={email} fieldErrors={fieldErrors} mode={mode} next={next} oauthProviders={oauthProviders} onContinue={continueCurrentSession} onOAuthLogin={loginWithOAuth} onDisplayNameChange={value => {
+              <AuthFormCard authCopy={authCopy} authSettings={authSettings} busy={busy} currentUser={currentUser} confirmPassword={confirmPassword} displayName={displayName} email={email} fieldErrors={fieldErrors} mode={mode} next={next} oauthProviders={oauthProviders} onContinue={continueCurrentSession} onFieldBlur={handleFieldBlur} onOAuthLogin={loginWithOAuth} onDisplayNameChange={value => {
         setDisplayName(value);
-        clearAuthFieldError("displayName", setFieldErrors);
+        syncExistingFieldError("displayName", { displayName: value });
         clearAuthInputError(status, setStatus);
       }} onEmailChange={value => {
         setEmail(value);
-        clearAuthFieldError("email", setFieldErrors);
+        syncExistingFieldError("email", { email: value });
         clearAuthInputError(status, setStatus);
       }} onLogout={logout} onPasskeyLogin={loginWithPasskey} onConfirmPasswordChange={value => {
         setConfirmPassword(value);
-        clearAuthFieldError("confirmPassword", setFieldErrors);
+        syncExistingFieldError("confirmPassword", { confirmPassword: value });
         clearAuthInputError(status, setStatus);
       }} onPasswordChange={value => {
         setPassword(value);
-        clearAuthFieldError("password", setFieldErrors);
+        syncExistingFieldError("password", { password: value });
+        if (fieldErrors.confirmPassword === "auth.passwordMismatch" && value === confirmPassword) {
+          clearAuthFieldError("confirmPassword", setFieldErrors);
+        }
         clearAuthInputError(status, setStatus);
       }} onBackToResetEmail={backToResetEmail} onCodeComplete={value => runAuthAction(value)} onResendCode={resendPasswordResetCode} onSubmit={submit} onCodeChange={value => {
+        const normalized = normalizeAuthCodeValue(value, passwordResetCodeLength);
         setVerifiedResetCode(null);
-        setCode(normalizeAuthCodeValue(value, passwordResetCodeLength));
-        clearAuthFieldError("code", setFieldErrors);
+        setCode(normalized);
+        syncExistingFieldError("code", { code: normalized });
         clearAuthInputError(status, setStatus);
       }} palette={palette} password={password} passwordResetStep={passwordResetStep} resetCooldown={resetCooldown} status={visibleStatus} code={code} />
             </div>
@@ -609,6 +672,7 @@ function AuthFormCard({
   onContinue,
   onDisplayNameChange,
   onEmailChange,
+  onFieldBlur,
   onLogout,
   onOAuthLogin,
   onPasskeyLogin,
@@ -640,6 +704,7 @@ function AuthFormCard({
   onContinue: () => void;
   onDisplayNameChange: (value: string) => void;
   onEmailChange: (value: string) => void;
+  onFieldBlur: (field: AuthFieldName) => void;
   onLogout: () => void;
   onOAuthLogin: (providerId?: string) => void;
   onPasskeyLogin: () => void;
@@ -660,7 +725,7 @@ function AuthFormCard({
   const showsPasswordFields = !inPasswordResetFlow || passwordResetStep === "reset";
   const needsPasswordConfirmation = mode === "register" || inPasswordResetFlow && passwordResetStep === "reset";
   const confirmPasswordInvalid = needsPasswordConfirmation && Boolean(confirmPassword) && password !== confirmPassword;
-  const confirmPasswordError = fieldErrors.confirmPassword ?? (confirmPasswordInvalid ? "auth.passwordMismatch" : undefined);
+  const confirmPasswordError = fieldErrors.confirmPassword;
   const emailLocked = mode === "forgot" && passwordResetStep !== "request" || mode === "reset" && passwordResetStep === "reset";
   const showsEmailField = !showsCodeField || mode === "reset";
   const submitLabel = inPasswordResetFlow && passwordResetStep === "verify" ? t("auth.verifyCode") : inPasswordResetFlow && passwordResetStep === "reset" ? t("auth.resetPassword") : authCopy.submit;
@@ -703,13 +768,13 @@ function AuthFormCard({
               }}>
                   {mode === "register" ? <div data-auth-form-row>
                       <AuthField errorText={fieldErrors.displayName ? t(fieldErrors.displayName) : undefined} invalid={Boolean(fieldErrors.displayName)} label={t("auth.displayName")} palette={palette} required>
-                        <AuthInput invalid={Boolean(fieldErrors.displayName)} maxLength={80} name="displayName" value={displayName} onChange={event => onDisplayNameChange(event.target.value)} palette={palette} autoComplete="name" />
+                        <AuthInput invalid={Boolean(fieldErrors.displayName)} maxLength={80} name="displayName" value={displayName} onBlur={() => onFieldBlur("displayName")} onChange={event => onDisplayNameChange(event.target.value)} palette={palette} autoComplete="name" />
                       </AuthField>
                     </div> : null}
 
                   {showsEmailField ? <div data-auth-form-row>
                       <AuthField errorText={fieldErrors.email ? t(fieldErrors.email) : undefined} invalid={Boolean(fieldErrors.email)} label={t("auth.email")} palette={palette} required>
-                        <AuthInput autoCapitalize="none" invalid={Boolean(fieldErrors.email)} maxLength={254} name="email" spellCheck={false} type="email" value={email} disabled={emailLocked} onChange={event => onEmailChange(event.target.value)} palette={palette} autoComplete={mode === "login" ? "username webauthn" : "email"} />
+                        <AuthInput autoCapitalize="none" autoCorrect="off" invalid={Boolean(fieldErrors.email)} maxLength={254} name="email" spellCheck={false} type="email" value={email} disabled={emailLocked} onBlur={() => onFieldBlur("email")} onChange={event => onEmailChange(event.target.value)} palette={palette} autoComplete={mode === "login" ? "username webauthn" : "email"} />
                       </AuthField>
                     </div> : null}
 
@@ -719,14 +784,14 @@ function AuthFormCard({
 
                   {showsPasswordFields ? <div data-auth-form-row>
                       <AuthField errorText={fieldErrors.password ? t(fieldErrors.password) : undefined} invalid={Boolean(fieldErrors.password)} label={t("auth.password")} palette={palette} required>
-                        <AuthInput invalid={Boolean(fieldErrors.password)} maxLength={128} name="password" type="password" value={password} onChange={event => onPasswordChange(event.target.value)} palette={palette} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+                        <AuthInput invalid={Boolean(fieldErrors.password)} maxLength={128} name="password" type="password" value={password} onBlur={() => onFieldBlur("password")} onChange={event => onPasswordChange(event.target.value)} palette={palette} autoComplete={mode === "login" ? "current-password" : "new-password"} />
                         {mode === "register" ? <AuthPasswordStrengthHint palette={palette} password={password} /> : null}
                       </AuthField>
                     </div> : null}
 
                   {needsPasswordConfirmation ? <div data-auth-form-row>
                       <AuthField errorText={confirmPasswordError ? t(confirmPasswordError) : undefined} invalid={Boolean(confirmPasswordError)} label={t("auth.confirmPassword")} palette={palette} required>
-                        <AuthInput invalid={Boolean(confirmPasswordError)} maxLength={128} name="confirmPassword" type="password" value={confirmPassword} onChange={event => onConfirmPasswordChange(event.target.value)} palette={palette} autoComplete="new-password" />
+                        <AuthInput invalid={Boolean(confirmPasswordError)} maxLength={128} name="confirmPassword" type="password" value={confirmPassword} onBlur={() => onFieldBlur("confirmPassword")} onChange={event => onConfirmPasswordChange(event.target.value)} palette={palette} autoComplete="new-password" />
                       </AuthField>
                     </div> : null}
 
@@ -829,7 +894,7 @@ function AuthLinks({
   const registerHref = `/register?next=${encodeURIComponent(next)}`;
   const linkVars = {
     "--auth-link-color": palette.subtle,
-    "--auth-link-hover": palette.primaryHover
+    "--auth-link-hover": palette.primaryText ?? palette.primaryHover
   } as React.CSSProperties;
   return <div className="icedr-auth-links" style={{
     display: "flex",
@@ -837,15 +902,15 @@ function AuthLinks({
     flexWrap: "wrap",
     gap: "10px"
   }}>
-      {mode !== "login" ? <Link href={loginHref}>
-          <span className="icedr-auth-link icedr-has-hover" style={linkVars}>{t("auth.backToLogin")}</span>
-        </Link> : <Link href={registerHref}>
-          <span className="icedr-auth-link icedr-has-hover" style={linkVars}>{t("auth.createInstead")}</span>
+      {mode !== "login" ? <Link href={loginHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
+          {t("auth.backToLogin")}
+        </Link> : <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
+          {t("auth.createInstead")}
         </Link>}
-      {mode !== "forgot" ? <Link href="/forgot-password">
-          <span className="icedr-auth-link icedr-has-hover" style={linkVars}>{t("auth.forgot")}</span>
-        </Link> : <Link href={registerHref}>
-          <span className="icedr-auth-link icedr-has-hover" style={linkVars}>{t("auth.register")}</span>
+      {mode !== "forgot" ? <Link href="/forgot-password" className="icedr-auth-link icedr-has-hover" style={linkVars}>
+          {t("auth.forgot")}
+        </Link> : <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
+          {t("auth.register")}
         </Link>}
     </div>;
 }

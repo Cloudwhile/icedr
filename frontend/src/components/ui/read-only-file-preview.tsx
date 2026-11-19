@@ -241,7 +241,21 @@ function PreviewFallback({
 }) {
   return (
     <div className="icedr-readonly-preview-empty">
-      {item ? <ItemIcon item={item} palette={palette} size={42} /> : <LocalIcon name={icon ?? "visible"} size={42} color={palette.primaryHover} />}
+      <span
+        aria-hidden="true"
+        style={{
+          alignItems: "center",
+          background: palette.surface2,
+          border: `1px solid ${palette.hairline}`,
+          borderRadius: "var(--radius-lg)",
+          display: "inline-flex",
+          height: 48,
+          justifyContent: "center",
+          width: 48,
+        }}
+      >
+        {item ? <ItemIcon item={item} palette={palette} size={24} /> : <LocalIcon name={icon ?? "visible"} size={24} color={palette.primaryHover} />}
+      </span>
       <div>
         <span className="icedr-readonly-preview-title">{title}</span>
         <span className="icedr-readonly-preview-description">{message}</span>

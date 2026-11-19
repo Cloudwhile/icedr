@@ -100,6 +100,7 @@ export function persistLocale(locale: Locale) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(localeStorageKey, locale);
+    window.dispatchEvent(new CustomEvent("icedr:locale-change", { detail: locale }));
   } catch {
     return;
   }

@@ -4,15 +4,46 @@
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr);
   height: 100dvh;
+  letter-spacing: 0;
+  max-width: 100%;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   overscroll-behavior: none;
   width: 100%;
 }
 
-.admin-shell,
-.admin-shell * {
-  letter-spacing: 0;
+.admin-skip-link {
+  background: var(--ui-surface);
+  border: 2px solid var(--ui-focus-outline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--ui-shadow-lg);
+  color: var(--ui-accent-text);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  left: 12px;
+  padding: 8px 14px;
+  position: fixed;
+  text-decoration: none;
+  top: 12px;
+  z-index: var(--z-toast);
+}
+
+.admin-skip-link:where(:not(:focus, :focus-visible, :active)) {
+  border: 0 !important;
+  clip-path: inset(50%) !important;
+  height: 1px !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  position: absolute !important;
+  white-space: nowrap !important;
+  width: 1px !important;
+}
+
+.admin-skip-link:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .admin-sidebar {
@@ -21,6 +52,7 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
+  max-width: 100%;
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
@@ -64,18 +96,35 @@
   margin: 0 10px 9px;
 }
 
-.admin-panel-nav {
+.admin-panel-nav,
+.admin-nav {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 5px;
+  max-width: 100%;
   min-width: 0;
 }
 
 .admin-panel-nav-group {
   display: grid;
   gap: 4px;
+  max-width: 100%;
   min-width: 0;
+}
+
+.admin-panel-nav-chevron {
+  align-items: center;
+  color: var(--drive-ui-subtle);
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.admin-panel-nav button:focus-visible,
+.admin-brand:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .admin-panel-nav button {
@@ -111,14 +160,30 @@
   background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
 }
 
-.admin-panel-nav button[data-active="true"] {
+.admin-panel-nav-group:not([data-expanded="true"]) > button[data-active="true"] {
   background: var(--ui-selection);
   border-color: color-mix(in srgb, var(--ui-accent) 32%, var(--ui-border-default));
   box-shadow: inset 3px 0 0 var(--drive-ui-blue-600);
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
 }
 
-.admin-panel-nav button span {
+.admin-panel-nav-group[data-expanded="true"] > button[data-active="true"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ui-text-primary);
+}
+
+.admin-panel-nav-group[data-expanded="true"] > button[data-active="true"]:hover {
+  background: var(--ui-surface-subtle);
+  border-color: var(--drive-ui-line);
+}
+
+.admin-panel-nav-group[data-expanded="true"] > button[data-active="true"] .admin-panel-nav-chevron {
+  color: var(--ui-accent-text);
+}
+
+.admin-panel-nav button span:not(.admin-panel-nav-chevron) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -130,6 +195,7 @@
   display: grid;
   gap: 3px;
   margin: -1px 0 4px 21px;
+  max-width: 100%;
   min-width: 0;
   padding-left: 10px;
 }
@@ -154,7 +220,7 @@
   background: var(--ui-selection);
   border-color: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
   box-shadow: inset 2px 0 0 var(--drive-ui-blue-600);
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
 }
 
 .admin-sidebar-status {
@@ -171,9 +237,9 @@
 .admin-sidebar-status-icon {
   align-items: center;
   background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 22%, var(--ui-border-default));
+  border: 0;
   border-radius: var(--radius-md);
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   display: inline-flex;
   flex: 0 0 auto;
   height: 32px;
@@ -197,6 +263,7 @@
 .admin-sidebar-status span:last-child {
   color: var(--drive-ui-muted);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 16px);
 }
@@ -206,6 +273,7 @@
   flex-direction: column;
   grid-column: 2;
   height: 100dvh;
+  max-width: 100%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -218,11 +286,13 @@
   display: grid;
   gap: 18px;
   grid-template-columns: minmax(0, 1fr) auto;
+  max-width: 100%;
   min-height: 68px;
+  min-width: 0;
   padding: 0 26px;
   position: sticky;
   top: 0;
-  z-index: 50;
+  z-index: var(--z-header);
 }
 
 .admin-header-title {
@@ -230,6 +300,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -259,18 +330,70 @@
   gap: 8px;
   grid-column: 2;
   justify-content: flex-end;
+  max-width: 100%;
   min-width: 0;
 }
 
-.admin-workspace {
+.admin-header .drive-account-trigger {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-md);
+  color: var(--ui-text-primary);
+  display: inline-flex;
+  flex-direction: row;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  transition:
+    background-color 150ms var(--drive-ui-ease),
+    border-color 150ms var(--drive-ui-ease);
+  white-space: nowrap;
+}
+
+.admin-header .drive-account-trigger:hover {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-border-strong);
+}
+
+.admin-header .drive-account-trigger:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.admin-header .drive-account-trigger .drive-user-avatar {
+  border-radius: var(--radius-full);
+  flex: 0 0 auto;
+  height: 26px;
+  width: 26px;
+}
+
+.admin-header .drive-account-trigger .drive-account-text {
+  align-items: center;
+  display: inline-flex;
+  max-width: 148px;
+  min-width: 0;
+}
+
+.admin-header .drive-account-trigger .drive-account-name {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+}
+
+.admin-workspace,
+.admin-content {
   box-sizing: border-box;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   height: 100%;
+  max-width: 100%;
   min-height: 0;
   min-width: 0;
+  outline: none;
   overscroll-behavior: contain;
   overflow-x: hidden;
   overflow-y: auto;
@@ -280,7 +403,8 @@
 
 .admin-workspace > * {
   margin-inline: auto;
-  max-width: 1600px;
+  max-width: min(1600px, 100%);
+  min-width: 0;
   width: 100%;
 }
 
@@ -344,6 +468,7 @@
 }
 
 .admin-panel-surface {
+  max-width: 100%;
   min-width: 0;
   min-height: 0;
 }
@@ -351,6 +476,7 @@
 .admin-panel-frame {
   display: grid;
   gap: 14px;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -359,7 +485,7 @@
   background: color-mix(in srgb, var(--ui-danger) 9%, var(--ui-surface));
   border: 1px solid color-mix(in srgb, var(--ui-danger) 32%, var(--ui-border-default));
   border-radius: var(--drive-ui-radius);
-  color: var(--ui-danger);
+  color: var(--ui-danger-text);
   display: flex;
   gap: 12px;
   justify-content: space-between;
@@ -977,11 +1103,13 @@ button.admin-overview-stat-card:hover {
 @media (max-width: 780px) {
   .admin-shell {
     align-content: start;
-    grid-template-columns: 100%;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max-content minmax(0, 1fr);
     height: auto;
+    max-width: 100%;
     min-height: 100dvh;
-    overflow: visible;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   .admin-sidebar {
@@ -989,11 +1117,13 @@ button.admin-overview-stat-card:hover {
     border-bottom: 1px solid var(--drive-ui-line);
     border-right: 0;
     display: grid;
-    gap: 14px;
+    gap: 12px;
     grid-template-columns: auto minmax(0, 1fr);
     height: auto;
+    max-width: 100%;
     min-height: 0;
-    overflow: visible;
+    min-width: 0;
+    overflow: hidden;
     padding: 10px 14px;
     position: static;
     width: 100%;
@@ -1005,8 +1135,11 @@ button.admin-overview-stat-card:hover {
     grid-column: 1;
     grid-row: 2;
     height: auto;
+    max-width: 100%;
     min-height: 0;
-    overflow: visible;
+    min-width: 0;
+    overflow-x: clip;
+    overflow-y: visible;
     width: 100%;
   }
 
@@ -1014,6 +1147,7 @@ button.admin-overview-stat-card:hover {
     border-bottom: 0;
     gap: 8px;
     margin: 0;
+    max-width: 100%;
     padding: 0;
   }
 
@@ -1023,10 +1157,9 @@ button.admin-overview-stat-card:hover {
   }
 
   .admin-brand span {
-    /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 18px;
-  line-height: 1.5;
-}
+    font-size: 18px;
+    line-height: 1.5;
+  }
 
   .admin-sidebar-label {
     display: none;
@@ -1035,35 +1168,36 @@ button.admin-overview-stat-card:hover {
   .admin-panel-nav {
     flex: 0 0 auto;
     flex-direction: row;
-    flex-wrap: wrap;
-    min-height: 42px;
-    overflow: visible;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    min-height: 40px;
+    min-width: 0;
+    overflow-x: auto;
     padding-bottom: 2px;
+    scrollbar-width: none;
     width: 100%;
+  }
+
+  .admin-panel-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .admin-panel-nav-group {
     align-items: center;
-    display: flex;
+    display: inline-flex;
     flex: 0 0 auto;
-  }
-
-  .admin-panel-nav-group[data-panel="system"][data-expanded="true"] {
-    flex-basis: 100%;
-    overflow-x: auto;
-    padding-top: 2px;
-    scrollbar-width: none;
-  }
-
-  .admin-panel-nav-group[data-panel="system"][data-expanded="true"]::-webkit-scrollbar {
-    display: none;
+    gap: 4px;
+    max-width: none;
   }
 
   .admin-panel-subnav {
-    border-left: 0;
-    display: flex;
+    border-left: 1px solid var(--ui-border-subtle);
+    display: inline-flex;
+    flex: 0 0 auto;
+    gap: 4px;
     margin: 0;
-    padding-left: 4px;
+    max-width: none;
+    padding-left: 8px;
   }
 
   .admin-panel-nav button {
@@ -1075,7 +1209,8 @@ button.admin-overview-stat-card:hover {
     background: var(--ui-surface-subtle);
   }
 
-  .admin-panel-nav button[data-active="true"] {
+  .admin-panel-nav-group:not([data-expanded="true"]) > button[data-active="true"],
+  .admin-panel-subnav button[data-active="true"] {
     box-shadow: inset 0 -2px 0 var(--drive-ui-blue-600);
   }
 
@@ -1085,7 +1220,7 @@ button.admin-overview-stat-card:hover {
 
   .admin-header {
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 16px 18px;
+    padding: 14px 16px;
     position: static;
   }
 
@@ -1094,56 +1229,62 @@ button.admin-overview-stat-card:hover {
   }
 
   .admin-workspace {
-    overflow: visible;
-    padding: 20px 18px 28px;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+    overflow-y: visible;
+    padding: 18px 16px 28px;
   }
 }
 
 @media (max-width: 680px) {
   .admin-sidebar {
+    gap: 8px;
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
     padding: 10px 12px;
   }
 
-  .admin-brand,
+  .admin-brand {
+    display: inline-flex;
+    justify-self: start;
+    max-width: 100%;
+  }
+
+  .admin-brand img {
+    height: 24px;
+    width: 24px;
+  }
+
+  .admin-brand span {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
   .admin-sidebar-label {
-    display: none;
-  }
-
-  .admin-panel-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .admin-panel-nav-group[data-panel="system"][data-expanded="true"] {
-    flex-basis: auto;
-    overflow: visible;
-    order: -1;
-    padding-top: 0;
-  }
-
-  .admin-panel-subnav button[data-active="true"] {
-    order: -1;
-  }
-
-  .admin-panel-nav::-webkit-scrollbar {
     display: none;
   }
 
   .admin-header {
     align-items: flex-start;
+    gap: 10px;
     grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
   }
 
   .admin-header-actions {
+    flex-wrap: wrap;
     grid-column: 1;
+    justify-content: flex-start;
     width: 100%;
   }
 
   .admin-header-actions .drive-account-menu {
     margin-left: auto;
+  }
+
+  .admin-workspace {
+    padding: 16px 14px 24px;
   }
 }
 
@@ -1153,8 +1294,14 @@ button.admin-overview-stat-card:hover {
   }
 
   .admin-workspace-heading h1 {
-    /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 22px;
+    font-size: 22px;
     line-height: max(1.5em, 28px);
+  }
+}
+
+@media (pointer: coarse) {
+  .admin-radio-row,
+  .admin-policy-check {
+    min-height: 44px !important;
   }
 }

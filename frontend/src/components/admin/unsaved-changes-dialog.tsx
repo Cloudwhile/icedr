@@ -96,9 +96,7 @@ export function UnsavedChangesDialog({
             onClick={onCancel}
             palette={palette}
             visual="surface"
-          >
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
+          />
           <span className="admin-unsaved-changes-primary-actions">
             <ToolButton showLabel
               disabled={isPending}
@@ -120,7 +118,7 @@ export function UnsavedChangesDialog({
               tone="accent"
               visual="solid"
             >
-              <LocalIcon name="save" size={17} />
+              <LocalIcon name="tick" size={17} />
             </ToolButton>
           </span>
         </AppDialogFooter>

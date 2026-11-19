@@ -8,7 +8,7 @@
   padding: 24px;
   position: fixed;
   width: 100%;
-  z-index: 72;
+  z-index: var(--z-dialog);
 }
 
 .icedr-dialog.drive-share-dialog {
@@ -28,12 +28,16 @@
 
 .drive-share-dialog-header {
   align-items: center;
+  background: var(--share-dialog-bg);
   border-bottom: 1px solid var(--share-dialog-border);
   display: grid;
   gap: 11px;
   grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: 58px;
   padding: 0 15px 0 17px;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
 }
 
 .drive-share-dialog-heading-icon {
@@ -53,7 +57,7 @@
   appearance: none;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-xs);
   color: var(--share-dialog-subtle);
   cursor: pointer;
   display: inline-flex;
@@ -82,14 +86,14 @@
 .drive-share-dialog-title {
   color: var(--share-dialog-text);
   font-size: var(--text-ui-base);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 20px);
 }
 
 .drive-share-dialog-subtitle {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 16px);
 }
 
@@ -130,14 +134,14 @@
 .drive-share-target-name {
   color: var(--share-dialog-text);
   font-size: var(--text-ui-base);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 19px);
 }
 
 .drive-share-target-meta {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 16px);
 }
 
@@ -165,14 +169,14 @@
 .drive-share-scope-error {
   color: var(--share-dialog-danger);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-medium);
   line-height: max(1.5em, 15px);
 }
 
 .drive-share-section-label {
   color: var(--share-dialog-muted);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 16px);
 }
 
@@ -192,9 +196,10 @@
   cursor: pointer;
   display: grid;
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   gap: 8px;
   grid-template-columns: auto minmax(0, 1fr) 18px;
+  line-height: 1.5;
   min-height: 38px;
   padding: 0 10px;
   text-align: left;
@@ -203,7 +208,6 @@
     border-color 150ms var(--motion-ease),
     color 150ms var(--motion-ease),
     transform 170ms var(--motion-ease);
-  line-height: 1.5;
 }
 
 .drive-share-option-toggle:hover {
@@ -244,7 +248,7 @@
 .drive-share-field > span:first-child {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: max(1.5em, 16px);
 }
 
@@ -266,13 +270,14 @@
   color: var(--share-dialog-text);
   font: inherit;
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.5;
   min-width: 0;
   outline: 0;
-  line-height: 1.5;
 }
 
 .drive-share-input {
+  font-variant-numeric: tabular-nums;
   height: 100%;
   padding: 0 12px;
 }
@@ -283,21 +288,22 @@
   color: var(--share-dialog-subtle);
   display: inline-flex;
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-medium);
   height: 100%;
-  padding: 0 11px;
   line-height: 1.5;
+  padding: 0 11px;
 }
 
 .drive-share-field-note {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 14px);
 }
 
 .drive-share-field-note[data-risk="true"] {
   color: var(--share-dialog-danger);
+  font-weight: var(--font-weight-medium);
 }
 
 .drive-share-textarea {
@@ -362,7 +368,7 @@
 .drive-share-collection-copy > span:first-child {
   color: var(--share-dialog-text);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: max(1.5em, 18px);
 }
 
@@ -371,11 +377,13 @@
 .drive-share-collection-more {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: 1.5;
 }
 
 .drive-share-collection-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
   white-space: nowrap;
 }
 
@@ -414,14 +422,14 @@
 .drive-share-created-copy > span:first-child {
   color: var(--share-dialog-text);
   font-size: var(--text-ui-md);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 22px);
 }
 
 .drive-share-created-copy > span:last-child {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 18px);
 }
 
@@ -430,50 +438,37 @@
   background: var(--share-dialog-surface);
   border: 1px solid var(--share-dialog-border);
   border-radius: var(--radius-md);
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  display: flex;
   min-height: 42px;
-  padding: 0 7px 0 12px;
+  min-width: 0;
+  padding: 0 12px;
   text-align: left;
+  user-select: all;
   width: 100%;
 }
 
 .drive-share-link-field > span {
   color: var(--share-dialog-muted);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: 1.5;
-}
-
-.drive-share-open-inline {
-  align-items: center;
-  appearance: none;
-  background: transparent;
-  border: 0;
-  color: var(--share-dialog-accent-hover);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-bold);
-  gap: 6px;
-  padding: 0;
-  transition: color 150ms var(--motion-ease), transform 170ms var(--motion-ease);
-  line-height: 1.5;
-}
-
-.drive-share-open-inline:hover {
-  color: var(--share-dialog-accent);
+  min-width: 0;
+  width: 100%;
 }
 
 .drive-share-dialog-footer {
   align-items: center;
+  background: var(--share-dialog-bg);
   border-top: 1px solid var(--share-dialog-border);
+  bottom: 0;
   display: flex;
   gap: 8px;
   justify-content: flex-end;
   min-height: 58px;
   padding: 10px 15px;
+  position: sticky;
+  z-index: var(--z-sticky);
 }
 
 @media (max-width: 560px) {

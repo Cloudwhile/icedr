@@ -50,7 +50,7 @@
   align-items: flex-start;
   background: var(--admin-unsaved-error-bg);
   border-left: 3px solid var(--admin-unsaved-danger);
-  color: var(--admin-unsaved-danger);
+  color: var(--ui-danger-text, var(--admin-unsaved-danger));
   display: flex;
   gap: 8px;
   padding: 9px 10px;

@@ -67,7 +67,7 @@ export function PlatformDeliverySection({
             onClick={onSave}
             visual="solid"
            tone="accent">
-            <LocalIcon name="save" size={17} />
+            <LocalIcon name="tick" size={17} />
           </ToolButton>
         </SystemBlockActions>
       }
@@ -228,12 +228,12 @@ export function PlatformStorageSection({
             onClick={onSave}
             visual="solid"
            tone="accent">
-            <LocalIcon name="save" size={17} />
+            <LocalIcon name="tick" size={17} />
           </ToolButton>
         </SystemBlockActions>
       }
       description={t("settings.storageBackendSubtitle")}
-      icon="folder"
+      icon="storage"
       id="storage-backend"
       palette={palette}
       title={t("admin.fileStorage")}

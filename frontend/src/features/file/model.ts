@@ -14,25 +14,41 @@ export type DriveUserNav = DriveWorkspaceNav | "settings";
 export type DriveItemKind = "folder" | "doc" | "sheet" | "image" | "video" | "archive" | "other";
 export type LocalIconName =
   | "abc"
+  | "activity"
+  | "alert_circle"
+  | "archive"
   | "arrow_down"
   | "arrow_left"
   | "arrow_right"
   | "arrow_up"
+  | "audio"
+  | "audit"
   | "ban"
   | "calendar"
   | "clock"
+  | "code"
   | "connection"
   | "copy"
   | "cut"
   | "cross"
   | "dark_mode"
+  | "database"
   | "document"
   | "download"
   | "earth"
   | "eye_off"
   | "exclamation"
+  | "expand"
   | "file"
+  | "file_check"
+  | "file_plus"
+  | "file_up"
+  | "file_zip"
+  | "files"
+  | "filter"
+  | "fingerprint"
   | "folder"
+  | "folder_open"
   | "grid"
   | "house"
   | "image"
@@ -41,8 +57,10 @@ export type LocalIconName =
   | "key"
   | "laptop"
   | "link"
+  | "link_off"
   | "list"
   | "lock"
+  | "lock_keyhole"
   | "logout"
   | "mail"
   | "mention"
@@ -61,6 +79,7 @@ export type LocalIconName =
   | "save"
   | "search"
   | "send"
+  | "server"
   | "settings"
   | "share2"
   | "shield"
@@ -68,17 +87,20 @@ export type LocalIconName =
   | "sort"
   | "star"
   | "stop"
+  | "storage"
   | "sun"
+  | "terminal"
   | "tick"
   | "time"
+  | "transfer"
   | "trash"
   | "undo"
   | "upload"
   | "user_check"
   | "user_group"
   | "user_avatar"
-  | "visible"
-  | "expand";
+  | "video"
+  | "visible";
 
 export type DriveItem = {
   id: string;
@@ -111,6 +133,7 @@ export type Palette = {
   controlSurface: string;
   primary: string;
   primaryHover: string;
+  primaryText?: string;
   onPrimary: string;
   inverseInk: string;
   ink: string;
@@ -125,13 +148,19 @@ export type Palette = {
   hairline: string;
   hairlineStrong: string;
   danger: string;
+  dangerText?: string;
   dangerRing: string;
   info: string;
+  infoText?: string;
   warning: string;
+  warningText?: string;
   success: string;
+  successText?: string;
   secure: string;
   selected: string;
+  focusOutline?: string;
   focusRing: string;
+  shadowButton?: string;
   shadowCard: string;
   shadowDialog: string;
   shadowPopover: string;
@@ -140,67 +169,81 @@ export type Palette = {
 
 export const palettes: Record<ThemeMode, Palette> = {
   dark: {
-    backdrop: "rgba(0, 0, 0, 0.58)",
-    controlBorder: "#23252a",
-    controlSurface: "#0f1011",
-    primary: "#626ed6",
-    primaryHover: "#828fff",
-    onPrimary: "#010102",
+    backdrop: "rgba(3, 4, 7, 0.68)",
+    controlBorder: "#6e7687",
+    controlSurface: "#0d0f14",
+    primary: "#4f5cc6",
+    primaryHover: "#5d6ad1",
+    primaryText: "#a5b0ff",
+    onPrimary: "#ffffff",
     inverseInk: "#ffffff",
-    ink: "#f7f8f8",
-    muted: "#d0d6e0",
-    subtle: "#8a8f98",
-    tertiary: "#62666d",
-    canvas: "#010102",
-    overlay: "#141516",
-    surface1: "#0f1011",
-    surface2: "#141516",
-    surface3: "#18191a",
-    hairline: "#23252a",
-    hairlineStrong: "#34343a",
-    danger: "#f87171",
-    dangerRing: "rgba(248, 113, 113, 0.34)",
+    ink: "#f3f5f8",
+    muted: "#c9d0dc",
+    subtle: "#949ba8",
+    tertiary: "#68707d",
+    canvas: "#0a0b0e",
+    overlay: "#222733",
+    surface1: "#12141a",
+    surface2: "#171a22",
+    surface3: "#1d212b",
+    hairline: "#252934",
+    hairlineStrong: "#363c4b",
+    danger: "#ef4444",
+    dangerText: "#fca5a5",
+    dangerRing: "rgba(239, 68, 68, 0.34)",
     info: "#38bdf8",
-    warning: "#fbbf24",
-    success: "#27a644",
-    secure: "#7a7fad",
-    selected: "#171a2f",
-    focusRing: "rgba(94, 106, 210, 0.5)",
-    shadowCard: "none",
-    shadowDialog: "0 24px 80px rgba(0, 0, 0, 0.48)",
-    shadowPopover: "0 18px 48px rgba(0, 0, 0, 0.48)",
-    workspaceSurface: "#0f1011",
+    infoText: "#7dd3fc",
+    warning: "#f59e0b",
+    warningText: "#fcd34d",
+    success: "#22c55e",
+    successText: "#6ee7a0",
+    secure: "#8b93c9",
+    selected: "#1c213e",
+    focusOutline: "#8b97ff",
+    focusRing: "rgba(139, 151, 255, 0.36)",
+    shadowButton: "0 1px 2px rgba(0, 0, 0, 0.36)",
+    shadowCard: "0 1px 2px rgba(0, 0, 0, 0.28)",
+    shadowDialog: "0 20px 44px rgba(0, 0, 0, 0.56)",
+    shadowPopover: "0 10px 24px rgba(0, 0, 0, 0.44)",
+    workspaceSurface: "#0f1116",
   },
   light: {
-    backdrop: "rgba(1, 1, 2, 0.52)",
-    controlBorder: "#bdc2cf",
-    controlSurface: "transparent",
-    primary: "#5e6ad2",
-    primaryHover: "#4f5cc6",
+    backdrop: "rgba(15, 18, 26, 0.48)",
+    controlBorder: "#848a98",
+    controlSurface: "#ffffff",
+    primary: "#535fc7",
+    primaryHover: "#4652bd",
+    primaryText: "#434fb8",
     onPrimary: "#ffffff",
     inverseInk: "#ffffff",
     ink: "#111217",
     muted: "#343843",
-    subtle: "#62666d",
-    tertiary: "#8a8f98",
-    canvas: "#f5f6f6",
+    subtle: "#5c606a",
+    tertiary: "#848a96",
+    canvas: "#f5f6f8",
     overlay: "#ffffff",
     surface1: "#ffffff",
-    surface2: "#f6f7f7",
+    surface2: "#f6f7f9",
     surface3: "#eef0f4",
     hairline: "#d9dce3",
     hairlineStrong: "#bdc2cf",
     danger: "#dc2626",
+    dangerText: "#b91c1c",
     dangerRing: "rgba(220, 38, 38, 0.18)",
     info: "#0284c7",
+    infoText: "#0369a1",
     warning: "#d97706",
+    warningText: "#9a4c04",
     success: "#168a34",
-    secure: "#666da4",
+    successText: "#13752c",
+    secure: "#5b639c",
     selected: "#eef0ff",
-    focusRing: "rgba(94, 106, 210, 0.35)",
-    shadowCard: "0 1px 2px rgba(17, 18, 23, 0.06), 0 8px 24px rgba(17, 18, 23, 0.06)",
-    shadowDialog: "0 24px 80px rgba(17, 18, 23, 0.2)",
-    shadowPopover: "0 18px 48px rgba(17, 18, 23, 0.14)",
+    focusOutline: "#4652bd",
+    focusRing: "rgba(83, 95, 199, 0.28)",
+    shadowButton: "0 1px 2px rgba(17, 18, 23, 0.08)",
+    shadowCard: "0 1px 3px rgba(17, 18, 23, 0.06), 0 4px 12px rgba(17, 18, 23, 0.05)",
+    shadowDialog: "0 20px 44px rgba(17, 18, 23, 0.2)",
+    shadowPopover: "0 10px 24px rgba(17, 18, 23, 0.14)",
     workspaceSurface: "#f7f8fa",
   },
 };
@@ -210,7 +253,7 @@ export const navItems: Array<{ id: DriveWorkspaceNav; icon: LocalIconName }> = [
   { id: "shared", icon: "user_group" },
   { id: "recent", icon: "clock" },
   { id: "links", icon: "link" },
-  { id: "transfers", icon: "upload" },
+  { id: "transfers", icon: "transfer" },
   { id: "starred", icon: "star" },
   { id: "trash", icon: "trash" },
 ];
@@ -220,8 +263,8 @@ export const kindIcons: Record<DriveItemKind, LocalIconName> = {
   doc: "document",
   sheet: "grid",
   image: "image",
-  video: "play",
-  archive: "file",
+  video: "video",
+  archive: "file_zip",
   other: "file",
 };
 

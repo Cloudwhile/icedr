@@ -1,13 +1,18 @@
 "use client";
 
 import {
+  useContext,
+  useId,
   useMemo,
+  useState,
   type ComponentProps,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from "react";
 import { SystemConfigBlock as SettingsBlock } from "@/components/admin/system-config-block";
+import { UnsavedChangesContext } from "@/components/admin/unsaved-changes-context";
+import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
 import { AppInput } from "@/components/ui/app-input";
 import { UsageBreakdownList } from "@/components/admin/usage-breakdown-list";
 import { AppSelect } from "@/components/ui/app-select";
@@ -27,6 +32,7 @@ import { LocalIcon, ToolButton } from "./drive-primitives";
 import {
   formatSystemDate,
   normalizeQuotaInput,
+  parseQuotaBytes,
   quotaUnits,
   type QuotaDraftState,
   type QuotaUnit,
@@ -78,124 +84,191 @@ export function StoragePolicySection({
   userQuotaUnit: QuotaUnit;
 }) {
   const t = useTranslations();
-  return (
-    <SettingsBlock
-      actions={
-        <BlockActions>
-          <ToolButton
-            isPending={savingKey === "usage"}
-            label={t("app.refresh")}
-            palette={palette}
-            onClick={onRefreshUsage}
-            visual="surface"
-          >
-            <LocalIcon name="refresh" size={17} />
-          </ToolButton>
+  const userQuotaEmailId = useId();
+  const [savedUserQuotaSnapshot, setSavedUserQuotaSnapshot] = useState("::GB");
+  const currentUserQuotaSnapshot = `${userQuotaEmail.trim()}:${userQuotaDraft.trim()}:${userQuotaUnit}`;
+  const hasUserQuotaInput =
+    Boolean(userQuotaEmail.trim()) || Boolean(userQuotaDraft.trim());
+  const userQuotaDirty =
+    hasUserQuotaInput && currentUserQuotaSnapshot !== savedUserQuotaSnapshot;
 
-          <ToolButton showLabel
-            isPending={savingKey === "quota"}
-            label={t("admin.save")}
+  const handleSaveUserQuota = () => {
+    const email = userQuotaEmail.trim();
+    const parsedBytes = parseQuotaBytes(userQuotaDraft, userQuotaUnit);
+    if (email && parsedBytes !== undefined) {
+      setSavedUserQuotaSnapshot(currentUserQuotaSnapshot);
+    }
+    onSaveUserQuota();
+  };
+
+  const handleDiscardUserQuota = () => {
+    onUserQuotaEmailChange("");
+    onUserQuotaDraftChange("");
+    onUserQuotaUnitChange("GB");
+    setSavedUserQuotaSnapshot("::GB");
+  };
+
+  return (
+    <>
+      <OptionalUnsavedChangesSection
+        id="admin-user-storage-quota"
+        isDirty={userQuotaDirty}
+        onDiscard={handleDiscardUserQuota}
+        onSave={handleSaveUserQuota}
+      />
+      <SettingsBlock
+        actions={
+          <BlockActions>
+            <ToolButton
+              isPending={savingKey === "usage"}
+              label={t("app.refresh")}
+              palette={palette}
+              onClick={onRefreshUsage}
+              visual="surface"
+            >
+              <LocalIcon name="refresh" size={17} />
+            </ToolButton>
+
+            <ToolButton
+              showLabel
+              isPending={savingKey === "quota"}
+              label={t("admin.save")}
+              palette={palette}
+              onClick={onSaveQuota}
+              tone="accent"
+              visual="solid"
+            >
+              <LocalIcon name="tick" size={17} />
+            </ToolButton>
+          </BlockActions>
+        }
+        description={t("settings.storagePolicySubtitle")}
+        icon="storage"
+        id="storage-policy"
+        palette={palette}
+        title={t("settings.workspaceQuota")}
+      >
+        <form
+          className="drive-system-control-grid drive-system-quota-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSaveQuota();
+          }}
+        >
+          <QuotaField
+            label={t("settings.storagePolicyQuota")}
+            onUnitChange={onQuotaUnitChange}
+            onValueChange={onQuotaValueChange}
             palette={palette}
-            onClick={onSaveQuota}
-            visual="solid"
-           tone="accent">
-            <LocalIcon name="save" size={17} />
-          </ToolButton>
-        </BlockActions>
-      }
-      id="storage-policy"
-      icon="file"
-      palette={palette}
-      showHeading={false}
-      description={t("settings.storagePolicySubtitle")}
-      title={t("settings.storagePolicy")}
-    >
-      <div className="drive-system-control-grid drive-system-quota-grid">
-        <QuotaField
-          label={t("settings.storagePolicyQuota")}
-          onUnitChange={onQuotaUnitChange}
-          onValueChange={onQuotaValueChange}
-          palette={palette}
-          unit={quotaDraft.unit}
-          value={quotaDraft.value}
-        />
-        <QuotaField
-          label={t("settings.defaultUserQuota")}
-          onUnitChange={onDefaultUserQuotaUnitChange}
-          onValueChange={onDefaultUserQuotaValueChange}
-          palette={palette}
-          unit={defaultUserQuotaDraft.unit}
-          value={defaultUserQuotaDraft.value}
-        />
-        <SettingsField label={t("settings.userQuotaEmail")}>
-          <AppInput
-            inputMode="email"
-            palette={palette}
-            value={userQuotaEmail}
-            onChange={(event) => onUserQuotaEmailChange(event.target.value)}
+            unit={quotaDraft.unit}
+            value={quotaDraft.value}
           />
-        </SettingsField>
-        <QuotaField
-          label={t("settings.userQuota")}
-          onUnitChange={onUserQuotaUnitChange}
-          onValueChange={onUserQuotaDraftChange}
-          palette={palette}
-          unit={userQuotaUnit}
-          value={userQuotaDraft}
-        />
-        <div className="drive-system-quota-member-action">
-          <ToolButton showLabel
-            isPending={savingKey === "user-quota"}
-            label={t("settings.saveUserQuota")}
+          <QuotaField
+            label={t("settings.defaultUserQuota")}
+            onUnitChange={onDefaultUserQuotaUnitChange}
+            onValueChange={onDefaultUserQuotaValueChange}
             palette={palette}
-            onClick={onSaveUserQuota}
-            visual="surface"
-          >
-            <LocalIcon name="user_check" size={17} />
-          </ToolButton>
+            unit={defaultUserQuotaDraft.unit}
+            value={defaultUserQuotaDraft.value}
+          />
+        </form>
+        <div className="drive-system-policy-strip">
+          {storagePolicyRows.map((row) => (
+            <SettingsFact key={row.label} label={row.label} value={row.value} />
+          ))}
         </div>
-      </div>
-      <div className="drive-system-policy-strip">
-        {storagePolicyRows.map((row) => (
-          <SettingsFact key={row.label} label={row.label} value={row.value} />
-        ))}
-      </div>
-      <div className="drive-system-usage-grid">
-        {usageRows.map((row) => (
-          <div className="drive-settings-fact" key={row.label}>
-            <span className="drive-settings-label">{row.label}</span>
-            <span className="drive-settings-value icedr-truncate">
-              {row.value}
-            </span>
+        <div className="drive-system-usage-grid">
+          {usageRows.map((row) => (
+            <div className="drive-settings-fact" key={row.label}>
+              <span className="drive-settings-label">{row.label}</span>
+              <span className="drive-settings-value icedr-truncate">
+                {row.value}
+              </span>
+            </div>
+          ))}
+        </div>
+        {usageBreakdown ? (
+          <div className="drive-system-breakdown-grid">
+            <UsageBreakdownList
+              items={usageBreakdown.byUser}
+              locale={locale}
+              title={t("settings.usageByUser")}
+            />
+            <UsageBreakdownList
+              items={usageBreakdown.byDirectory}
+              locale={locale}
+              title={t("settings.usageByDirectory")}
+            />
+            <UsageBreakdownList
+              items={usageBreakdown.byType}
+              locale={locale}
+              title={t("settings.usageByType")}
+            />
+            <UsageTrendSummary
+              locale={locale}
+              palette={palette}
+              points={usageBreakdown.trend}
+              title={t("settings.usageTrend")}
+            />
           </div>
-        ))}
-      </div>
-      {usageBreakdown ? (
-        <div className="drive-system-breakdown-grid">
-          <UsageBreakdownList
-            items={usageBreakdown.byUser}
-            locale={locale}
-            title={t("settings.usageByUser")}
-          />
-          <UsageBreakdownList
-            items={usageBreakdown.byDirectory}
-            locale={locale}
-            title={t("settings.usageByDirectory")}
-          />
-          <UsageBreakdownList
-            items={usageBreakdown.byType}
-            locale={locale}
-            title={t("settings.usageByType")}
-          />
-          <UsageTrendSummary
-            locale={locale}
+        ) : null}
+      </SettingsBlock>
+
+      <SettingsBlock
+        actions={
+          <BlockActions>
+            <ToolButton
+              showLabel
+              isPending={savingKey === "user-quota"}
+              label={t("settings.saveUserQuota")}
+              palette={palette}
+              onClick={handleSaveUserQuota}
+              tone={userQuotaDirty ? "accent" : "neutral"}
+              visual="surface"
+            >
+              <LocalIcon name="tick" size={17} />
+            </ToolButton>
+          </BlockActions>
+        }
+        icon="user_check"
+        id="user-storage-quota"
+        palette={palette}
+        title={t("settings.userQuota")}
+      >
+        <form
+          className="drive-system-control-grid drive-system-quota-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSaveUserQuota();
+          }}
+        >
+          <SettingsField
+            htmlFor={userQuotaEmailId}
+            label={t("settings.userQuotaEmail")}
+          >
+            <AppInput
+              autoCapitalize="none"
+              autoCorrect="off"
+              id={userQuotaEmailId}
+              inputMode="email"
+              palette={palette}
+              spellCheck={false}
+              type="email"
+              value={userQuotaEmail}
+              onChange={(event) => onUserQuotaEmailChange(event.target.value)}
+            />
+          </SettingsField>
+          <QuotaField
+            label={t("settings.userQuota")}
+            onUnitChange={onUserQuotaUnitChange}
+            onValueChange={onUserQuotaDraftChange}
             palette={palette}
-            points={usageBreakdown.trend}
-            title={t("settings.usageTrend")}
+            unit={userQuotaUnit}
+            value={userQuotaDraft}
           />
-        </div>
-      ) : null}
-    </SettingsBlock>
+        </form>
+      </SettingsBlock>
+    </>
   );
 }
 
@@ -219,25 +292,33 @@ export function LifecyclePolicySection({
     <SettingsBlock
       actions={
         <BlockActions>
-          <ToolButton showLabel
+          <ToolButton
+            showLabel
             isPending={savingKey === "policy"}
             label={t("admin.save")}
             palette={palette}
             onClick={onSavePolicy}
+            tone="accent"
             visual="solid"
-           tone="accent">
-            <LocalIcon name="save" size={17} />
+          >
+            <LocalIcon name="tick" size={17} />
           </ToolButton>
         </BlockActions>
       }
-      id="lifecycle-policy"
+      description={t("settings.lifecyclePolicySubtitle")}
       icon="trash"
+      id="lifecycle-policy"
       palette={palette}
       showHeading={false}
-      description={t("settings.lifecyclePolicySubtitle")}
       title={t("settings.lifecyclePolicy")}
     >
-      <div className="drive-system-control-grid">
+      <form
+        className="drive-system-control-grid"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSavePolicy();
+        }}
+      >
         <SettingsSelectRow
           label={t("settings.trashRetentionDays")}
           onChange={(value) =>
@@ -274,7 +355,7 @@ export function LifecyclePolicySection({
           palette={palette}
           value={String(policy.versionRetentionDays)}
         />
-      </div>
+      </form>
       <div className="drive-system-fact-grid">
         <SettingsFact
           label={t("settings.lastUpdated")}
@@ -285,13 +366,40 @@ export function LifecyclePolicySection({
   );
 }
 
+function OptionalUnsavedChangesSection(
+  props: Parameters<typeof useUnsavedChangesSection>[0],
+) {
+  const store = useContext(UnsavedChangesContext);
+  if (!store) return null;
+  return <UnsavedChangesRegistrar {...props} />;
+}
+
+function UnsavedChangesRegistrar(
+  props: Parameters<typeof useUnsavedChangesSection>[0],
+) {
+  useUnsavedChangesSection(props);
+  return null;
+}
+
 function SettingsField({
   children,
+  htmlFor,
   label,
 }: {
   children: ReactNode;
+  htmlFor?: string;
   label: string;
 }) {
+  if (htmlFor) {
+    return (
+      <div className="drive-settings-field">
+        <label className="drive-settings-label" htmlFor={htmlFor}>
+          {label}
+        </label>
+        {children}
+      </div>
+    );
+  }
   return (
     <label className="drive-settings-field">
       <span className="drive-settings-label">{label}</span>
@@ -316,14 +424,24 @@ function QuotaField({
   value: string;
 }) {
   const t = useTranslations();
+  const inputId = useId();
+  const selectId = useId();
   const unitOptions = quotaUnits.map((quotaUnit) => ({
     label: t(quotaUnit.key),
     value: quotaUnit.value,
   }));
+  const selectedUnitLabel =
+    unitOptions.find((option) => option.value === unit)?.label ?? unit;
+
   return (
-    <SettingsField label={label}>
+    <fieldset className="drive-settings-field drive-quota-fieldset">
+      <legend className="drive-settings-label">{label}</legend>
       <div className="drive-quota-field">
+        <label className="icedr-sr-only" htmlFor={inputId}>
+          {`${label} (${selectedUnitLabel})`}
+        </label>
         <AppInput
+          id={inputId}
           inputMode="decimal"
           palette={palette}
           placeholder={t("settings.unlimitedQuota")}
@@ -332,15 +450,18 @@ function QuotaField({
             onValueChange(normalizeQuotaInput(event.target.value))
           }
         />
+        <label className="icedr-sr-only" htmlFor={selectId}>
+          {`${label} ${t("settings.quotaUnit")}`}
+        </label>
         <AppSelect
-          aria-label={`${label} ${t("settings.quotaUnit")}`}
+          id={selectId}
           onChange={(event) => onUnitChange(event.target.value as QuotaUnit)}
           options={unitOptions}
           palette={palette}
           value={unit}
         />
       </div>
-    </SettingsField>
+    </fieldset>
   );
 }
 
@@ -358,6 +479,7 @@ function SettingsSelectRow({
   value: string;
 }) {
   const t = useTranslations();
+  const selectId = useId();
   const mappedOptions = options.map((option) => ({
     label:
       option === "true"
@@ -369,9 +491,11 @@ function SettingsSelectRow({
   }));
   return (
     <div className="drive-settings-option-row">
-      <span className="drive-settings-label">{label}</span>
+      <label className="drive-settings-label" htmlFor={selectId}>
+        {label}
+      </label>
       <AppSelect
-        aria-label={label}
+        id={selectId}
         onChange={(event) => onChange(event.target.value)}
         options={mappedOptions}
         palette={palette}
@@ -447,6 +571,8 @@ function UsageTrendSummary({
     () => buildSystemUsageTrendOption(points, palette, locale, t),
     [locale, palette, points, t],
   );
+  const summaryPoints =
+    points.length > 0 ? points : [{ bytes: 0, count: 0, date: "--" }];
 
   return (
     <div className="drive-system-breakdown-panel drive-system-trend-panel">
@@ -455,6 +581,27 @@ function UsageTrendSummary({
         ariaLabel={title}
         className="drive-system-trend-echart"
         option={trendOption}
+        srSummary={
+          <table>
+            <caption>{title}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("files.modified")}</th>
+                <th scope="col">{t("settings.usedStorage")}</th>
+                <th scope="col">{t("settings.fileCount")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summaryPoints.map((point, index) => (
+                <tr key={`${point.date}-${index}`}>
+                  <th scope="row">{point.date}</th>
+                  <td>{formatFileSize(point.bytes, locale)}</td>
+                  <td>{point.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        }
       />
       <div>
         <span>{points[0]?.date ?? "--"}</span>
@@ -544,7 +691,7 @@ function buildSystemUsageTrendOption(
       trigger: "axis",
     },
     xAxis: {
-      axisLabel: { color: palette.subtle, fontSize: 10, fontWeight: 700 },
+      axisLabel: { color: palette.subtle, fontSize: 12, fontWeight: 700 },
       axisLine: { show: false },
       axisTick: { show: false },
       data: labels,

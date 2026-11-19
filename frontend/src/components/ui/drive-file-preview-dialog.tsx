@@ -2,7 +2,7 @@
 
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
 import { DrivePreviewMetadataPanel, type PreviewMediaMetadata } from "./drive-preview-metadata-panel";
 import { AppDialogShell } from "./app-dialog-shell";
@@ -103,6 +103,7 @@ export function DriveFilePreviewDialog({
     });
   };
   const t = useTranslations();
+  const titleId = useId();
   const timeZone = useTimeZone();
   const targetItemId = item?.id ?? itemId ?? null;
   const [resolvedItem, setResolvedItem] = useState<{ itemId: string; item: DriveItem | null } | null>(null);
@@ -184,7 +185,7 @@ export function DriveFilePreviewDialog({
   return (
     <>
     <AppDialogShell
-      aria-label={activeItem?.name ?? t("preview.title")}
+      aria-labelledby={titleId}
       className={cn("icedr-file-preview-dialog", workspacePreview && "icedr-file-preview-dialog-media")}
       containerClassName={workspacePreview ? "icedr-dialog-container-media" : undefined}
       onOpenChange={(nextOpen) => {
@@ -238,9 +239,9 @@ export function DriveFilePreviewDialog({
               )}
             </span>
             <div className="icedr-file-preview-title-block">
-              <strong className="icedr-truncate">
+              <h2 className="icedr-truncate" id={titleId}>
                 {activeItem?.name ?? t(itemResolved ? "preview.missing" : "preview.title")}
-              </strong>
+              </h2>
               <span className="icedr-truncate">
                 {activeItem ? sizeLabel : itemResolved ? t("preview.missingHint") : t("app.loading")}
               </span>
@@ -252,11 +253,11 @@ export function DriveFilePreviewDialog({
               <ToolButton disabled={!previousItem || editStatus.pending} label={t("preview.previous")} palette={palette} onClick={() => navigate(previousItem)} visual="surface"><LocalIcon name="arrow_left" size={17} /></ToolButton>
               <ToolButton disabled={!nextItem || editStatus.pending} label={t("preview.next")} palette={palette} onClick={() => navigate(nextItem)} visual="surface"><LocalIcon name="arrow_right" size={17} /></ToolButton>
             </> : null}
-            <ToolButton disabled={!activeItem} label={t("actions.download")} palette={palette} onClick={downloadActiveItem} tone="accent" visual="surface">
+            <ToolButton disabled={!activeItem} label={t("actions.download")} palette={palette} onClick={downloadActiveItem} showLabel={!workspacePreview} tone="accent" visual="solid">
               <LocalIcon name="download" size={17} />
             </ToolButton>
             <ToolButton disabled={!activeItem} label={t("actions.copyLink")} palette={palette} onClick={copyActivePreviewLink} visual="surface">
-              <LocalIcon name="copy" size={17} />
+              <LocalIcon name="link" size={17} />
             </ToolButton>
             <ToolButton label={t("app.close")} palette={palette} onClick={requestClose} visual="surface">
               <LocalIcon name="cross" size={17} />
@@ -645,14 +646,28 @@ function PreviewStatusPane({
         textAlign: "center",
       }}
     >
-      {item ? <ItemIcon item={item} palette={palette} size={40} /> : <LocalIcon name={icon} size={42} color={palette.primaryHover} />}
-      <div>
+      <span
+        aria-hidden="true"
+        style={{
+          alignItems: "center",
+          background: palette.surface2,
+          border: `1px solid ${palette.hairline}`,
+          borderRadius: "var(--radius-lg)",
+          display: "inline-flex",
+          height: 48,
+          justifyContent: "center",
+          width: 48,
+        }}
+      >
+        {item ? <ItemIcon item={item} palette={palette} size={24} /> : <LocalIcon name={icon} size={24} color={palette.primaryHover} />}
+      </span>
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
         {/* Preserve the compact preview title's existing line breaks. */}
-        <span style={{ color: palette.ink, fontSize: "calc(var(--text-ui-lg) - 2px)", fontWeight: "var(--font-weight-semibold)", lineHeight: 1.5 }}>{title}</span>
-        <span style={{ color: palette.subtle, lineHeight: 1.55, marginTop: "8px" }}>{message}</span>
+        <span style={{ color: palette.ink, display: "block", fontSize: "calc(var(--text-ui-lg) - 2px)", fontWeight: "var(--font-weight-semibold)", lineHeight: 1.4 }}>{title}</span>
+        <span style={{ color: palette.subtle, display: "block", lineHeight: 1.55 }}>{message}</span>
       </div>
       {metrics?.length ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px", textAlign: "left", width: "min(420px, 100%)" }}>
+        <div style={{ display: "grid", gap: "10px 16px", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", textAlign: "left", width: "min(420px, 100%)" }}>
           {metrics.map((metric) => (
             <PreviewMetric key={metric.label} label={metric.label} palette={palette} value={metric.value} />
           ))}
@@ -664,9 +679,9 @@ function PreviewStatusPane({
 
 function PreviewMetric({ label, palette, value }: { label: string; palette: Palette; value: string }) {
   return (
-    <div>
-      <span style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}>{label}</span>
-      <span style={{ color: palette.ink, fontWeight: "var(--font-weight-semibold)", marginTop: "4px" }}>{value}</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+      <span style={{ color: palette.subtle, display: "block", fontSize: "var(--text-ui-xs)" }}>{label}</span>
+      <span style={{ color: palette.ink, display: "block", fontWeight: "var(--font-weight-semibold)" }}>{value}</span>
     </div>
   );
 }
@@ -894,6 +909,12 @@ function TextPreviewEditor({
           aria-label={t("preview.editor")}
           className="icedr-preview-editor-textarea"
           onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+              event.preventDefault();
+              if (dirty && !loading && !pending) onSave();
+            }
+          }}
           disabled={loading || pending}
           spellCheck={false}
           value={loading ? "" : content}

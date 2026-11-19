@@ -11,6 +11,7 @@ export type AppImageProps = ImgHTMLAttributes<HTMLImageElement> & {
 
 export function AppImage({
   alt = "",
+  decoding = "async",
   height,
   loading: requestedLoading,
   priority,
@@ -20,8 +21,9 @@ export function AppImage({
   width,
   ...props
 }: AppImageProps) {
-  const numericWidth = typeof width === "number" ? width : 96;
-  const numericHeight = typeof height === "number" ? height : 96;
+  if (typeof src !== "string" || !src) return null;
+  const numericWidth = typeof width === "number" ? width : undefined;
+  const numericHeight = typeof height === "number" ? height : undefined;
   const imageStyle: CSSProperties = {
     height: typeof height === "string" ? height : style?.height,
     width: typeof width === "string" ? width : style?.width,
@@ -32,9 +34,10 @@ export function AppImage({
   return (
     <img
       alt={alt}
+      decoding={decoding}
       height={numericHeight}
       loading={loading}
-      src={typeof src === "string" ? src : "/logo.png"}
+      src={src}
       style={imageStyle}
       width={numericWidth}
       {...props}

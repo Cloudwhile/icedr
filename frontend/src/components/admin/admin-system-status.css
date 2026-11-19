@@ -69,6 +69,7 @@
 .admin-system-status-metric-copy strong {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-base);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 20px);
   min-width: 0;
@@ -136,6 +137,7 @@
 .admin-system-status-section dd {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 18px);
   margin: 0;

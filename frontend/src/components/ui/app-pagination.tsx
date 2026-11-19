@@ -93,7 +93,6 @@ export function AppPagination({
         <label className="icedr-app-pagination-size">
           <span>{labels.pageSize}</span>
           <AppSelect
-            aria-label={labels.pageSize}
             disabled={disabled}
             options={pageSizeSelectOptions}
             palette={palette}

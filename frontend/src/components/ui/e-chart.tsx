@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { init, use as registerEChartsModules, type ECharts, type EChartsCoreOption } from "echarts/core";
 import { LineChart, PieChart } from "echarts/charts";
 import {
@@ -34,13 +34,17 @@ export type EChartOption = EChartsCoreOption &
   TooltipComponentOption;
 
 export type EChartProps = {
+  ariaDescribedBy?: string;
   ariaLabel?: string;
   className?: string;
+  decorative?: boolean;
   option: EChartOption;
+  srSummary?: ReactNode;
 };
 
-export function EChart({ ariaLabel, className, option }: EChartProps) {
+export function EChart({ ariaDescribedBy, ariaLabel, className, decorative = false, option, srSummary }: EChartProps) {
   const reduce = usePrefersReducedMotion();
+  const summaryId = useId();
   const chartRef = useRef<ECharts | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
@@ -83,5 +87,23 @@ export function EChart({ ariaLabel, className, option }: EChartProps) {
     return () => window.cancelAnimationFrame(frame);
   }, [option, reduce]);
 
-  return <div aria-label={ariaLabel} className={cn("icedr-echart", className)} ref={hostRef} role="img" />;
+  const describedBy = [ariaDescribedBy, srSummary ? summaryId : undefined].filter(Boolean).join(" ") || undefined;
+
+  return (
+    <>
+      <div
+        aria-describedby={decorative ? undefined : describedBy}
+        aria-hidden={decorative ? true : undefined}
+        aria-label={decorative ? undefined : ariaLabel}
+        className={cn("icedr-echart", className)}
+        ref={hostRef}
+        role={decorative ? undefined : "img"}
+      />
+      {srSummary ? (
+        <div className="icedr-sr-only" id={summaryId}>
+          {srSummary}
+        </div>
+      ) : null}
+    </>
+  );
 }

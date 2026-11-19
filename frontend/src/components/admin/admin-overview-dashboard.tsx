@@ -93,6 +93,62 @@ export function AdminOverviewDashboard({
     ? formatWindow(data.window.from, data.window.to, locale, timeZone)
     : "--";
   const hasTrend = trend.total.some((value) => value > 0);
+  const distributionTotal = useMemo(
+    () => distribution.reduce((sum, row) => sum + row.count, 0),
+    [distribution],
+  );
+  const trendSrSummary = useMemo(
+    () => (
+      <table>
+        <caption>{t("admin.activityTrend")}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("files.modified")}</th>
+            <th scope="col">{t("audit.title")}</th>
+            <th scope="col">{t("transfers.failed")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trend.labels.map((label, index) => (
+            <tr key={`${label}-${index}`}>
+              <th scope="row">{label}</th>
+              <td>{formatter.format(trend.total[index] ?? 0)}</td>
+              <td>{formatter.format(trend.failed[index] ?? 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ),
+    [formatter, t, trend],
+  );
+  const distributionSrSummary = useMemo(
+    () => (
+      <table>
+        <caption>{t("admin.auditDistribution")}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("audit.resourceType")}</th>
+            <th scope="col">{t("audit.title")}</th>
+            <th scope="col">{t("settings.storageUsagePercent")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {distribution.map((row) => {
+            const percent =
+              distributionTotal > 0 ? (row.count / distributionTotal) * 100 : 0;
+            return (
+              <tr key={row.resourceType}>
+                <th scope="row">{row.label}</th>
+                <td>{row.value}</td>
+                <td>{`${percent.toFixed(1)}%`}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    ),
+    [distribution, distributionTotal, t],
+  );
   const auditWindowFilters = data
     ? { createdFrom: data.window.from, createdTo: data.window.to }
     : {};
@@ -150,7 +206,7 @@ export function AdminOverviewDashboard({
           value={data ? formatter.format(data.workspaceCount) : "--"}
         />
         <OverviewMetric
-          icon="folder"
+          icon="storage"
           label={t("settings.storageSpace")}
           meta={t("admin.fileCountValue", {
             count: data ? formatter.format(data.storage.fileCount) : "--",
@@ -160,7 +216,7 @@ export function AdminOverviewDashboard({
           value={data ? formatFileSize(data.storage.usedBytes, locale) : "--"}
         />
         <OverviewMetric
-          icon="shield"
+          icon="audit"
           label={t("audit.title")}
           meta={windowLabel}
           onClick={() =>
@@ -208,6 +264,7 @@ export function AdminOverviewDashboard({
               ariaLabel={t("admin.activityTrend")}
               className="admin-activity-echart"
               option={trendOption}
+              srSummary={trendSrSummary}
             />
           ) : (
             <OverviewEmpty
@@ -239,6 +296,7 @@ export function AdminOverviewDashboard({
             ariaLabel={t("admin.auditDistribution")}
             className="admin-donut-echart"
             option={distributionOption}
+            srSummary={distributionSrSummary}
           />
           <div className="admin-distribution-list">
             {distribution.map((row) => (
@@ -268,7 +326,7 @@ export function AdminOverviewDashboard({
         className="admin-overview-card admin-overview-system"
       >
         <OverviewHeader
-          icon="settings"
+          icon="activity"
           onAction={onOpenStatus}
           palette={palette}
           title={t("admin.healthSummary")}
@@ -306,7 +364,7 @@ export function AdminOverviewDashboard({
 
       <section className="admin-overview-card admin-overview-activity">
         <OverviewHeader
-          icon="shield"
+          icon="lock_keyhole"
           onAction={data?.audit.recentRiskEvents.length ? () =>
             onOpenAudit({ ...auditWindowFilters, result: "failed" })
           : undefined}
@@ -340,7 +398,7 @@ export function AdminOverviewDashboard({
             <OverviewEmpty
               actionIcon="arrow_right"
               actionLabel={t("audit.title")}
-              icon="shield"
+              icon="lock_keyhole"
               label={t("audit.emptyTitle")}
               onAction={() => onOpenAudit(auditWindowFilters)}
               palette={palette}
@@ -351,7 +409,7 @@ export function AdminOverviewDashboard({
 
       <section className="admin-overview-card admin-overview-storage">
         <OverviewHeader
-          icon="folder"
+          icon="storage"
           onAction={onOpenStorage}
           palette={palette}
           title={t("admin.storageDistribution")}
@@ -450,7 +508,15 @@ function OverviewEmpty({
     <div className="admin-overview-empty">
       <LocalIcon name={icon} size={18} />
       <span>{label}</span>
-      <ToolButton disabled={isPending} isPending={isPending} label={actionLabel} onClick={onAction} palette={palette} visual="surface">
+      <ToolButton
+        disabled={isPending}
+        isPending={isPending}
+        label={actionLabel}
+        onClick={onAction}
+        palette={palette}
+        showLabel
+        visual="surface"
+      >
         <LocalIcon name={actionIcon} size={16} />
       </ToolButton>
     </div>

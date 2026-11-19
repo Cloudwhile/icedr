@@ -129,8 +129,8 @@ vi.mock("./external-share-admin-primitives", () => ({
     saving: boolean;
   }) => (
     <div>
-      <button disabled={saving || !canReset} onClick={onReset}>{resetLabel}</button>
-      <button disabled={saving || !canSave} onClick={onSave}>{saveLabel}</button>
+      <button disabled={saving || !canReset} onClick={onReset} type="button">{resetLabel}</button>
+      <button disabled={saving || !canSave} onClick={onSave} type="button">{saveLabel}</button>
     </div>
   ),
   SettingItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,

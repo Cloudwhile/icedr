@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { WorkspaceNotificationTone } from "@/components/ui/workspace-notification-store";
+import { useOperationContext } from "@/components/drive/use-operation-context";
 import { getDriveFileNameErrorMessageKey, validateDriveFileName } from "@/features/file/file-name-policy";
 import type { DriveItem } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
@@ -20,6 +21,7 @@ type PendingExtensionRename = {
 };
 
 type UseDriveItemRenameOptions = {
+  contextKey?: string;
   getApiFeedback: (error: unknown, fallbackKey?: string, scope?: "form" | "global" | "share") => string;
   refreshDriveItems: () => Promise<unknown>;
   setSelected: Dispatch<SetStateAction<string[]>>;
@@ -27,12 +29,16 @@ type UseDriveItemRenameOptions = {
 };
 
 export function useDriveItemRename({
+  contextKey = "",
   getApiFeedback,
   refreshDriveItems,
   setSelected,
   showFeedback,
 }: UseDriveItemRenameOptions) {
   const t = useTranslations();
+  const isCurrentContext = useOperationContext(contextKey);
+  const editingSequence = useRef(0);
+  const pendingRenames = useRef(new Map<string, { name: string; request: Promise<boolean> }>());
   const [renamingItemId, setRenamingItemId] = useState<string | null>(null);
   const [extensionRenamePrompt, setExtensionRenamePrompt] = useState<ExtensionRenamePrompt | null>(null);
   const [extensionRenamePending, setExtensionRenamePending] = useState(false);
@@ -40,19 +46,28 @@ export function useDriveItemRename({
   const requestCounterRef = useRef(0);
   const pendingExtensionRenameRef = useRef<PendingExtensionRename | null>(null);
 
-  const performRename = useCallback(async (item: DriveItem, name: string) => {
-    try {
-      await renameFileNode(item.id, name);
-      await refreshDriveItems();
-      setSelected([item.id]);
-      setRenamingItemId(null);
-      showFeedback(t("app.renamed"), "success");
-      return true;
-    } catch (error) {
-      showFeedback(getApiFeedback(error, "app.renameFailed", "form"), "error");
-      return false;
-    }
-  }, [getApiFeedback, refreshDriveItems, setSelected, showFeedback, t]);
+  const performRename = useCallback((item: DriveItem, name: string) => {
+    const pending = pendingRenames.current.get(item.id);
+    if (pending) return pending.name === name ? pending.request : Promise.resolve(false);
+    const sequence = editingSequence.current;
+    const request = (async () => {
+      try {
+        await renameFileNode(item.id, name);
+        await refreshDriveItems();
+        if (isCurrentContext() && editingSequence.current === sequence) {
+          setSelected([item.id]);
+          setRenamingItemId(null);
+        }
+        showFeedback(t("app.renamed"), "success");
+        return true;
+      } catch (error) {
+        showFeedback(getApiFeedback(error, "app.renameFailed", "form"), "error");
+        return false;
+      }
+    })().finally(() => { pendingRenames.current.delete(item.id); });
+    pendingRenames.current.set(item.id, { name, request });
+    return request;
+  }, [getApiFeedback, isCurrentContext, refreshDriveItems, setSelected, showFeedback, t]);
 
   const settleExtensionRename = useCallback((requestId: number, renamed: boolean) => {
     const pending = pendingExtensionRenameRef.current;
@@ -135,6 +150,7 @@ export function useDriveItemRename({
     extensionRenamePrompt,
     renamingItemId,
     requestRenameItem: (item: DriveItem) => {
+      editingSequence.current += 1;
       setSelected([item.id]);
       setRenamingItemId(item.id);
     },

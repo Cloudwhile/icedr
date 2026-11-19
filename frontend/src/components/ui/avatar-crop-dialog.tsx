@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { AppDialogShell } from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
@@ -31,6 +31,7 @@ export type AvatarCropDialogProps = {
 
 export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }: AvatarCropDialogProps) {
   const t = useTranslations();
+  const titleId = useId();
   const imageRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ offset: CropOffset; pointerId: number; x: number; y: number } | null>(null);
@@ -101,15 +102,28 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
     const drawHeight = imageInfo.height * baseScale * zoom * outputScale;
     const drawX = outputSize / 2 + offset.x * outputScale - drawWidth / 2;
     const drawY = outputSize / 2 + offset.y * outputScale - drawHeight / 2;
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, outputSize, outputSize);
+    context.clearRect(0, 0, outputSize, outputSize);
     context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
-    onConfirm(canvas.toDataURL("image/jpeg", 0.9));
+    onConfirm(canvas.toDataURL("image/png"));
+  };
+
+  const handleStageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!imageInfo) return;
+    const step = event.shiftKey ? 20 : 8;
+    let deltaX = 0;
+    let deltaY = 0;
+    if (event.key === "ArrowLeft") deltaX = -step;
+    else if (event.key === "ArrowRight") deltaX = step;
+    else if (event.key === "ArrowUp") deltaY = -step;
+    else if (event.key === "ArrowDown") deltaY = step;
+    else return;
+    event.preventDefault();
+    setOffset((current) => clampOffset({ x: current.x + deltaX, y: current.y + deltaY }, imageInfo, zoom));
   };
 
   return (
     <AppDialogShell
-      aria-label={t("settings.avatar")}
+      aria-labelledby={titleId}
       className="icedr-avatar-crop-dialog"
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose();
@@ -120,24 +134,28 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
     >
       <div className="icedr-avatar-crop-shell">
         <header className="icedr-avatar-crop-header">
-          <span>{t("settings.avatar")}</span>
+          <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("settings.avatar")}</h2>
           <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
             <LocalIcon name="cross" size={17} />
           </ToolButton>
         </header>
 
         <div
+          aria-label={t("settings.avatar")}
           className="icedr-avatar-crop-stage"
+          onKeyDown={handleStageKeyDown}
           onPointerCancel={endDrag}
           onPointerDown={beginDrag}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           ref={stageRef}
+          role="group"
           style={{
             "--avatar-crop-bg": palette.surface2,
             "--avatar-crop-border": palette.hairlineStrong,
             "--avatar-crop-ring": palette.primaryHover,
           } as CSSProperties}
+          tabIndex={0}
         >
           {imageSrc ? (
             <img
@@ -162,7 +180,7 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
         </div>
 
         <label className="icedr-avatar-crop-zoom">
-          <LocalIcon name="search" size={15} color={palette.subtle} />
+          <LocalIcon name="minus" size={14} color={palette.subtle} />
           <input
             aria-label={t("settings.avatarZoom")}
             disabled={!imageInfo}
@@ -177,12 +195,11 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
             type="range"
             value={zoom}
           />
+          <LocalIcon name="plus" size={14} color={palette.subtle} />
         </label>
 
         <footer className="icedr-avatar-crop-actions">
-          <ToolButton showLabel label={t("share.cancel")} palette={palette} onClick={onClose} visual="surface">
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
+          <ToolButton showLabel label={t("share.cancel")} palette={palette} onClick={onClose} visual="surface" />
           <ToolButton showLabel disabled={!imageInfo} label={t("settings.avatarApply")} palette={palette} onClick={confirmCrop} tone="accent" visual="solid">
             <LocalIcon name="tick" size={17} />
           </ToolButton>

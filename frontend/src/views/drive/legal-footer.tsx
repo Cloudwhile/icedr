@@ -6,10 +6,11 @@ import type { Locale, Palette } from "@/features/file/model";
 import { getLegalDocumentLabelKey, getLegalTextLocale } from "@/features/legal/content";
 import { resolvePublicSiteName } from "@/lib/drive-api";
 import { useTranslations } from "@/i18n/react";
+
 export function LegalFooter({
   locale,
   palette,
-  siteName
+  siteName,
 }: {
   locale: Locale;
   palette: Palette;
@@ -18,52 +19,73 @@ export function LegalFooter({
   const t = useTranslations();
   const language = getLegalTextLocale(locale);
   const resolvedSiteName = resolvePublicSiteName(siteName);
+  const hoverColor = palette.primaryText ?? palette.primaryHover;
   const linkStyle: CSSProperties = {
+    alignItems: "center",
+    borderRadius: "var(--radius-xs)",
     color: palette.subtle,
+    display: "inline-flex",
     fontSize: "var(--text-ui-xs)",
     fontWeight: "var(--font-weight-semibold)",
     lineHeight: 1.5,
-    transition: "color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease)"
+    minHeight: "28px",
+    paddingInline: "2px",
+    transition: "color var(--motion-fast) var(--motion-ease)",
   };
-  return <footer style={{
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "12px",
-    minHeight: "54px",
-    paddingInline: "16px",
-    paddingBlock: "12px",
-    color: palette.subtle,
-    borderTopWidth: "1px",
-    borderColor: palette.hairline,
-    background: "transparent",
-    fontSize: "var(--text-ui-xs)",
-    flexWrap: "wrap"
-  }}>
+
+  return (
+    <footer
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "var(--space-3)",
+        minHeight: "54px",
+        paddingInline: "var(--space-4)",
+        paddingBlock: "var(--space-3)",
+        color: palette.subtle,
+        borderTopWidth: "1px",
+        borderColor: palette.hairline,
+        background: "transparent",
+        fontSize: "var(--text-ui-xs)",
+        flexWrap: "wrap",
+      }}
+    >
       <span>© 2026 {resolvedSiteName}</span>
-      <div style={{
-      alignItems: "center",
-      display: "flex",
-      gap: "12px",
-      flexWrap: "wrap",
-      justifyContent: "center"
-    }}>
-        <Link href="/terms" className="icedr-has-hover" style={{
-          ...linkStyle,
-          display: "inline-block",
-          "--hover-color": palette.primaryHover,
-          "--hover-transform": "translateY(-1px)"
-        } as React.CSSProperties}>
+      <div
+        style={{
+          alignItems: "center",
+          display: "flex",
+          gap: "var(--space-3)",
+          flexWrap: "wrap",
+          justifyContent: "center",
+        }}
+      >
+        <Link
+          href="/terms"
+          className="icedr-has-hover"
+          style={
+            {
+              ...linkStyle,
+              "--hover-color": hoverColor,
+            } as CSSProperties
+          }
+        >
           {t(getLegalDocumentLabelKey("terms", language))}
         </Link>
-        <Link href="/privacy" className="icedr-has-hover" style={{
-          ...linkStyle,
-          display: "inline-block",
-          "--hover-color": palette.primaryHover,
-          "--hover-transform": "translateY(-1px)"
-        } as React.CSSProperties}>
+        <Link
+          href="/privacy"
+          className="icedr-has-hover"
+          style={
+            {
+              ...linkStyle,
+              "--hover-color": hoverColor,
+            } as CSSProperties
+          }
+        >
           {t(getLegalDocumentLabelKey("privacy", language))}
         </Link>
       </div>
-    </footer>;
+    </footer>
+  );
 }

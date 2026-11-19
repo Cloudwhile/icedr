@@ -114,14 +114,18 @@ export function ShareScopePicker({
   const [expansionOverrides, setExpansionOverrides] = useState<
     Map<string, boolean>
   >(() => new Map());
+  const treeRef = useRef<HTMLDivElement | null>(null);
   const formattedSize = formatFileSize(scope.totalSizeBytes, locale);
   const pickerStyle = {
     "--share-scope-canvas": palette.canvas,
-    "--share-scope-focus": palette.focusRing,
+    "--share-scope-control-border": palette.controlBorder,
+    "--share-scope-control-surface": palette.controlSurface,
+    "--share-scope-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
     "--share-scope-hairline": palette.hairline,
     "--share-scope-hairline-strong": palette.hairlineStrong,
     "--share-scope-ink": palette.ink,
     "--share-scope-muted": palette.muted,
+    "--share-scope-on-primary": palette.onPrimary,
     "--share-scope-primary": palette.primary,
     "--share-scope-primary-hover": palette.primaryHover,
     "--share-scope-selected": palette.selected,
@@ -130,6 +134,33 @@ export function ShareScopePicker({
     "--share-scope-surface-2": palette.surface2,
     "--share-scope-surface-3": palette.surface3,
   } as CSSProperties;
+
+  const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const tree = treeRef.current;
+    if (!tree) return;
+    const focusables = Array.from(
+      tree.querySelectorAll<HTMLButtonElement>(
+        ".share-scope-picker-checkbox:not([aria-disabled='true']), .share-scope-picker-toggle",
+      ),
+    );
+    if (focusables.length === 0) return;
+    const activeElement = document.activeElement as HTMLButtonElement | null;
+    const currentIndex = activeElement ? focusables.indexOf(activeElement) : -1;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown") {
+      nextIndex = currentIndex < 0 ? 0 : Math.min(focusables.length - 1, currentIndex + 1);
+    } else if (event.key === "ArrowUp") {
+      nextIndex = currentIndex <= 0 ? 0 : currentIndex - 1;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = focusables.length - 1;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      focusables[nextIndex]?.focus();
+    }
+  };
 
   const setMode = (nextMode: FolderShareVisibility) => {
     if (nextMode !== mode) onModeChange(nextMode);
@@ -227,6 +258,8 @@ export function ShareScopePicker({
           aria-invalid={treeAriaInvalid ? true : undefined}
           aria-label={copy.treeLabel}
           className="share-scope-picker-tree"
+          onKeyDown={handleTreeKeyDown}
+          ref={treeRef}
           role="tree"
         >
           <div
@@ -371,11 +404,13 @@ function ShareScopeTreeItem({
           role="checkbox"
           type="button"
         >
-          {checkbox.checked ? (
-            <LocalIcon name="tick" size={13} />
-          ) : checkbox.mixed ? (
-            <LocalIcon name="minus" size={13} />
-          ) : null}
+          <span aria-hidden="true" className="share-scope-picker-checkbox-box">
+            {checkbox.checked ? (
+              <LocalIcon name="tick" size={12} />
+            ) : checkbox.mixed ? (
+              <LocalIcon name="minus" size={12} />
+            ) : null}
+          </span>
         </button>
 
         <ItemIcon item={node.item} palette={palette} size={17} />

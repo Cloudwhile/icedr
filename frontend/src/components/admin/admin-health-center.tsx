@@ -25,6 +25,7 @@ export function AdminHealthCenter({
   onRetry,
   palette,
   refreshing,
+  showHeaderRefresh = true,
   stale,
   timeZone,
 }: {
@@ -37,6 +38,7 @@ export function AdminHealthCenter({
   onRetry: () => void;
   palette: Palette;
   refreshing: boolean;
+  showHeaderRefresh?: boolean;
   stale: boolean;
   timeZone: string;
 }) {
@@ -69,14 +71,16 @@ export function AdminHealthCenter({
         <div>
           {stale ? <span className="admin-health-stale">{t("audit.stale")}</span> : null}
           <strong data-status={status}>{t(`admin.healthStatus.${status}`)}</strong>
-          <ToolButton
-            isPending={initialLoading || refreshing}
-            label={t("actions.refresh")}
-            onClick={onRetry}
-            palette={palette}
-          >
-            <LocalIcon name="refresh" size={16} />
-          </ToolButton>
+          {showHeaderRefresh ? (
+            <ToolButton
+              isPending={initialLoading || refreshing}
+              label={t("actions.refresh")}
+              onClick={onRetry}
+              palette={palette}
+            >
+              <LocalIcon name="refresh" size={16} />
+            </ToolButton>
+          ) : null}
         </div>
       </header>
 
@@ -102,30 +106,35 @@ export function AdminHealthCenter({
               </small>
             </div>
             <div className="admin-health-check-actions">
+              <span className="admin-health-check-buttons">
+                {check.settingsPath ? (
+                  <ToolButton
+                    showLabel
+                    label={t("admin.openRelatedSettings")}
+                    onClick={() => onOpenSettings(check.settingsPath!)}
+                    palette={palette}
+                    size="sm"
+                    visual="surface"
+                  >
+                    <LocalIcon name="settings" size={15} />
+                  </ToolButton>
+                ) : null}
+                {check.status !== "ok" ? (
+                  <ToolButton
+                    isPending={initialLoading || refreshing}
+                    label={t("admin.retryHealthCheck", {
+                      check: t(`admin.healthCheck.${check.id}`),
+                    })}
+                    onClick={onRetry}
+                    palette={palette}
+                  >
+                    <LocalIcon name="refresh" size={15} />
+                  </ToolButton>
+                ) : null}
+              </span>
               <span className="admin-health-status" data-status={check.status}>
                 {t(`admin.healthStatus.${check.status}`)}
               </span>
-              {check.settingsPath ? (
-                <ToolButton
-                  label={t("admin.openRelatedSettings")}
-                  onClick={() => onOpenSettings(check.settingsPath!)}
-                  palette={palette}
-                >
-                  <LocalIcon name="settings" size={15} />
-                </ToolButton>
-              ) : null}
-              {check.status !== "ok" ? (
-                <ToolButton
-                  isPending={initialLoading || refreshing}
-                  label={t("admin.retryHealthCheck", {
-                    check: t(`admin.healthCheck.${check.id}`),
-                  })}
-                  onClick={onRetry}
-                  palette={palette}
-                >
-                  <LocalIcon name="refresh" size={15} />
-                </ToolButton>
-              ) : null}
             </div>
           </article>
         ))}
@@ -152,20 +161,20 @@ const defaultChecks = ([
 
 function checkIcon(id: AdminHealthCheckId) {
   const icons = {
-    application: "laptop",
-    database: "grid",
+    application: "server",
+    database: "database",
     mail: "mail",
-    queue: "time",
-    reconcile: "refresh",
-    storage: "folder",
+    queue: "clock",
+    reconcile: "file_check",
+    storage: "storage",
   } as const;
   return icons[id];
 }
 
 function statusIcon(status: AdminHealthStatus) {
   if (status === "ok") return "tick" as const;
-  if (status === "error") return "exclamation" as const;
-  if (status === "warning") return "info" as const;
+  if (status === "warning") return "exclamation" as const;
+  if (status === "error") return "alert_circle" as const;
   return "clock" as const;
 }
 

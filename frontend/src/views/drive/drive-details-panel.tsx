@@ -15,13 +15,14 @@ import {
 } from "@/features/file/model";
 import { downloadWorkspaceFileVersion } from "@/features/file/actions";
 import { fetchFileVersions, restoreFileVersion, type FileVersionResponse } from "@/lib/drive-api";
+import { ActionButton } from "@/components/ui/action-button";
 import { AppMenu, type AppMenuItem } from "@/components/ui/app-menu";
 import { AppTabs } from "@/components/ui/app-tabs";
 import { showAppToast } from "@/components/ui/app-toast-store";
 import { createDownloadPreparationKey, prepareDownload } from "@/components/ui/download-preparation-store";
 import { DriveItemPreview } from "@/components/ui/drive-item-preview";
 import { MotionList, MotionSurface } from "@/components/ui/motion";
-import { AnimatedCheckMark, ItemIcon, LocalIcon, ToolButton } from "./drive-primitives";
+import { AnimatedCheckMark, ItemIcon, LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
 
 type DetailsPanelTab = "details" | "share" | "versions";
 
@@ -32,6 +33,7 @@ export type DriveDetailsPanelProps = {
   focusedItem?: DriveItem;
   folderPath: DriveItem[];
   onDownloadItems?: (items: DriveItem[]) => void;
+  onOpenLinks?: () => void;
   onPreviewItem?: (item: DriveItem) => void;
   onShareItems?: (items: DriveItem[]) => void;
   palette: Palette;
@@ -48,6 +50,7 @@ export function DetailsPanel({
   focusedItem,
   folderPath,
   onDownloadItems,
+  onOpenLinks,
   onPreviewItem,
   onShareItems,
   onVersionRestored,
@@ -86,7 +89,14 @@ export function DetailsPanel({
   const selectedSize = formatFileSize(sumDriveItemSizes(detailItems, sourceItems), locale);
   const owner = displayItem?.owner ?? currentFolder?.owner ?? "--";
   const shared = displayItem?.shared ?? currentFolder?.shared;
-  const versionItem = !multiSelect && displayItem?.hasContent && !displayItem.archivedAt ? displayItem : null;
+  const sharedSelectedCount = selectedItems.filter((item) => item.shared).length;
+  const hasSharedTarget = multiSelect ? sharedSelectedCount > 0 : Boolean(shared);
+  const targetForKind = !multiSelect ? (displayItem ?? currentFolder) : undefined;
+  const isFolderTarget = showingDirectorySummary
+    || Boolean(targetForKind && getItemKind(targetForKind) === "folder")
+    || (multiSelect && selectedItems.every((item) => getItemKind(item) === "folder"));
+  const showVersionsTab = !isFolderTarget && !multiSelect;
+  const versionItem = showVersionsTab && displayItem?.hasContent && !displayItem.archivedAt ? displayItem : null;
   const versionItemId = versionItem?.id;
   const quickActionItem = !multiSelect ? displayItem ?? currentFolder : null;
   const quickActionItems = selectedItems.length > 0 ? selectedItems : quickActionItem ? [quickActionItem] : [];
@@ -98,10 +108,17 @@ export function DetailsPanel({
     versions: [],
   });
   const [versionError, setVersionError] = useState<string | null>(null);
+  const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailsPanelTab>("details");
+  const effectiveTab: DetailsPanelTab = !showVersionsTab && activeTab === "versions" ? "details" : activeTab;
   const headingId = useId();
   const versions = versionState.itemId === versionItem?.id ? versionState.versions : [];
   const extension = displayItem ? getItemExtension(displayItem) : "";
+  const availableTabs: ReadonlyArray<{ value: DetailsPanelTab; label: string }> = [
+    { value: "details", label: t("app.details") },
+    { value: "share", label: t("actions.share") },
+    ...(showVersionsTab ? [{ value: "versions" as const, label: t("files.versions") }] : []),
+  ];
   const detailRows = showingDirectorySummary
     ? [
         [t("settings.fileCount"), String(directoryFileCount)],
@@ -126,17 +143,12 @@ export function DetailsPanel({
         ...(typeof displayItem?.sizeBytes === "number" ? [[t("preview.sizeBytes"), new Intl.NumberFormat(locale === "zh" ? "zh-CN" : locale.replace(/_/g, "-")).format(displayItem.sizeBytes)]] : []),
         [
           t("files.shared"),
-          multiSelect ? `${selectedItems.filter((item) => item.shared).length}/${selectedItems.length}` : shared ? t("files.yes") : t("files.no"),
+          multiSelect ? `${sharedSelectedCount}/${selectedItems.length}` : shared ? t("files.yes") : t("files.no"),
         ],
         ...(displayItem?.originalPath ? [[t("files.originalPath"), displayItem.originalPath]] : []),
         ...(displayItem?.archivedAt ? [[t("files.deletedAt"), formatDriveItemModified({ ...displayItem, modifiedAt: displayItem.archivedAt }, locale, timeZone)]] : []),
         ...(displayItem?.archivedBy ? [[t("files.deletedBy"), displayItem.archivedBy]] : []),
       ];
-  const shareRows = [
-    [t("files.shared"), multiSelect ? `${selectedItems.filter((item) => item.shared).length}/${selectedItems.length}` : shared ? t("files.yes") : t("files.no")],
-    [t("files.owner"), owner],
-    [t("files.size"), selectedSize],
-  ];
 
   useEffect(() => {
     if (!versionItemId) {
@@ -186,14 +198,18 @@ export function DetailsPanel({
   };
 
   const restoreVersion = (version: FileVersionResponse) => {
-    if (!versionItem) return;
+    if (!versionItem || restoringVersionId) return;
+    setRestoringVersionId(version.id);
+    setVersionError(null);
     void restoreFileVersion(versionItem.id, version.id).then(() => {
+      showAppToast({ title: t("audit.actions.file.version_restored"), tone: "success" });
       onVersionRestored?.();
       return fetchFileVersions(versionItem.id);
     }).then((items) => {
       setVersionState({ itemId: versionItem.id, versions: items });
       setVersionError(null);
-    }).catch(() => setVersionError(t("files.restoreVersionFailed")));
+    }).catch(() => setVersionError(t("files.restoreVersionFailed")))
+      .finally(() => setRestoringVersionId(null));
   };
   const formatVersionDate = (value: string) => {
     const date = new Date(value);
@@ -205,6 +221,12 @@ export function DetailsPanel({
       ...(timeZone ? { timeZone } : {}),
     }).format(date);
   };
+
+  const shareStatusLabel = multiSelect
+    ? `${sharedSelectedCount}/${selectedItems.length}`
+    : hasSharedTarget
+      ? t("links.status.active")
+      : t("filters.unsharedOnly");
 
   return (
     <MotionSurface
@@ -239,137 +261,202 @@ export function DetailsPanel({
         </div>
 
         <MotionList className="drive-details-body" preset="list">
-          <AppTabs id={headingId} className="drive-details-tabs" label={displayName} value={activeTab} onChange={setActiveTab} tabs={[
-            { value: "details", label: t("app.details") },
-            { value: "share", label: t("actions.share") },
-            { value: "versions", label: t("files.versions") },
-          ]} />
-          <div className="drive-details-tab-content" role="tabpanel" id={`${headingId}-panel-${activeTab}`} aria-labelledby={`${headingId}-tab-${activeTab}`} tabIndex={0}>
-          {activeTab === "details" ? (
-            <>
-              <div data-motion-row className="drive-details-preview">
-                {multiSelect ? (
-                  <div
-                    className="drive-details-preview-fallback"
-                    aria-hidden="true"
-                  >
-                    <AnimatedCheckMark size={44} strokeWidth={2.1} />
+          <AppTabs
+            id={headingId}
+            className="drive-details-tabs"
+            label={displayName}
+            value={effectiveTab}
+            onChange={setActiveTab}
+            tabs={availableTabs}
+          />
+          <div
+            className="drive-details-tab-content"
+            role="tabpanel"
+            id={`${headingId}-panel-${effectiveTab}`}
+            aria-labelledby={`${headingId}-tab-${effectiveTab}`}
+            tabIndex={0}
+          >
+            {effectiveTab === "details" ? (
+              <>
+                <div data-motion-row className="drive-details-preview">
+                  {multiSelect ? (
+                    <div
+                      className="drive-details-preview-fallback"
+                      aria-hidden="true"
+                    >
+                      <span className="drive-details-preview-badge">
+                        <AnimatedCheckMark size={28} strokeWidth={2.1} />
+                      </span>
+                    </div>
+                  ) : displayItem || currentFolder ? (
+                    <DriveItemPreview
+                      className="drive-details-preview-frame"
+                      iconSize={30}
+                      item={(displayItem ?? currentFolder) as DriveItem}
+                      palette={palette}
+                    />
+                  ) : null}
+                </div>
+
+                {multiSelect || showingDirectorySummary ? (
+                  <div className="drive-details-title-block" data-motion-row>
+                    <span className="drive-details-title">
+                      {displayName}
+                    </span>
+                    <span className="drive-details-subtitle">
+                      {displayType}
+                    </span>
                   </div>
-                ) : displayItem || currentFolder ? (
-                  <DriveItemPreview
-                    className="drive-details-preview-frame"
-                    iconSize={56}
-                    item={(displayItem ?? currentFolder) as DriveItem}
-                    palette={palette}
-                  />
                 ) : null}
-              </div>
 
-              {multiSelect || showingDirectorySummary ? (
-                <div className="drive-details-title-block" data-motion-row>
-                  <span className="drive-details-title">
-                    {displayName}
-                  </span>
-                  <span className="drive-details-subtitle">
-                    {displayType}
-                  </span>
+                <section className="drive-details-section" data-motion-row>
+                  <div className="drive-details-section-title">
+                    <span>{t("share.quickFacts")}</span>
+                  </div>
+                  <div className="drive-details-list">
+                    {detailRows.map(([label, value]) => (
+                      <div key={label}>
+                        <span>{label}</span>
+                        <span>{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="drive-details-section" data-motion-row>
+                  <div className="drive-details-section-title">
+                    <span>{t("settings.quickActions")}</span>
+                  </div>
+                  <div className="drive-details-quick-actions">
+                    <ToolButton showLabel disabled={!canPreview} label={t("preview.title")} palette={palette} visual="surface" onClick={() => quickActionItem && onPreviewItem?.(quickActionItem)}>
+                      <LocalIcon name="visible" size={17} />
+                    </ToolButton>
+                    <ToolButton showLabel disabled={!canDownload} label={t("actions.download")} palette={palette} visual="surface" onClick={() => onDownloadItems?.(quickActionItems)}>
+                      <LocalIcon name="download" size={17} />
+                    </ToolButton>
+                    <ToolButton showLabel disabled={!canShare} label={t("actions.share")} palette={palette} visual="surface" onClick={() => onShareItems?.(quickActionItems)}>
+                      <LocalIcon name="share2" size={17} />
+                    </ToolButton>
+                    <AppMenu ariaLabel={t("actions.more")} items={quickActionMenuItems} palette={palette}>
+                      <button
+                        aria-label={t("actions.more")}
+                        className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface icedr-tool-button-labeled drive-details-more-trigger"
+                        type="button"
+                      >
+                        <LocalIcon name="menu7" size={17} />
+                        <span className="icedr-tool-button-label">{t("actions.more")}</span>
+                      </button>
+                    </AppMenu>
+                  </div>
+                </section>
+              </>
+            ) : null}
+
+            {effectiveTab === "share" ? (
+              <section className="drive-details-section" data-motion-row>
+                <div className="drive-details-section-title">
+                  <span>{t("share.shareInformation")}</span>
                 </div>
-              ) : null}
+                <div className="drive-details-share-card">
+                  <div className="drive-details-share-status">
+                    <span className="drive-details-share-icon" aria-hidden="true">
+                      <LocalIcon name={hasSharedTarget ? "link" : "share2"} size={18} />
+                    </span>
+                    <div className="drive-details-share-copy">
+                      <div className="drive-details-share-topline">
+                        <span>{t("files.shared")}</span>
+                        <StatusPill palette={palette} tone={hasSharedTarget ? "secure" : "neutral"}>
+                          {shareStatusLabel}
+                        </StatusPill>
+                      </div>
+                      <span className="drive-details-share-hint">
+                        {hasSharedTarget ? t("share.policyApplied") : t("links.emptyHint")}
+                      </span>
+                    </div>
+                  </div>
+                  {(canShare || (hasSharedTarget && onOpenLinks)) ? (
+                    <div className="drive-details-share-actions">
+                      {hasSharedTarget && onOpenLinks ? (
+                        <>
+                          <ActionButton
+                            icon={<LocalIcon name="link" size={16} />}
+                            onClick={onOpenLinks}
+                            palette={palette}
+                            tone="primary"
+                          >
+                            {t("links.summary")}
+                          </ActionButton>
+                          {canShare ? (
+                            <ActionButton
+                              icon={<LocalIcon name="share2" size={16} />}
+                              onClick={() => onShareItems?.(quickActionItems)}
+                              palette={palette}
+                              tone="surface"
+                            >
+                              {t("share.createLink")}
+                            </ActionButton>
+                          ) : null}
+                        </>
+                      ) : canShare ? (
+                        <ActionButton
+                          icon={<LocalIcon name="link" size={16} />}
+                          onClick={() => onShareItems?.(quickActionItems)}
+                          palette={palette}
+                          tone="primary"
+                        >
+                          {t("share.createLink")}
+                        </ActionButton>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
 
-              <div className="drive-details-section-title" data-motion-row>
-                <span>{t("share.quickFacts")}</span>
-              </div>
-              <div className="drive-details-list" data-motion-row>
-                {detailRows.map(([label, value]) => (
-                  <div key={label}>
-                    <span>{label}</span>
-                    <span>{value}</span>
+            {effectiveTab === "versions" && versionItem ? (
+              <div className="drive-version-list" data-motion-row>
+                <div className="drive-version-list-header">
+                  <span>{t("files.versions")}</span>
+                  <span>{versions.length}</span>
+                </div>
+                {versionError ? <span className="drive-version-error">{versionError}</span> : null}
+                {versions.length === 0 && !versionError ? <span className="drive-version-empty">{t("files.noVersions")}</span> : null}
+                {versions.map((version, index) => (
+                  <div key={version.id} className="drive-version-row">
+                    <div className="drive-version-meta">
+                      <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
+                      <span>{formatFileSize(version.sizeBytes, locale)} · {formatVersionDate(version.createdAt)}</span>
+                      {version.uploadedBy ? <span>{version.uploadedBy}</span> : null}
+                      {version.remark ? <span>{version.remark}</span> : null}
+                    </div>
+                    <div className="drive-version-actions">
+                      <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
+                        <LocalIcon name="download" size={15} />
+                      </ToolButton>
+                      <ToolButton
+                        showLabel
+                        disabled={Boolean(restoringVersionId) || (index === 0 && versions.length > 1)}
+                        isPending={restoringVersionId === version.id}
+                        label={t("actions.restore")}
+                        palette={palette}
+                        size="sm"
+                        onClick={() => restoreVersion(version)}
+                      >
+                        <LocalIcon name="restore" size={15} />
+                      </ToolButton>
+                    </div>
                   </div>
                 ))}
               </div>
-            </>
-          ) : null}
-
-          {activeTab === "share" ? (
-            <>
-              <div className="drive-details-section-title" data-motion-row>
-                <span>{t("share.quickFacts")}</span>
-              </div>
-              <div className="drive-details-list" data-motion-row>
-                {shareRows.map(([label, value]) => (
-                  <div key={label}>
-                    <span>{label}</span>
-                    <span>{value}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : null}
-
-          {activeTab !== "versions" ? (
-            <>
-              <div className="drive-details-section-title" data-motion-row>
-                <span>{t("settings.quickActions")}</span>
-              </div>
-              <div className="drive-details-quick-actions" data-motion-row>
-                <ToolButton disabled={!canPreview} label={t("preview.title")} palette={palette} visual="surface" onClick={() => quickActionItem && onPreviewItem?.(quickActionItem)}>
-                  <LocalIcon name="visible" size={17} />
-                </ToolButton>
-                <ToolButton disabled={!canDownload} label={t("actions.download")} palette={palette} visual="surface" onClick={() => onDownloadItems?.(quickActionItems)}>
-                  <LocalIcon name="download" size={17} />
-                </ToolButton>
-                <ToolButton disabled={!canShare} label={t("actions.share")} palette={palette} visual="surface" onClick={() => onShareItems?.(quickActionItems)}>
-                  <LocalIcon name="share2" size={17} />
-                </ToolButton>
-                <AppMenu ariaLabel={t("actions.more")} items={quickActionMenuItems} palette={palette}>
-                  <button
-                    aria-label={t("actions.more")}
-                    className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-details-more-trigger"
-                    type="button"
-                  >
-                    <LocalIcon name="menu7" size={17} />
-                  </button>
-                </AppMenu>
-              </div>
-            </>
-          ) : null}
-
-          {activeTab === "versions" && versionItem ? (
-            <div className="drive-version-list" data-motion-row>
-              <div className="drive-version-list-header">
-                <span>{t("files.versions")}</span>
-                <span>{versions.length}</span>
-              </div>
-              {versionError ? <span className="drive-version-error">{versionError}</span> : null}
-              {versions.length === 0 && !versionError ? <span className="drive-version-empty">{t("files.noVersions")}</span> : null}
-              {versions.map((version) => (
-                <div key={version.id} className="drive-version-row">
-                  <div className="drive-version-meta">
-                    <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
-                    <span>{formatFileSize(version.sizeBytes, locale)} · {formatVersionDate(version.createdAt)}</span>
-                    {version.uploadedBy ? <span>{version.uploadedBy}</span> : null}
-                    {version.remark ? <span>{version.remark}</span> : null}
-                  </div>
-                  <div className="drive-version-actions">
-                    <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
-                      <LocalIcon name="download" size={15} />
-                    </ToolButton>
-                    <ToolButton showLabel label={t("actions.restore")} palette={palette} size="sm" onClick={() => restoreVersion(version)}>
-                      <LocalIcon name="restore" size={15} />
-                    </ToolButton>
-                  </div>
+            ) : effectiveTab === "versions" ? (
+              <div className="drive-version-list" data-motion-row>
+                <div className="drive-version-list-header">
+                  <span>{t("files.versions")}</span>
+                  <span>0</span>
                 </div>
-              ))}
-            </div>
-          ) : activeTab === "versions" ? (
-            <div className="drive-version-list" data-motion-row>
-              <div className="drive-version-list-header">
-                <span>{t("files.versions")}</span>
-                <span>0</span>
+                <span className="drive-version-empty">{t("files.noVersions")}</span>
               </div>
-              <span className="drive-version-empty">{t("files.noVersions")}</span>
-            </div>
-          ) : null}
+            ) : null}
           </div>
         </MotionList>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { AppDialogShell } from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
@@ -26,6 +26,7 @@ export function FileOpenWithDialog({
   palette,
 }: FileOpenWithDialogProps) {
   const t = useTranslations();
+  const titleId = useId();
   const [selection, setSelection] = useState<{ itemId: string | null; value: FileOpenWithApp | null }>({
     itemId: null,
     value: null,
@@ -44,7 +45,7 @@ export function FileOpenWithDialog({
 
   return (
     <AppDialogShell
-      aria-label={t("preview.openWith")}
+      aria-labelledby={titleId}
       className="icedr-open-with-dialog"
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose();
@@ -54,7 +55,7 @@ export function FileOpenWithDialog({
       size="md"
       style={{
         "--open-with-border": palette.hairline,
-        "--open-with-focus": palette.focusRing,
+        "--open-with-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         "--open-with-hover-bg": palette.surface2,
         "--open-with-muted": palette.subtle,
         "--open-with-selected": palette.selected,
@@ -64,8 +65,8 @@ export function FileOpenWithDialog({
       <div className="icedr-open-with-frame">
         <header className="icedr-open-with-header">
           <div className="icedr-open-with-title">
-            <LocalIcon name="visible" size={18} color={palette.primaryHover} />
-            <span>{t("preview.openWith")}</span>
+            <LocalIcon name="visible" size={18} color={palette.primaryText ?? palette.primaryHover} />
+            <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("preview.openWith")}</h2>
           </div>
           <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
             <LocalIcon name="cross" size={17} />
@@ -100,7 +101,7 @@ export function FileOpenWithDialog({
             <span>{t("preview.openOnce")}</span>
           </button>
           <button type="button" className="icedr-open-with-action" data-primary="true" onClick={() => confirmSelection(true)} disabled={!selectedOption}>
-            <LocalIcon name="save" size={16} />
+            <LocalIcon name="tick" size={16} />
             <span>{t("preview.openAlways")}</span>
           </button>
         </div>

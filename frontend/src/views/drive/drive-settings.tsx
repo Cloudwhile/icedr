@@ -47,9 +47,9 @@ export type DriveSettingsWorkspaceProps = {
 
 const settingsTabs: UserSettingsNavigationItem[] = [
   { icon: <LocalIcon name="user_avatar" size={15} />, id: "profile", labelKey: "settings.accountSettings" },
-  { icon: <LocalIcon name="shield" size={15} />, id: "security", labelKey: "settings.securitySettings" },
+  { icon: <LocalIcon name="lock_keyhole" size={15} />, id: "security", labelKey: "settings.securitySettings" },
   { icon: <LocalIcon name="settings" size={15} />, id: "preferences", labelKey: "settings.preferences" },
-  { icon: <LocalIcon name="file" size={15} />, id: "storage", labelKey: "settings.storageSpace" },
+  { icon: <LocalIcon name="storage" size={15} />, id: "storage", labelKey: "settings.storageSpace" },
 ];
 
 export function DriveSettingsWorkspace(props: DriveSettingsWorkspaceProps) {
@@ -149,7 +149,7 @@ function DriveSettingsContent({
         <div className="drive-settings-tab-panel" role="tabpanel" id={`settings-panel-${selectedUserTab}`} aria-labelledby={`settings-tab-${selectedUserTab}`} tabIndex={0}>
           <header className="drive-settings-panel-heading">
             <h2>{t(getSettingsPanelTitleKey(selectedUserTab))}</h2>
-            <span>{t(getSettingsTabDescriptionKey(selectedUserTab))}</span>
+            <p>{t(getSettingsTabDescriptionKey(selectedUserTab))}</p>
           </header>
           {selectedUserTab === "profile" ? (
             <UserProfileSettings
@@ -277,13 +277,14 @@ function UserProfileSettings({
           <section className="drive-settings-main-column drive-settings-profile-card" aria-label={t("settings.personalInfo")}>
             <SettingsSectionHeader icon="user_avatar" title={t("settings.personalInfo")} trailing={(
               <ToolButton showLabel disabled={!currentUser || !displayNameDraft.trim() || !profileDirty} isPending={profileSaving} label={t("settings.saveProfile")} palette={palette} onClick={() => { void saveProfile().catch(() => showAppToast({ title: t("admin.saveFailed"), tone: "error" })); }} visual="solid" tone="accent">
-                <LocalIcon name="save" size={16} />
+                <LocalIcon name="tick" size={16} />
               </ToolButton>
             )} />
             <div className="drive-settings-profile-fields">
               <SettingsField helperText={t("settings.displayNameHint")} label={t("settings.nickname")}>
                 <AppInput
                   aria-label={t("settings.nickname")}
+                  autoComplete="name"
                   disabled={!currentUser || profileSaving}
                   onChange={(event) => setDisplayNameDraft(event.target.value)}
                   palette={palette}
@@ -328,7 +329,7 @@ function UserProfileSettings({
                 <ToolButton showLabel disabled={!currentUser} isPending={avatarSaving} label={t("settings.avatarChoose")} palette={palette} onClick={() => avatarInputRef.current?.click()} visual="surface">
                   <LocalIcon name="upload" size={17} />
                 </ToolButton>
-                <ToolButton showLabel disabled={!currentUser?.avatarUrl || avatarSaving} label={t("settings.avatarRemove")} palette={palette} onClick={clearAvatar} tone="danger" visual="surface">
+                <ToolButton showLabel disabled={!currentUser?.avatarUrl || avatarSaving} label={t("settings.avatarRemove")} palette={palette} onClick={clearAvatar} tone="neutral" visual="surface">
                   <LocalIcon name="trash" size={16} />
                 </ToolButton>
               </div>
@@ -337,9 +338,9 @@ function UserProfileSettings({
             <input ref={avatarInputRef} aria-label={t("settings.avatarChoose")} type="file" accept="image/*" onChange={chooseAvatar} hidden />
           </section>
           <section className="drive-settings-side-panel drive-settings-account-panel">
-            <SettingsPanelHeader icon="user_avatar" title={t("settings.accountOperations")} />
+            <SettingsPanelHeader icon="logout" title={t("settings.accountOperations")} />
             <div className="drive-settings-account-actions">
-              <ToolButton showLabel label={t("auth.logout")} palette={palette} onClick={onLogout} tone="danger" visual="surface">
+              <ToolButton showLabel label={t("auth.logout")} palette={palette} onClick={onLogout} tone="neutral" visual="surface">
                 <LocalIcon name="logout" size={17} />
               </ToolButton>
               <span>{t("settings.accountActionHint")}</span>
@@ -561,7 +562,7 @@ function SettingsSectionHeader({
   title,
   trailing,
 }: {
-  icon: "file" | "lock" | "settings" | "user_avatar";
+  icon: "file" | "lock" | "lock_keyhole" | "logout" | "settings" | "storage" | "user_avatar";
   title: string;
   trailing?: ReactNode;
 }) {
@@ -569,18 +570,18 @@ function SettingsSectionHeader({
     <header className="drive-settings-section-header">
       <div>
         <LocalIcon name={icon} size={16} />
-        <span className="icedr-truncate">{title}</span>
+        <h3 className="icedr-truncate">{title}</h3>
       </div>
       {trailing ? <div className="drive-settings-section-trailing">{trailing}</div> : null}
     </header>
   );
 }
 
-function SettingsPanelHeader({ icon, title }: { icon: "key" | "lock" | "mail" | "shield" | "user_avatar"; title: string }) {
+function SettingsPanelHeader({ icon, title }: { icon: "key" | "lock" | "lock_keyhole" | "logout" | "mail" | "storage" | "user_avatar"; title: string }) {
   return (
     <header className="drive-settings-side-header">
       <LocalIcon name={icon} size={16} />
-      <span className="icedr-truncate">{title}</span>
+      <h3 className="icedr-truncate">{title}</h3>
     </header>
   );
 }

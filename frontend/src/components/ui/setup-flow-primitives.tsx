@@ -55,10 +55,10 @@ export function SetupStepNavItem({
         {
           "--setup-step-active-bg": palette.selected,
           "--setup-step-active-border": palette.primary,
-          "--setup-step-active-color": palette.primaryHover,
+          "--setup-step-active-color": palette.primaryText ?? palette.primaryHover,
           "--setup-step-border": palette.hairline,
           "--setup-step-color": disabled ? palette.tertiary : active ? palette.ink : palette.muted,
-          "--setup-step-focus": palette.focusRing,
+          "--setup-step-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
           "--setup-step-hover-bg": palette.surface2,
           "--setup-step-muted": palette.subtle,
           "--setup-step-surface": palette.surface1,
@@ -118,7 +118,13 @@ export function SetupInfoTile({
   value: string;
 }) {
   const toneColor =
-    tone === "secure" ? palette.success : tone === "warning" ? palette.warning : tone === "accent" ? palette.primaryHover : palette.ink;
+    tone === "secure"
+      ? (palette.successText ?? palette.success)
+      : tone === "warning"
+        ? (palette.warningText ?? palette.warning)
+        : tone === "accent"
+          ? (palette.primaryText ?? palette.primaryHover)
+          : palette.ink;
 
   return (
     <div
@@ -158,6 +164,7 @@ export function SetupToggleRow({
   return (
     <button
       {...buttonTypeAttr}
+      aria-pressed={checked}
       className="icedr-setup-toggle-row"
       disabled={disabled}
       data-checked={checked ? "true" : undefined}
@@ -165,9 +172,9 @@ export function SetupToggleRow({
       style={
         {
           "--setup-toggle-bg": checked ? palette.selected : palette.surface2,
-          "--setup-toggle-border": checked ? palette.primary : palette.hairline,
+          "--setup-toggle-border": checked ? palette.primary : palette.controlBorder,
           "--setup-toggle-color": palette.ink,
-          "--setup-toggle-focus": palette.focusRing,
+          "--setup-toggle-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         } as CSSProperties
       }
     >
@@ -195,6 +202,7 @@ export function SetupSelectCard({
   return (
     <button
       {...buttonTypeAttr}
+      aria-pressed={active}
       className="icedr-setup-select-card"
       data-active={active ? "true" : undefined}
       data-disabled={disabled ? "true" : undefined}
@@ -203,14 +211,19 @@ export function SetupSelectCard({
       style={
         {
           "--setup-select-bg": active ? palette.selected : palette.surface2,
-          "--setup-select-border": active ? palette.primary : palette.hairline,
+          "--setup-select-border": active ? palette.primary : palette.controlBorder,
           "--setup-select-color": disabled ? palette.tertiary : palette.ink,
-          "--setup-select-focus": palette.focusRing,
-          "--setup-select-icon": active ? palette.primaryHover : palette.subtle,
+          "--setup-select-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
+          "--setup-select-icon": active ? (palette.primaryText ?? palette.primaryHover) : palette.subtle,
+          "--setup-select-radio-bg": active ? palette.primary : "transparent",
+          "--setup-select-radio-border": active ? palette.primary : palette.controlBorder,
+          "--setup-select-radio-fg": palette.onPrimary,
         } as CSSProperties
       }
     >
-      {active ? <AnimatedCheckMark size={16} /> : <LocalIcon name="info" size={16} />}
+      <span aria-hidden="true" className="icedr-setup-select-radio">
+        {active ? <AnimatedCheckMark size={11} /> : null}
+      </span>
       <span className="icedr-truncate">{label}</span>
     </button>
   );

@@ -1,13 +1,28 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "@/i18n/react";
 import { LocalIcon } from "./app-icon";
 import "./password-field.css";
 
-export function PasswordField({ children, disabled }: { children: (visible: boolean) => ReactNode; disabled?: boolean }) {
+export function PasswordField({
+  children,
+  disabled,
+  invalid,
+  style,
+}: {
+  children: (visible: boolean) => ReactNode;
+  disabled?: boolean;
+  invalid?: boolean;
+  style?: CSSProperties;
+}) {
   const [visible, setVisible] = useState(false);
   const t = useTranslations();
   return (
-    <span className="icedr-password-field">
+    <span
+      className="icedr-password-field"
+      data-disabled={disabled ? "true" : undefined}
+      data-invalid={invalid ? "true" : undefined}
+      style={style}
+    >
       {children(visible)}
       <button
         aria-label={t(visible ? "auth.hidePassword" : "auth.showPassword")}

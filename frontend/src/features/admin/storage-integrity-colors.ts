@@ -18,20 +18,25 @@ export function storageIntegrityStatusTextColor(
   palette: Palette,
   status: StorageIntegrityVisualStatus,
 ) {
-  const semanticColor =
-    status === "failed"
-      ? palette.danger
-      : status === "mismatch" ||
-          status === "pending" ||
-          status === "queued" ||
-          status === "running"
-        ? palette.warning
-        : status === "matched" ||
-            status === "verified" ||
-            status === "completed"
-          ? palette.success
-          : palette.info;
-  return mixHexColors(semanticColor, palette.ink, semanticWeight);
+  if (status === "failed") {
+    return palette.dangerText ?? mixHexColors(palette.danger, palette.ink, semanticWeight);
+  }
+  if (
+    status === "mismatch" ||
+    status === "pending" ||
+    status === "queued" ||
+    status === "running"
+  ) {
+    return palette.warningText ?? mixHexColors(palette.warning, palette.ink, semanticWeight);
+  }
+  if (
+    status === "matched" ||
+    status === "verified" ||
+    status === "completed"
+  ) {
+    return palette.successText ?? mixHexColors(palette.success, palette.ink, semanticWeight);
+  }
+  return palette.infoText ?? mixHexColors(palette.info, palette.ink, semanticWeight);
 }
 
 function mixHexColors(foreground: string, background: string, weight: number) {

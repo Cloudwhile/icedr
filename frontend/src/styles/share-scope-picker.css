@@ -86,7 +86,7 @@
 .share-scope-picker-root-row,
 .share-scope-picker-row {
   display: grid;
-  grid-template-columns: 26px 26px 20px minmax(0, 1fr);
+  grid-template-columns: 28px 28px 20px minmax(0, 1fr);
   min-height: 38px;
   padding-right: 10px;
 }
@@ -119,9 +119,9 @@
 .share-scope-picker-checkbox-placeholder {
   align-items: center;
   display: inline-flex;
-  height: 26px;
+  height: 28px;
   justify-content: center;
-  width: 26px;
+  width: 28px;
 }
 
 .share-scope-picker-toggle,
@@ -142,11 +142,20 @@
 
 .share-scope-picker-checkbox {
   align-self: center;
-  background: var(--share-scope-canvas);
-  border: 1px solid var(--share-scope-hairline-strong);
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
-  height: 17px;
   justify-self: center;
+}
+
+.share-scope-picker-checkbox-box {
+  align-items: center;
+  background: var(--share-scope-control-surface, var(--share-scope-surface-1));
+  border: 1px solid var(--share-scope-control-border, var(--share-scope-hairline-strong));
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  height: 17px;
+  justify-content: center;
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
@@ -154,20 +163,36 @@
   width: 17px;
 }
 
-.share-scope-picker-checkbox:hover:not([aria-disabled="true"]) {
+.share-scope-picker-checkbox:hover:not([aria-disabled="true"]) .share-scope-picker-checkbox-box {
   border-color: var(--share-scope-primary-hover);
 }
 
-.share-scope-picker-checkbox[data-checked="true"],
-.share-scope-picker-checkbox[data-mixed="true"] {
+.share-scope-picker-checkbox[data-checked="true"] .share-scope-picker-checkbox-box,
+.share-scope-picker-checkbox[data-mixed="true"] .share-scope-picker-checkbox-box {
   background: var(--share-scope-primary);
   border-color: var(--share-scope-primary);
-  color: var(--share-scope-canvas);
+  color: var(--share-scope-on-primary, #ffffff);
 }
 
 .share-scope-picker-checkbox[aria-disabled="true"] {
   cursor: default;
   opacity: 0.66;
+}
+
+@media (pointer: coarse) {
+  .share-scope-picker-root-row,
+  .share-scope-picker-row {
+    grid-template-columns: 36px 36px 20px minmax(0, 1fr);
+    min-height: 44px;
+  }
+
+  .share-scope-picker-toggle,
+  .share-scope-picker-toggle-placeholder,
+  .share-scope-picker-checkbox,
+  .share-scope-picker-checkbox-placeholder {
+    height: 36px;
+    width: 36px;
+  }
 }
 
 .share-scope-picker-name,

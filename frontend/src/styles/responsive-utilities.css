@@ -6,6 +6,10 @@
   flex-direction: var(--r-flex-direction-base);
 }
 
+.icedr-r-font-size {
+  font-size: var(--r-font-size-base);
+}
+
 .icedr-r-gap {
   gap: var(--r-gap-base);
 }
@@ -61,6 +65,10 @@
 
   .icedr-r-flex-direction {
     flex-direction: var(--r-flex-direction-md, var(--r-flex-direction-base));
+  }
+
+  .icedr-r-font-size {
+    font-size: var(--r-font-size-md, var(--r-font-size-base));
   }
 
   .icedr-r-gap {
@@ -121,6 +129,10 @@
     flex-direction: var(--r-flex-direction-lg, var(--r-flex-direction-md, var(--r-flex-direction-base)));
   }
 
+  .icedr-r-font-size {
+    font-size: var(--r-font-size-lg, var(--r-font-size-md, var(--r-font-size-base)));
+  }
+
   .icedr-r-gap {
     gap: var(--r-gap-lg, var(--r-gap-md, var(--r-gap-base)));
   }
@@ -168,4 +180,39 @@
   .icedr-r-width {
     width: var(--r-width-lg, var(--r-width-md, var(--r-width-base)));
   }
+}
+
+@media (min-width: 1280px) {
+  .icedr-r-font-size {
+    font-size: var(--r-font-size-xl, var(--r-font-size-lg, var(--r-font-size-md, var(--r-font-size-base))));
+  }
+
+  .icedr-r-padding-inline {
+    padding-inline: var(--r-padding-inline-xl, var(--r-padding-inline-lg, var(--r-padding-inline-md, var(--r-padding-inline-base))));
+  }
+}
+
+a.icedr-has-hover {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 36%, transparent);
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .icedr-has-hover:where(:not(:disabled, [aria-disabled="true"])):hover {
+    background: var(--hover-bg, revert-layer);
+    border-color: var(--hover-border-color, revert-layer);
+    color: var(--hover-color, inherit);
+    text-decoration-color: currentColor;
+  }
+}
+
+.icedr-has-hover:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.icedr-has-active:where(:not(:disabled, [aria-disabled="true"])):active {
+  background: var(--active-bg, revert-layer);
+  transform: var(--active-transform, scale(var(--motion-press-scale, 0.98)));
 }

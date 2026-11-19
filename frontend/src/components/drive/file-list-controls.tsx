@@ -43,7 +43,7 @@ export function DriveFileSelectBox({
         "--select-bg": active ? palette.selected : "transparent",
         "--select-border": active ? palette.primary : palette.hairlineStrong,
         "--select-color": palette.primaryHover,
-        "--select-focus": palette.focusRing,
+        "--select-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         "--select-hover-bg": active ? palette.selected : palette.surface2,
         "--select-hover-border": palette.primary,
       } as React.CSSProperties}
@@ -72,7 +72,7 @@ export function DriveFileMoreActionsMenu({
           "--tool-bg": "transparent",
           "--tool-border": "transparent",
           "--tool-color": palette.subtle,
-          "--tool-focus": palette.focusRing,
+          "--tool-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
           "--tool-hover-bg": palette.surface2,
           "--tool-hover-border": palette.hairlineStrong,
           "--tool-hover-color": palette.ink,
@@ -86,17 +86,19 @@ export function DriveFileMoreActionsMenu({
 
 export function DriveTableSortHeader({
   active,
+  defaultDirection = "desc",
   direction,
   label,
   onSort,
 }: {
   active: boolean;
+  defaultDirection?: "asc" | "desc";
   direction: "asc" | "desc";
   label: string;
   onSort: () => void;
 }) {
   return (
-    <th aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : undefined}>
+    <th scope="col" aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : undefined}>
       <button
         {...buttonTypeAttr}
         className="drive-table-sort-header"
@@ -104,7 +106,7 @@ export function DriveTableSortHeader({
         onClick={onSort}
       >
         <span>{label}</span>
-        <LocalIcon name={direction === "asc" ? "arrow_up" : "arrow_down"} size={12} />
+        <LocalIcon name={(active ? direction : defaultDirection) === "asc" ? "arrow_up" : "arrow_down"} size={12} />
       </button>
     </th>
   );

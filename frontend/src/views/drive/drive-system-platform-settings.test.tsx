@@ -76,8 +76,16 @@ vi.mock("@/components/ui/app-image", () => ({
 
 vi.mock("@/components/admin/system-config-block", () => ({
   SettingsFact: () => null,
-  SettingsField: ({ children, label }: { children: ReactNode; label: string }) => (
-    <label>
+  SettingsField: ({
+    children,
+    htmlFor,
+    label,
+  }: {
+    children: ReactNode;
+    htmlFor?: string;
+    label: string;
+  }) => (
+    <label htmlFor={htmlFor}>
       {label}
       {children}
     </label>
@@ -125,20 +133,33 @@ vi.mock("@/components/ui/app-select", () => ({
 }));
 
 vi.mock("./auth-form-primitives", () => ({
-  AuthField: ({ children, label }: { children: ReactNode; label: string }) => (
-    <label>
-      {label}
-      {children}
-    </label>
+  AuthField: ({
+    children,
+    errorText,
+    invalid,
+    label,
+  }: {
+    children: ReactNode;
+    errorText?: string;
+    invalid?: boolean;
+    label: string;
+  }) => (
+    <div>
+      <label>
+        {label}
+        {children}
+      </label>
+      {invalid && errorText ? <span role="alert">{errorText}</span> : null}
+    </div>
   ),
   AuthInput: ({
-    invalid: _invalid,
+    invalid,
     palette: _palette,
     ...props
   }: React.InputHTMLAttributes<HTMLInputElement> & {
     invalid?: boolean;
     palette: unknown;
-  }) => <input {...props} />,
+  }) => <input aria-invalid={invalid || undefined} {...props} />,
 }));
 
 vi.mock("./drive-primitives", () => ({
@@ -397,6 +418,27 @@ describe("DriveSystemPlatformSettings", () => {
         passkeyEnabled: false,
       },
     });
+  });
+
+  it("defers Passkey RP validation errors until blur or submit and clears when valid", async () => {
+    renderSettings();
+    await waitForInitialSettings();
+    fireEvent.click(screen.getByRole("button", { name: "admin.platformAccess" }));
+
+    const originInput = screen.getByLabelText("admin.origin");
+    fireEvent.change(originInput, { target: { value: "h" } });
+    expect(originInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.blur(originInput);
+    expect(originInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.change(originInput, {
+      target: { value: "https://cloud.example.com" },
+    });
+    expect(originInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("blocks a mail test while the mail draft is dirty without saving it", async () => {

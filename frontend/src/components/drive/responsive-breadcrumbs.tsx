@@ -46,38 +46,39 @@ export function ResponsiveBreadcrumbs({
 
   return (
     <>
-      <nav className="drive-address-bar drive-address-bar-full" aria-label={ariaLabel}>
-        <RootSegment current={isRootCurrent} label={rootLabel} onNavigate={onNavigateRoot} />
-        {items.map((item, index) => (
-          <BreadcrumbSegment
-            current={index === items.length - 1}
-            item={item}
-            key={item.id}
-            onNavigate={onNavigateFolder}
-            showCurrentIndicator={index === items.length - 1}
-          />
-        ))}
-      </nav>
+      <nav className="drive-address-bar" aria-label={ariaLabel}>
+        <div className="drive-address-bar-full">
+          <RootSegment current={isRootCurrent} label={rootLabel} onNavigate={onNavigateRoot} />
+          {items.map((item, index) => (
+            <BreadcrumbSegment
+              current={index === items.length - 1}
+              item={item}
+              key={item.id}
+              onNavigate={onNavigateFolder}
+            />
+          ))}
+        </div>
 
-      <nav className="drive-address-bar drive-address-bar-compact" aria-label={ariaLabel}>
-        <RootSegment current={isRootCurrent} label={rootLabel} onNavigate={onNavigateRoot} />
-        {ancestorMenuItems.length > 0 ? (
-          <span className="drive-address-segment-wrap drive-address-ancestor-wrap">
-            <BreadcrumbSeparator />
-            <AppMenu ariaLabel={ancestorMenuLabel} items={ancestorMenuItems} palette={palette}>
-              <button
-                {...buttonTypeAttr}
-                aria-label={ancestorMenuLabel}
-                className="drive-address-segment drive-address-ancestor-trigger"
-              >
-                <LocalIcon name="menu7" size={17} />
-              </button>
-            </AppMenu>
-          </span>
-        ) : null}
-        {currentItem ? (
-          <BreadcrumbSegment current item={currentItem} onNavigate={onNavigateFolder} />
-        ) : null}
+        <div className="drive-address-bar-compact">
+          <RootSegment current={isRootCurrent} label={rootLabel} onNavigate={onNavigateRoot} />
+          {ancestorMenuItems.length > 0 ? (
+            <span className="drive-address-segment-wrap drive-address-ancestor-wrap">
+              <BreadcrumbSeparator />
+              <AppMenu ariaLabel={ancestorMenuLabel} items={ancestorMenuItems} palette={palette}>
+                <button
+                  {...buttonTypeAttr}
+                  aria-label={ancestorMenuLabel}
+                  className="drive-address-segment drive-address-ancestor-trigger"
+                >
+                  <LocalIcon name="menu7" size={17} />
+                </button>
+              </AppMenu>
+            </span>
+          ) : null}
+          {currentItem ? (
+            <BreadcrumbSegment current item={currentItem} onNavigate={onNavigateFolder} />
+          ) : null}
+        </div>
       </nav>
 
       <span aria-atomic="true" aria-live="polite" className="icedr-sr-only">
@@ -110,12 +111,10 @@ function BreadcrumbSegment({
   current,
   item,
   onNavigate,
-  showCurrentIndicator = false,
 }: {
   current: boolean;
   item: DriveBreadcrumbItem;
   onNavigate: (id: string) => void;
-  showCurrentIndicator?: boolean;
 }) {
   return (
     <span className="drive-address-segment-wrap">
@@ -129,7 +128,6 @@ function BreadcrumbSegment({
         onClick={() => onNavigate(item.id)}
       >
         <span className="icedr-truncate">{item.name}</span>
-        {showCurrentIndicator ? <LocalIcon name="arrow_down" size={12} /> : null}
       </button>
     </span>
   );

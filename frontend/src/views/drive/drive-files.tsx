@@ -288,19 +288,24 @@ export function FilesModule({
   };
   const retryActiveCollection = hasQuery && onRetrySearch ? onRetrySearch : onBlankRefresh;
   const collectionStateActions: DriveFileCollectionStateAction[] = collectionState === "error"
-    ? [{ icon: "refresh", label: t("app.errorBoundary.retry"), onClick: retryActiveCollection, tone: "accent" }]
+    ? [{ icon: "refresh", label: t("app.errorBoundary.retry"), onClick: retryActiveCollection, primary: true, tone: "accent" }]
     : collectionState === "search-empty"
       ? [
-          ...(onClearSearch ? [{ icon: "cross" as const, label: t("app.searchClear"), onClick: onClearSearch }] : []),
-          { icon: "refresh", label: t("app.refresh"), onClick: onRetrySearch ?? onBlankRefresh },
+          ...(onClearSearch ? [{ icon: "cross" as const, label: t("app.searchClear"), onClick: onClearSearch, primary: true }] : []),
+          { icon: "refresh", label: t("app.refresh"), onClick: onRetrySearch ?? onBlankRefresh, primary: !onClearSearch },
         ]
       : collectionState === "folder-empty" || collectionState === "root-empty"
-        ? createMenuItems.filter((action) => ["new-folder", "upload"].includes(action.value) && !action.disabled && action.onClick).map((action) => ({
-          icon: action.value === "upload" ? "upload" as const : "folder" as const,
-          label: String(action.label), onClick: action.onClick!,
-        }))
+        ? ["upload", "new-folder"]
+            .map((value) => createMenuItems.find((action) => action.value === value && !action.disabled && action.onClick))
+            .filter((action): action is AppMenuItem => Boolean(action))
+            .map((action) => ({
+              icon: action.value === "upload" ? "upload" as const : "folder" as const,
+              label: String(action.label),
+              onClick: action.onClick!,
+              primary: action.value === "upload",
+            }))
         : collectionState === "trash-empty" || collectionState === "collection-empty"
-          ? [{ icon: "refresh", label: t("app.refresh"), onClick: onBlankRefresh }]
+          ? [{ icon: "refresh", label: t("app.refresh"), onClick: onBlankRefresh, primary: false }]
           : [];
 
   return (
@@ -574,7 +579,6 @@ function FileTable({
     const itemSize = formatFileSize(sumDriveItemSizes([item], sourceItems), locale);
     const pathHint = getFilePathHint(item);
     const kindLabel = t(`files.kind.${getItemKind(item)}`);
-    const metaLabel = pathHint ? `${kindLabel} · ${itemSize} · ${pathHint}` : `${kindLabel} · ${itemSize}`;
     const modifiedLabel = activeNav === "trash" && item.archivedAt
       ? formatDriveItemDate(item.archivedAt, locale, timeZone)
       : formatDriveItemModified(item, locale, timeZone);
@@ -583,7 +587,6 @@ function FileTable({
 
     return (
       <tr
-        aria-selected={checked}
         key={item.id}
         data-drive-entry
         {...rovingFocus(item.id)}
@@ -605,7 +608,7 @@ function FileTable({
         </td>
         <td>
           <span className="drive-file-name-button" data-renaming={isRenaming ? "" : undefined}>
-            <DriveItemPreview className="drive-row-preview" iconSize={28} item={item} palette={palette} />
+            <DriveItemPreview className="drive-row-preview" iconSize={24} item={item} palette={palette} />
             {isRenaming ? (
               <InlineRenameInput
                 ariaLabel={t("actions.rename")}
@@ -630,7 +633,11 @@ function FileTable({
                   {item.name}
                 </button>
                 {item.shared ? <LocalIcon name="user_group" size={15} color={palette.subtle} /> : null}
-                <span className="drive-file-meta-text icedr-truncate">{metaLabel}</span>
+                <span className="drive-file-meta-text icedr-truncate">
+                  <span className="drive-file-meta-kind">{kindLabel}</span>
+                  <span className="drive-file-meta-size"> · {itemSize}</span>
+                  {pathHint ? <span className="drive-file-meta-path"> · {pathHint}</span> : null}
+                </span>
               </>
             )}
           </span>
@@ -638,13 +645,13 @@ function FileTable({
         <td>
           <span className="icedr-truncate">{item.owner}</span>
         </td>
-        <td>{itemSize}</td>
+        <td className="drive-cell-size">{itemSize}</td>
         <td>{createdLabel}</td>
         <td>{modifiedLabel}</td>
         <td onClick={(event) => event.stopPropagation()}>
           <div className="drive-row-actions">
             <ToolButton className="drive-row-star-action" label={item.starred ? t("actions.unstar") : t("actions.star")} palette={palette} size="sm" onClick={() => toggleStar(item.id)}>
-              <LocalIcon name="star" size={16} color={item.starred ? palette.primaryHover : palette.subtle} />
+              <LocalIcon filled={item.starred} name="star" size={16} color={item.starred ? palette.primaryHover : palette.subtle} />
             </ToolButton>
             <DriveFileMoreActionsMenu
               actionItems={actionItems}
@@ -671,16 +678,17 @@ function FileTable({
           </colgroup>
           <thead>
             <tr>
-              <th>
+              <th scope="col">
                 <DriveFileSelectBox checked={allSelected} indeterminate={indeterminate} label={t("files.selectAll")} palette={palette} onChange={(checked) => allFileIds.forEach((id) => toggleSelected(id, checked))} />
               </th>
               <DriveTableSortHeader
                 active={sortBy === "name"}
+                defaultDirection="asc"
                 direction={sortDirection}
                 label={t("files.name")}
                 onSort={() => onSortChange("name", sortBy === "name" && sortDirection === "asc" ? "desc" : "asc")}
               />
-              <th>{t("files.owner")}</th>
+              <th scope="col">{t("files.owner")}</th>
               <DriveTableSortHeader
                 active={sortBy === "sizeBytes"}
                 direction={sortDirection}
@@ -699,7 +707,7 @@ function FileTable({
                 label={t("files.modified")}
                 onSort={() => onSortChange("updatedAt", sortBy === "updatedAt" && sortDirection === "desc" ? "asc" : "desc")}
               />
-              <th aria-label={t("actions.more")} />
+              <th scope="col" aria-label={t("actions.more")} />
             </tr>
           </thead>
           <tbody>
@@ -722,7 +730,7 @@ function FileTable({
                   </span>
                 </td>
                 <td>--</td>
-                <td>--</td>
+                <td className="drive-cell-size">--</td>
                 <td>--</td>
                 <td>--</td>
                 <td />
@@ -872,8 +880,6 @@ function FileGrid({
 
     return (
       <div
-        aria-label={item.name}
-        aria-selected={checked}
         key={item.id}
         data-motion-row
         data-drive-entry
@@ -890,10 +896,10 @@ function FileGrid({
         }}
         onKeyDown={(event) => handleDriveItemKeyDown(event, item, checked, openFolder, openPreview, onSelectItemCheckbox, (currentId, key) => extendKeyboardSelection(currentId, key, getRenderedDriveGridColumnCount(event.currentTarget), event.shiftKey), openContextMenuFromKeyboard, focusVirtualItem)}
         onMouseDown={preventDriveEntryTextSelection}
-        role="option"
+        role="listitem"
       >
         <div className="drive-card-visual">
-          <DriveItemPreview className="drive-card-preview" iconSize={48} item={item} palette={palette} />
+          <DriveItemPreview className="drive-card-preview" iconSize={32} item={item} palette={palette} />
           <div className="drive-card-select">
             <DriveFileSelectBox checked={checked} label={t("files.selectItem", { name: item.name })} palette={palette} visible={false} onChange={(nextChecked) => onSelectItemCheckbox(item, nextChecked)} />
           </div>
@@ -933,7 +939,7 @@ function FileGrid({
             <span className="drive-card-size icedr-truncate">{itemSize}</span>
             <div className="drive-card-actions" onClick={(event) => event.stopPropagation()}>
               <ToolButton className="drive-card-star-action" label={item.starred ? t("actions.unstar") : t("actions.star")} palette={palette} size="sm" onClick={() => toggleStar(item.id)}>
-                <LocalIcon name="star" size={16} color={item.starred ? palette.primaryHover : palette.subtle} />
+                <LocalIcon filled={item.starred} name="star" size={16} color={item.starred ? palette.primaryHover : palette.subtle} />
               </ToolButton>
               <DriveFileMoreActionsMenu
                 actionItems={actionItems}
@@ -948,7 +954,7 @@ function FileGrid({
 
   return (
     <>
-      <MotionList aria-label={t("app.refreshTarget.files")} aria-multiselectable="true" key={resetKey} className="drive-grid" containerRef={virtualRange.hostRef} role="listbox">
+      <MotionList aria-label={t("app.refreshTarget.files")} key={resetKey} className="drive-grid" containerRef={virtualRange.hostRef} role="list">
         {virtualRange.topSpacerSize > 0 ? (
           <div
             aria-hidden="true"
@@ -957,21 +963,23 @@ function FileGrid({
           />
         ) : null}
         {currentFolderId && virtualRange.startIndex === 0 ? (
-          <button {...buttonTypeAttr} data-drive-entry data-motion-row className="drive-file-card drive-parent-card" onClick={goUp} onMouseDown={preventDriveEntryTextSelection} onContextMenu={(event) => event.preventDefault()}>
-            <div className="drive-card-visual">
-              <div className="drive-card-preview drive-parent-card-preview">
-                <LocalIcon name="arrow_up" size={48} color={palette.primary} />
+          <div className="drive-parent-card-item" data-motion-row role="listitem">
+            <button {...buttonTypeAttr} data-drive-entry className="drive-file-card drive-parent-card" onClick={goUp} onMouseDown={preventDriveEntryTextSelection} onContextMenu={(event) => event.preventDefault()}>
+              <div className="drive-card-visual">
+                <div className="drive-card-preview drive-parent-card-preview">
+                  <LocalIcon name="arrow_up" size={32} color={palette.primary} />
+                </div>
               </div>
-            </div>
-            <div className="drive-card-body">
-              <div className="drive-card-title">
-                <span className="drive-card-file-name drive-parent-row-label">{t("files.parentDirectory")}</span>
+              <div className="drive-card-body">
+                <div className="drive-card-title">
+                  <span className="drive-card-file-name drive-parent-row-label">{t("files.parentDirectory")}</span>
+                </div>
+                <div className="drive-card-meta drive-parent-card-meta">
+                  <span>{t("files.kind.folder")}</span>
+                </div>
               </div>
-              <div className="drive-card-meta drive-parent-card-meta">
-                <span>{t("files.kind.folder")}</span>
-              </div>
-            </div>
-          </button>
+            </button>
+          </div>
         ) : null}
         {visibleItems.map(renderCard)}
         {virtualRange.bottomSpacerSize > 0 ? (

@@ -124,4 +124,33 @@ describe("useDriveItemRename", () => {
     expect(result.current.extensionRenamePrompt).toBeNull();
     expect(renameFileNodeMock).toHaveBeenCalledWith(item.id, "café.txt");
   });
+
+  it("does not let a late rename replace the selection in another directory", async () => {
+    let finish!: (value: { id: string }) => void;
+    renameFileNodeMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const options = createOptions();
+    const { result, rerender } = renderHook(({ contextKey }) => useDriveItemRename({ ...options, contextKey }), { initialProps: { contextKey: "root" } });
+    let request!: Promise<boolean>;
+    act(() => { request = result.current.commitRenameItem(item, "summary.txt"); });
+    rerender({ contextKey: "other-folder" });
+    act(() => result.current.requestRenameItem({ ...item, id: "other" }));
+    options.setSelected.mockClear();
+    await act(async () => { finish({ id: item.id }); await request; });
+    expect(options.setSelected).not.toHaveBeenCalled();
+    expect(result.current.renamingItemId).toBe("other");
+  });
+
+  it("deduplicates a rename submitted twice while pending", async () => {
+    let finish!: (value: { id: string }) => void;
+    renameFileNodeMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const { result } = renderHook(() => useDriveItemRename(createOptions()));
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.commitRenameItem(item, "summary.txt");
+      second = result.current.commitRenameItem(item, "summary.txt");
+    });
+    expect(renameFileNodeMock).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ id: item.id }); await Promise.all([first, second]); });
+  });
 });

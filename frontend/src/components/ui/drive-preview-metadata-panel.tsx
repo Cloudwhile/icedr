@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { downloadWorkspaceFileVersion } from "@/features/file/actions";
 import {
   formatDriveItemModified,
@@ -15,6 +15,7 @@ import {
 import type { FileOpenWithApp } from "@/features/file/open-with";
 import { useTranslations } from "@/i18n/react";
 import { fetchFileVersions, restoreFileVersion, type FileVersionResponse } from "@/lib/drive-api";
+import { AppTabs } from "./app-tabs";
 import { showAppToast } from "./app-toast-store";
 import { ItemIcon, LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
@@ -59,6 +60,8 @@ export function DrivePreviewMetadataPanel({
     versions: [],
   });
   const [activeTab, setActiveTab] = useState<"details" | "versions">("details");
+  const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const tabsId = useId();
   const canLoadVersions = Boolean(item.hasContent && !item.archivedAt);
   const versions = versionState.itemId === item.id ? versionState.versions : [];
   const versionError = versionState.itemId === item.id ? versionState.error : null;
@@ -115,6 +118,8 @@ export function DrivePreviewMetadataPanel({
   };
 
   const restoreVersion = (version: FileVersionResponse) => {
+    if (restoringVersionId) return;
+    setRestoringVersionId(version.id);
     void restoreFileVersion(item.id, version.id)
       .then(() => {
         showAppToast({ title: t("audit.actions.file.version_restored"), tone: "success" });
@@ -123,15 +128,30 @@ export function DrivePreviewMetadataPanel({
       })
       .catch(() => {
         setVersionState((current) => ({ ...current, error: t("files.restoreVersionFailed") }));
+      })
+      .finally(() => {
+        setRestoringVersionId(null);
       });
   };
 
   return (
     <aside className="icedr-preview-metadata-panel">
-      <div className="icedr-preview-metadata-tabs" role="tablist" aria-label={item.name}>
-        <button type="button" role="tab" aria-selected={activeTab === "details"} data-active={activeTab === "details" ? "true" : undefined} onClick={() => setActiveTab("details")}>{t("app.details")}</button>
-        <button type="button" role="tab" aria-selected={activeTab === "versions"} data-active={activeTab === "versions" ? "true" : undefined} onClick={() => setActiveTab("versions")}>{t("files.versions")}</button>
-      </div>
+      <AppTabs
+        className="icedr-preview-metadata-tabs"
+        id={tabsId}
+        label={item.name}
+        onChange={setActiveTab}
+        tabs={[
+          { label: t("app.details"), value: "details" },
+          { label: t("files.versions"), value: "versions" },
+        ]}
+        value={activeTab}
+      />
+      <div
+        aria-labelledby={`${tabsId}-tab-${activeTab}`}
+        id={`${tabsId}-panel-${activeTab}`}
+        role="tabpanel"
+      >
 
       {activeTab === "details" ? <>
         <section className="icedr-preview-metadata-card" data-motion-row>
@@ -202,7 +222,7 @@ export function DrivePreviewMetadataPanel({
         {versionError ? <span className="icedr-preview-version-error">{versionError}</span> : null}
         {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
         <div className="icedr-preview-version-list">
-          {versions.map((version) => (
+          {versions.map((version, index) => (
             <div className="icedr-preview-version-row" key={version.id}>
               <div className="icedr-preview-version-dot" aria-hidden="true" />
               <div className="icedr-preview-version-copy">
@@ -217,7 +237,15 @@ export function DrivePreviewMetadataPanel({
                 <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
                   <LocalIcon name="download" size={15} />
                 </ToolButton>
-                <ToolButton showLabel label={t("actions.restore")} palette={palette} size="sm" onClick={() => restoreVersion(version)}>
+                <ToolButton
+                  showLabel
+                  disabled={Boolean(restoringVersionId) || (index === 0 && versions.length > 1)}
+                  isPending={restoringVersionId === version.id}
+                  label={t("actions.restore")}
+                  palette={palette}
+                  size="sm"
+                  onClick={() => restoreVersion(version)}
+                >
                   <LocalIcon name="restore" size={15} />
                 </ToolButton>
               </div>
@@ -225,6 +253,7 @@ export function DrivePreviewMetadataPanel({
           ))}
         </div>
       </section> : null}
+      </div>
     </aside>
   );
 }

@@ -13,14 +13,13 @@ import {
   resolveTaskLifecycleErrorMessage,
   resolveTaskLifecycleStatus,
 } from "@/features/file/task-lifecycle";
-import { summarizeUploadProgress } from "@/features/file/upload-progress";
 import {
   persistUploadPreferences,
   readUploadPreferences,
 } from "@/features/file/upload-preferences";
 import type { TransferRow, TransferStatus } from "./drive-types";
 import { formatRemainingTime } from "./drive-formatters";
-import { AnimatedCheckMark, ItemIcon, LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
+import { ItemIcon, LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
 
 export type TransfersModuleProps = {
   attentionRequestKey?: number;
@@ -63,12 +62,15 @@ export function TransfersModule({
   const attentionTabRef = useRef<HTMLButtonElement | null>(null);
   const [uploadPreferences, setUploadPreferences] = useState(readUploadPreferences);
   const uploadSettingsDescriptionId = useId();
+  const tabsId = useId();
   const controllableTransferIdSet = useMemo(() => new Set(controllableTransferIds), [controllableTransferIds]);
   const uploadingRows = rows.filter((row) => getTaskLifecycleGroup(row) === "active");
   const completedRows = rows.filter((row) => getTaskLifecycleGroup(row) === "completed");
   const attentionRows = rows.filter((row) => getTaskLifecycleGroup(row) === "attention");
   const canceledRows = rows.filter((row) => getTaskLifecycleGroup(row) === "canceled");
   const pausedRows = rows.filter((row) => getTaskLifecycleGroup(row) === "paused");
+  const retryableFailedRows = attentionRows.filter((row) => row.recoveryRequired || canExecuteTaskRetry(row, controllableTransferIdSet.has(row.id)));
+  const finishedRows = [...completedRows, ...canceledRows];
   const speedSamples = useMemo(
     () => rows
       .filter((row) => resolveTaskLifecycleStatus(row) === "running" && row.speedBytesPerSecond && row.speedBytesPerSecond > 0)
@@ -86,11 +88,7 @@ export function TransfersModule({
     [locale, palette, speedValues],
   );
   const totalBytes = rows.reduce((sum, row) => sum + (row.totalBytes ?? row.loadedBytes ?? 0), 0);
-  const loadedBytes = rows.reduce((sum, row) => sum + (row.loadedBytes ?? 0), 0);
   const totalSpeed = rows.reduce((sum, row) => sum + (row.speedBytesPerSecond ?? 0), 0);
-  const uploadProgress = useMemo(() => summarizeUploadProgress(rows), [rows]);
-  const activeProgress = Math.round(uploadProgress.progress);
-  const completionRate = rows.length > 0 ? Math.round((completedRows.length / rows.length) * 100) : 0;
   const sections: TransferSection[] = [
     { icon: "upload", id: "uploading", rows: uploadingRows, title: t("transfers.activeUploads") },
     { icon: "pause", id: "paused", rows: pausedRows, title: t("transfers.paused") },
@@ -126,61 +124,108 @@ export function TransfersModule({
     <div className="drive-module-stack drive-transfers-module">
       <div className="drive-transfer-toolbar">
         <div className="drive-transfer-tabs" role="tablist" aria-label={t("transfers.title")}>
-          {transferTabs.map((tab) => (
+          {transferTabs.map((tab, index) => (
             <button
               key={tab.value}
+              id={`${tabsId}-tab-${tab.value}`}
               type="button"
+              aria-controls={`${tabsId}-panel`}
               aria-selected={statusFilter === tab.value}
               data-active={statusFilter === tab.value ? "true" : undefined}
               onClick={() => setStatusFilter(tab.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                const next = event.key === "Home" ? 0
+                  : event.key === "End" ? transferTabs.length - 1
+                  : event.key === "ArrowRight" ? (index + 1) % transferTabs.length
+                  : event.key === "ArrowLeft" ? (index - 1 + transferTabs.length) % transferTabs.length
+                  : null;
+                if (next === null) return;
+                event.preventDefault();
+                setStatusFilter(transferTabs[next].value);
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+              }}
               ref={tab.value === "attention" ? attentionTabRef : undefined}
               role="tab"
+              tabIndex={statusFilter === tab.value ? 0 : -1}
             >
               <span>{tab.label}</span>
               <strong>{tab.count}</strong>
             </button>
           ))}
         </div>
+        {(retryableFailedRows.length > 0 && onRetryTransfer) || (finishedRows.length > 0 && onDeleteTransfer) ? (
+          <div className="drive-transfer-toolbar-actions">
+            {retryableFailedRows.length > 0 && onRetryTransfer ? (
+              <ToolButton
+                label={t("transfers.retryAllFailed")}
+                onClick={() => retryableFailedRows.forEach((row) => onRetryTransfer(row.id))}
+                palette={palette}
+                showLabel
+                size="sm"
+                visual="surface"
+              >
+                <LocalIcon name="refresh" size={15} />
+              </ToolButton>
+            ) : null}
+            {finishedRows.length > 0 && onDeleteTransfer ? (
+              <ToolButton
+                label={t("transfers.clearFinished")}
+                onClick={() => finishedRows.forEach((row) => onDeleteTransfer(row.id))}
+                palette={palette}
+                showLabel
+                size="sm"
+                tone="danger"
+                visual="surface"
+              >
+                <LocalIcon name="trash" size={15} />
+              </ToolButton>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="drive-module-stat-grid drive-module-stat-grid-transfers">
-        <MetricCard
-          caption={t("transfers.queueRecords", { count: rows.length })}
-          icon="grid"
-          label={t("transfers.allUploads")}
-          value={String(rows.length)}
-        />
-        <MetricCard
-          caption={t("transfers.currentSpeed", { speed: formatFileSize(totalSpeed || null, locale) })}
-          icon="upload"
-          label={t("transfers.activeUploads")}
-          value={String(uploadingRows.length)}
-        />
-        <MetricCard
-          caption={t("transfers.completionRate", { rate: completionRate })}
-          icon="tick"
-          label={t("transfers.completed")}
-          tone="success"
-          value={String(completedRows.length)}
-        />
-        <MetricCard
-          caption={t("transfers.failedRecords", { count: attentionRows.length })}
-          icon="exclamation"
-          label={t("transfers.needsAttention")}
-          tone="danger"
-          value={String(attentionRows.length)}
-        />
-        <MetricCard
-          caption={t("transfers.loadedSize", { size: formatFileSize(loadedBytes || null, locale) })}
-          icon="time"
-          label={t("transfers.totalSize")}
-          tone="purple"
-          value={formatFileSize(totalBytes || null, locale)}
-        />
-      </div>
+      {rows.length > 0 ? (
+        <div className="drive-kpi-strip drive-transfers-summary" role="list" aria-label={t("transfers.queueSummary")}>
+          <TransferSummaryMetric
+            icon="transfer"
+            label={t("transfers.allUploads")}
+            tone="blue"
+            value={String(rows.length)}
+          />
+          <TransferSummaryMetric
+            icon="upload"
+            label={t("transfers.activeUploads")}
+            tone={uploadingRows.length > 0 ? "blue" : "neutral"}
+            value={String(uploadingRows.length)}
+          />
+          <TransferSummaryMetric
+            icon="tick"
+            label={t("transfers.completed")}
+            tone={completedRows.length > 0 ? "success" : "neutral"}
+            value={String(completedRows.length)}
+          />
+          <TransferSummaryMetric
+            icon="exclamation"
+            label={t("transfers.needsAttention")}
+            tone={attentionRows.length > 0 ? "danger" : "neutral"}
+            value={String(attentionRows.length)}
+          />
+          <TransferSummaryMetric
+            icon="activity"
+            label={t("transfers.totalSize")}
+            value={formatFileSize(totalBytes || null, locale)}
+          />
+        </div>
+      ) : null}
 
       <section className="drive-module-split drive-transfer-board">
-        <div className="drive-module-panel drive-transfer-queue-panel">
+        <div
+          aria-labelledby={`${tabsId}-tab-${statusFilter}`}
+          className="drive-module-panel drive-transfer-queue-panel"
+          id={`${tabsId}-panel`}
+          role="tabpanel"
+        >
           {visibleRows.length === 0 ? <EmptyModuleState icon="upload" title={t("transfers.emptyTitle")} hint={t("transfers.emptyHint")} /> : null}
           {visibleRows.length > 0 ? (
             <div className="drive-transfer-table drive-transfer-section-stack">
@@ -206,7 +251,7 @@ export function TransfersModule({
           <section className="drive-module-side-card drive-transfer-settings-card">
             <ModulePanelHeader icon="settings" title={t("transfers.uploadSettings")} compact />
             <div aria-describedby={uploadSettingsDescriptionId} aria-label={t("transfers.uploadSettings")} className="drive-transfer-settings" role="group" title={t("transfers.newUploadsOnly")}>
-              <span className="icedr-sr-only" id={uploadSettingsDescriptionId}>{t("transfers.newUploadsOnly")}</span>
+              <span className="drive-transfer-settings-note" id={uploadSettingsDescriptionId}>{t("transfers.newUploadsOnly")}</span>
               <UploadSettingSelect
                 descriptionId={uploadSettingsDescriptionId}
                 label={t("transfers.concurrentUploads")}
@@ -237,23 +282,9 @@ export function TransfersModule({
                 }}
               />
             </div>
-            <div className="drive-transfer-health drive-transfer-settings-health">
-              <div>
-                <span>{t("transfers.activeProgress")}</span>
-                <strong>{activeProgress}%</strong>
-              </div>
-              <ProgressMeter ariaLabel={t("transfers.activeProgress")} color={palette.primary} palette={palette} value={activeProgress} />
-            </div>
-            <div className="drive-module-side-list drive-transfer-settings-summary">
-              <InfoRow label={t("transfers.running")} value={String(uploadingRows.filter((row) => resolveTaskLifecycleStatus(row) === "running").length)} />
-              <InfoRow label={t("transfers.pending")} value={String(uploadingRows.filter((row) => resolveTaskLifecycleStatus(row) === "pending").length)} />
-              <InfoRow label={t("transfers.paused")} value={String(pausedRows.length)} />
-              <InfoRow label={t("transfers.loaded")} value={formatFileSize(loadedBytes || null, locale)} />
-              <InfoRow label={t("transfers.totalSize")} value={formatFileSize(totalBytes || null, locale)} />
-            </div>
           </section>
           <section className="drive-module-side-card">
-            <ModulePanelHeader icon="time" title={t("transfers.realtimeSpeed")} compact trailing={<strong className="drive-transfer-side-value">{formatFileSize(totalSpeed || null, locale)}/s</strong>} />
+            <ModulePanelHeader icon="activity" title={t("transfers.realtimeSpeed")} compact trailing={<strong className="drive-transfer-side-value">{formatFileSize(totalSpeed || null, locale)}/s</strong>} />
             <div className="drive-speed-card">
               <div className="drive-speed-legend">
                 <span className="drive-speed-dot" aria-hidden="true" />
@@ -317,15 +348,15 @@ function TransferSectionTable({
         </div>
         <StatusPill palette={palette}>{section.rows.length}</StatusPill>
       </header>
-      <MotionList key={section.id} className="drive-module-table drive-transfer-section-table">
-        <div className="drive-module-table-head" aria-hidden="true">
-          <span>{t("files.name")}</span>
-          <span>{t("files.size")}</span>
-          <span>{t("transfers.progress")}</span>
-          <span>{t("transfers.speed")}</span>
-          <span>{t("transfers.remaining")}</span>
-          <span>{t("transfers.status")}</span>
-          <span>{t("transfers.actions")}</span>
+      <MotionList key={section.id} aria-label={section.title} className="drive-module-table drive-transfer-section-table" role="table">
+        <div className="drive-module-table-head" role="row">
+          <span role="columnheader">{t("files.name")}</span>
+          <span role="columnheader">{t("files.size")}</span>
+          <span role="columnheader">{t("transfers.progress")}</span>
+          <span role="columnheader">{t("transfers.speed")}</span>
+          <span role="columnheader">{t("transfers.remaining")}</span>
+          <span role="columnheader">{t("transfers.status")}</span>
+          <span role="columnheader">{t("transfers.actions")}</span>
         </div>
         {section.rows.map((row) => (
           <TransferTableRow
@@ -369,6 +400,7 @@ function TransferTableRow({
 }) {
   const t = useTranslations();
   const status = resolveTaskLifecycleStatus(row);
+  const isInactiveTerminal = status === "completed" || status === "canceled";
   const errorMessage = resolveTaskLifecycleErrorMessage(row);
   const failureReason = status === "failed" || status === "expired"
     ? errorMessage ?? t(getTaskLifecycleFailureMessageKey(row))
@@ -387,8 +419,16 @@ function TransferTableRow({
   const canDelete = Boolean(onDeleteTransfer);
   const progressColor = getTransferProgressColor(row, palette);
   const totalLabel = formatFileSize(row.totalBytes ?? row.loadedBytes ?? null, locale);
-  const speedLabel = row.speedBytesPerSecond && row.speedBytesPerSecond > 0 ? `${formatFileSize(row.speedBytesPerSecond, locale)}/s` : "--";
-  const remainingLabel = row.remainingSeconds !== undefined && row.remainingSeconds !== null ? formatRemainingTime(row.remainingSeconds, t) : "--";
+  const speedLabel = isInactiveTerminal
+    ? ""
+    : row.speedBytesPerSecond && row.speedBytesPerSecond > 0
+      ? `${formatFileSize(row.speedBytesPerSecond, locale)}/s`
+      : "--";
+  const remainingLabel = isInactiveTerminal
+    ? ""
+    : row.remainingSeconds !== undefined && row.remainingSeconds !== null
+      ? formatRemainingTime(row.remainingSeconds, t)
+      : "--";
 
   return (
     <div
@@ -396,33 +436,50 @@ function TransferTableRow({
       data-motion-row
       data-recovery={row.recoveryRequired ? "true" : undefined}
       data-status={status}
+      role="row"
     >
       <TransferFileIcon palette={palette} row={row} />
-      <div className="drive-module-row-copy">
+      <div className="drive-module-row-copy" role="cell">
         <span className="drive-module-row-title icedr-truncate">{row.name}</span>
         {failureReason ? <span className="drive-transfer-row-error icedr-truncate">{failureReason}</span> : null}
         {recoveryHint ? <span className="drive-module-row-meta icedr-truncate">{recoveryHint}</span> : null}
       </div>
 
-      <span className="drive-transfer-size-cell icedr-truncate">{totalLabel}</span>
+      <span className="drive-transfer-size-cell icedr-truncate" role="cell">{totalLabel}</span>
 
-      <div className="drive-transfer-progress">
+      <div className="drive-transfer-progress" role="cell">
         <div className="drive-transfer-progress-header">
           <span>{Math.round(row.progress)}%</span>
-          {row.loadedBytes !== undefined && row.totalBytes !== undefined ? (
+          {row.loadedBytes !== undefined && row.totalBytes !== undefined && status !== "completed" ? (
             <span>{formatFileSize(row.loadedBytes, locale)} / {formatFileSize(row.totalBytes, locale)}</span>
           ) : null}
         </div>
         <ProgressMeter ariaLabel={row.name} color={progressColor} palette={palette} value={row.progress} />
       </div>
 
-      <span className="drive-transfer-speed-cell icedr-truncate" data-label={t("transfers.speed")}>{speedLabel}</span>
-      <span className="drive-transfer-time-cell icedr-truncate" data-label={t("transfers.remaining")}>{remainingLabel}</span>
-      <StatusPill palette={palette} tone={getTransferStatusTone(status)}>
-        {t(`transfers.${status}`)}
-      </StatusPill>
+      <span
+        className="drive-transfer-speed-cell icedr-truncate"
+        data-empty={speedLabel ? undefined : "true"}
+        data-label={speedLabel ? t("transfers.speed") : undefined}
+        role="cell"
+      >
+        {speedLabel}
+      </span>
+      <span
+        className="drive-transfer-time-cell icedr-truncate"
+        data-empty={remainingLabel ? undefined : "true"}
+        data-label={remainingLabel ? t("transfers.remaining") : undefined}
+        role="cell"
+      >
+        {remainingLabel}
+      </span>
+      <div role="cell">
+        <StatusPill palette={palette} tone={getTransferStatusTone(status)}>
+          {t(`transfers.${status}`)}
+        </StatusPill>
+      </div>
 
-      <div className="drive-transfer-actions">
+      <div className="drive-transfer-actions" role="cell">
         {canRecover ? (
           <ToolButton
             label={status === "failed" || status === "expired" ? t("transfers.retry") : t("transfers.resume")}
@@ -463,30 +520,27 @@ function TransferTableRow({
   );
 }
 
-function MetricCard({
-  caption,
+function TransferSummaryMetric({
   icon,
   label,
-  tone = "blue",
+  tone = "neutral",
   value,
 }: {
-  caption?: string;
   icon: LocalIconName;
   label: string;
-  tone?: "blue" | "danger" | "purple" | "success" | "warning";
+  tone?: "blue" | "danger" | "neutral" | "success" | "warning";
   value: string;
 }) {
   return (
-    <section className="drive-module-stat-card" data-tone={tone}>
-      <div className="drive-module-stat-copy">
-        <span>{value}</span>
-        <span>{label}</span>
-        {caption ? <strong>{caption}</strong> : null}
-      </div>
-      <span className="drive-module-stat-icon" data-tone={tone}>
-        <LocalIcon name={icon} size={26} />
+    <div className="drive-kpi-item" data-tone={tone} role="listitem">
+      <span className="drive-kpi-icon" aria-hidden="true">
+        <LocalIcon name={icon} size={16} />
       </span>
-    </section>
+      <span className="drive-kpi-copy">
+        <strong>{value}</strong>
+        <span>{label}</span>
+      </span>
+    </div>
   );
 }
 
@@ -495,11 +549,8 @@ function TransferFileIcon({ palette, row }: { palette: Palette; row: TransferRow
   const status = resolveTaskLifecycleStatus(row);
 
   return (
-    <span className="drive-transfer-file-icon" data-status={status}>
+    <span className="drive-transfer-file-icon" data-status={status} aria-hidden="true">
       <ItemIcon item={item} palette={palette} size={24} />
-      <span className="drive-transfer-status-mark" aria-hidden="true">
-        {status === "completed" ? <AnimatedCheckMark size={10} strokeWidth={2.8} /> : <LocalIcon name={getTransferIcon(row)} size={10} />}
-      </span>
     </span>
   );
 }
@@ -578,15 +629,6 @@ function UploadSettingSwitch({
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="drive-module-info-row">
-      <span>{label}</span>
-      <span className="icedr-truncate">{value || "--"}</span>
-    </div>
-  );
-}
-
 function createTransferDriveItem(row: TransferRow): DriveItem {
   return {
     colorKey: "primary",
@@ -621,15 +663,6 @@ function EmptyModuleState({
       <span>{hint}</span>
     </div>
   );
-}
-
-function getTransferIcon(row: TransferRow): LocalIconName {
-  const status = resolveTaskLifecycleStatus(row);
-  if (status === "failed" || status === "expired") return "exclamation";
-  if (status === "pending") return "clock";
-  if (status === "paused") return "pause";
-  if (status === "canceled") return "stop";
-  return "upload";
 }
 
 function buildTransferSpeedOption(values: number[], palette: Palette, locale: Locale): EChartOption {
@@ -674,7 +707,7 @@ function buildTransferSpeedOption(values: number[], palette: Palette, locale: Lo
         const value = typeof item === "object" && item && "value" in item ? Number((item as { value: unknown }).value) : 0;
         return `${formatFileSize(value, locale)}/s`;
       },
-      textStyle: { color: palette.ink, fontSize: 12, fontWeight: 700 },
+      textStyle: { color: palette.ink, fontSize: 12, fontWeight: 600 },
       trigger: "axis",
     },
     xAxis: {
@@ -689,7 +722,7 @@ function buildTransferSpeedOption(values: number[], palette: Palette, locale: Lo
       axisLabel: {
         color: palette.subtle,
         fontSize: 11,
-        fontWeight: 700,
+        fontWeight: 600,
         formatter: (value: number) => formatFileSize(value, locale),
       },
       min: 0,
@@ -702,15 +735,15 @@ function buildTransferSpeedOption(values: number[], palette: Palette, locale: Lo
 function getTransferProgressColor(row: TransferRow, palette: Palette) {
   const status = resolveTaskLifecycleStatus(row);
   if (status === "failed" || status === "expired") return palette.danger;
-  if (status === "canceled") return palette.subtle;
-  if (status === "completed") return palette.success;
+  if (status === "canceled") return palette.hairlineStrong;
+  if (status === "completed") return `color-mix(in srgb, ${palette.success} 42%, ${palette.hairlineStrong})`;
   if (status === "paused") return palette.warning;
   return palette.primary;
 }
 
 function getTransferStatusTone(status: TransferStatus) {
   if (status === "failed" || status === "expired") return "risk" as const;
-  if (status === "completed") return "secure" as const;
+  if (status === "completed") return "neutral" as const;
   if (status === "running") return "accent" as const;
   return "neutral" as const;
 }

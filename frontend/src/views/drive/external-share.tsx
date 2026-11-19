@@ -21,11 +21,11 @@ import { ThemeActions } from "./drive-shell";
 import { ItemIcon, LocalIcon, ToolButton } from "./drive-primitives";
 import { collectShareDescendants, fetchRegisteredShare, getRegisteredShareParent, getShareItems, getVisibleRegisteredShareItems, type RegisteredShare, type RegisteredShareItem } from "@/features/share/registry";
 import type { ExternalSharePolicy } from "@/features/share/policy";
+import { ActionButton } from "@/components/ui/action-button";
 import { AppImage } from "@/components/ui/app-image";
 import { ApiErrorState } from "@/components/ui/app-error-boundary";
 import { ReadOnlyFilePreview } from "@/components/ui/read-only-file-preview";
 import { PreviewLifecycleBoundary } from "@/components/ui/preview-lifecycle-boundary";
-import { ShareAccessCard } from "@/components/drive/share-access-card";
 import { ShareSummary } from "@/components/drive/share-summary";
 import { ExternalShareSidePanel } from "./external-share-side-panel";
 import { ShareAuthDialog } from "./external-share-auth-dialog";
@@ -90,7 +90,12 @@ function isShareContentLocked(share: RegisteredShare) {
 }
 function formatDownloadLimitLabel(maxDownloads: number, downloadLimit: string, t: DriveTranslator) {
   if (maxDownloads > 0) return t("share.downloadLimitValue", { count: maxDownloads });
-  return downloadLimit || t("share.noDownloadLimit");
+  const trimmed = downloadLimit.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const numericLimit = Number(trimmed);
+    return numericLimit > 0 ? t("share.downloadLimitValue", { count: numericLimit }) : t("share.noDownloadLimit");
+  }
+  return trimmed || t("share.noDownloadLimit");
 }
 type ShareCollection = {
   title: string;
@@ -301,9 +306,9 @@ function ExternalSharePreview({
   const currentFolder = folderId ? findDriveItem(folderId, sourceItems) : undefined;
   const shareContentCount = registeredShare.contentSummary
     ? registeredShare.contentSummary.fileCount + registeredShare.contentSummary.folderCount
-    : Math.max(0, collection.allowedIds.size - 1);
+    : Math.max(0, collection.allowedIds.size - (collection.dynamicRootId && collection.allowedIds.has(collection.dynamicRootId) ? 1 : 0));
   const experience = getSharePolicyExperience(registeredShare, visitorLevel, accessSession, t);
-  const verified = stage === "verified" || stage === "waiting" || stage === "download";
+  const verified = Boolean(accessSessionId) || stage === "verified" || stage === "waiting" || stage === "download";
   const sendCooldownSeconds = emailCooldowns.send?.remainingSeconds ?? 0;
   const verifyCooldownSeconds = emailCooldowns.verify?.remainingSeconds ?? 0;
   const activeEmailCooldown = stage === "code"
@@ -474,7 +479,8 @@ function ExternalSharePreview({
     }
     setAccessItem(item);
     setAccessAction(action);
-    if (stage === "download") {
+    if (stage === "download" || (Boolean(accessSessionId) && remaining <= 0)) {
+      setStage("download");
       setAuthOpen(true);
       return;
     }
@@ -582,28 +588,45 @@ function ExternalSharePreview({
       });
     });
   };
+  const hasCustomLogo = Boolean(siteSettings.authLogoDataUrl);
+  const onStartPrimaryAccess = primaryAccessItem && primaryAccessAction
+    ? () => requestVisitorAction(primaryAccessItem, primaryAccessAction)
+    : contentLocked
+      ? () => requestVisitorAction(null, primaryAccessAction ?? "preview")
+      : undefined;
+  const accessBannerMessage = verified
+    ? t("share.unlockedHint")
+    : !accessSessionRequired
+      ? t("share.ready")
+      : t("share.verificationHint");
+  const accessBannerButtonLabel = registeredShare.allowDownload
+    ? verified || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
+    : verified || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
+
   return <div className="external-share-preview" style={{
     minHeight: "100vh"
   }}>
-      <div className="icedr-r-padding-inline external-share-topbar" style={{
+      <header className="icedr-r-padding-inline external-share-topbar" style={{
       "--r-padding-inline-base": "16px",
       "--r-padding-inline-md": "24px",
       borderBottomWidth: "1px",
       borderColor: palette.hairline
     } as React.CSSProperties}>
         <div className="external-share-brand">
-          <AppImage
-            src={siteSettings.authLogoDataUrl || "/logo.png"}
-            alt=""
-            height={28}
-            width={28}
-            className="external-share-brand-logo"
-          />
+          <span className="external-share-brand-logo-frame" data-custom-logo={hasCustomLogo ? "true" : undefined}>
+            <AppImage
+              src={siteSettings.authLogoDataUrl || "/logo.png"}
+              alt=""
+              height={28}
+              width={28}
+              className="external-share-brand-logo"
+            />
+          </span>
           <span className="external-share-brand-name icedr-truncate">{resolvePublicSiteName(siteSettings.siteName)}</span>
         </div>
         <div className="external-share-topbar-actions">
           <span className="external-share-topbar-status">
-            <LocalIcon name="shield" size={16} />
+            <LocalIcon name="lock_keyhole" size={16} />
             <span>{verified ? t("share.verifiedAccess") : t("share.title")}</span>
           </span>
           <button aria-label={t("share.returnHome")} className="external-share-topbar-home" type="button" onClick={() => router.push("/")}>
@@ -612,7 +635,7 @@ function ExternalSharePreview({
           </button>
           <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
         </div>
-      </div>
+      </header>
 
       <div className="icedr-r-padding-inline external-share-content" style={{
       display: "grid",
@@ -624,7 +647,7 @@ function ExternalSharePreview({
       paddingBlock: "26px",
       minHeight: "calc(100vh - 56px)"
     } as React.CSSProperties}>
-        <div className="external-share-main-column" style={{
+        <main id="main-content" className="external-share-main-column" style={{
         display: "flex",
         flexDirection: "column",
         gap: "0px",
@@ -632,15 +655,22 @@ function ExternalSharePreview({
       }}>
           <div className="external-share-workbench">
             <ShareSummary collection={collection} expiresLabel={expiresLabel} palette={palette} totalItems={shareContentCount} totalSize={totalSize} />
-            <ShareAccessCard allowDownload={registeredShare.allowDownload} palette={palette} verified={verified} onStartAccess={primaryAccessItem && primaryAccessAction
-            ? () => requestVisitorAction(primaryAccessItem, primaryAccessAction)
-            : contentLocked
-              ? () => requestVisitorAction(null, primaryAccessAction ?? "preview")
-              : undefined} />
+            <section className="external-share-access">
+              <p>{accessBannerMessage}</p>
+              <ActionButton
+                disabled={!onStartPrimaryAccess}
+                icon={<LocalIcon name={registeredShare.allowDownload ? "download" : "visible"} size={17} />}
+                onClick={onStartPrimaryAccess}
+                palette={palette}
+                tone="primary"
+              >
+                {accessBannerButtonLabel}
+              </ActionButton>
+            </section>
 
-            <VisitorShareBrowser activeItemId={accessItem?.id ?? null} allowDownload={registeredShare.allowDownload} allowPreview={registeredShare.allowPreview} collectionTitle={collection.title} currentFolder={currentFolder} folderId={folderId} goUp={goUp} locale={locale} onDownloadItem={item => requestVisitorAction(item, "download")} onOpenFolder={setFolderId} onPreviewItem={item => requestVisitorAction(item, "preview")} palette={palette} registeredShare={registeredShare} sourceItems={sourceItems} totalItems={shareContentCount} visibleItems={visibleItems} visibleListRef={visibleListRef} />
+            <VisitorShareBrowser activeItemId={accessItem?.id ?? null} allowDownload={registeredShare.allowDownload} allowPreview={registeredShare.allowPreview} collectionTitle={collection.title} currentFolder={currentFolder} folderId={folderId} goUp={goUp} locale={locale} locked={contentLocked} onDownloadItem={item => requestVisitorAction(item, "download")} onOpenFolder={setFolderId} onPreviewItem={item => requestVisitorAction(item, "preview")} onUnlock={onStartPrimaryAccess} palette={palette} registeredShare={registeredShare} sourceItems={sourceItems} totalItems={shareContentCount} visibleItems={visibleItems} visibleListRef={visibleListRef} />
           </div>
-        </div>
+        </main>
 
         <ExternalShareSidePanel
           collectionItems={collection.rootItems}
@@ -654,29 +684,11 @@ function ExternalSharePreview({
 
       <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
       <SharePreviewDialog accessSessionId={accessSessionId} onClose={() => setPreview(null)} open={Boolean(preview)} palette={palette} preview={preview} locale={locale} shareToken={registeredShare.token} />
-      {feedback ? <div aria-live={feedback.tone === "error" ? "assertive" : "polite"} className="icedr-r-right external-share-feedback" data-tone={feedback.tone} role={feedback.tone === "error" ? "alert" : "status"} style={{
-      display: "flex",
-      position: "fixed",
-      "--r-right-base": "12px",
-      "--r-right-md": "20px",
-      bottom: "24px",
-      zIndex: "60",
-      alignItems: "center",
-      gap: "8px",
-      minHeight: "40px",
-      maxWidth: "min(360px, calc(100vw - 24px))",
-      paddingInline: "12px",
-      borderRadius: "var(--radius-md)",
-      background: "transparent",
-      color: palette.ink,
-      borderWidth: "1px",
-      borderColor: palette.hairlineStrong,
-      boxShadow: "0 18px 44px rgba(0, 0, 0, 0.34)"
-    } as React.CSSProperties}>
-          <span className="icedr-truncate" style={{
-        fontSize: "var(--text-ui-sm)",
-        fontWeight: "var(--font-weight-semibold)"
-      }}>
+      {feedback ? <div aria-live={feedback.tone === "error" ? "assertive" : "polite"} className="external-share-feedback" data-tone={feedback.tone} role={feedback.tone === "error" ? "alert" : "status"}>
+          <span className="external-share-feedback-icon" aria-hidden="true">
+            <LocalIcon name={feedback.tone === "error" ? "exclamation" : feedback.tone === "success" ? "tick" : "info"} size={17} />
+          </span>
+          <span className="external-share-feedback-text">
             {feedback.message}
           </span>
         </div> : null}

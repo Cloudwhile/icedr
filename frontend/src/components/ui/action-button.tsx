@@ -51,12 +51,12 @@ export function ActionButton({
       onPress={(event) => onClick?.(event)}
       style={{
         "--action-bg": primary ? palette.primary : palette.surface1,
-        "--action-border": primary ? palette.primaryHover : palette.hairline,
+        "--action-border": primary ? palette.primaryHover : palette.controlBorder,
         "--action-color": primary ? palette.onPrimary : palette.ink,
-        "--action-focus": palette.focusRing,
+        "--action-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         "--action-hover-bg": primary ? palette.primaryHover : palette.surface2,
         "--action-hover-border": primary ? palette.primaryHover : palette.hairlineStrong,
-        "--action-shadow": primary ? palette.shadowPopover : palette.shadowCard,
+        "--action-shadow": primary ? (palette.shadowButton ?? "var(--ui-shadow-xs)") : "none",
       } as CSSProperties}
       type={type}
       variant="ghost"

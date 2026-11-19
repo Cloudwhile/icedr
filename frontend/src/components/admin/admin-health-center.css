@@ -70,7 +70,7 @@
 
 .admin-health-overall[data-status="error"],
 .admin-health-status[data-status="error"] {
-  color: var(--ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-health-overall[data-status="warning"],
@@ -93,7 +93,7 @@
 }
 
 .admin-health-header strong[data-status="error"] {
-  color: var(--ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-health-stale,
@@ -113,13 +113,16 @@
 .admin-health-checks {
   border-top: 1px solid var(--ui-border-default);
   display: grid;
+  min-width: 0;
 }
 
 .admin-health-check {
   border-bottom: 1px solid var(--ui-border-subtle);
+  display: grid;
   gap: 12px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   min-width: 0;
-  padding: 12px 2px;
+  padding: 12px 4px;
 }
 
 .admin-health-check:last-child {
@@ -127,8 +130,11 @@
 }
 
 .admin-health-check-copy {
-  flex: 1 1 auto;
   min-width: 0;
+}
+
+.admin-health-check-copy small {
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-health-check-copy span {
@@ -141,21 +147,81 @@
   line-height: 1.5;
 }
 
+.admin-health-check-actions {
+  align-items: center;
+  display: inline-grid;
+  gap: 8px;
+  grid-template-columns: auto minmax(88px, auto);
+  justify-items: end;
+}
+
+.admin-health-check-buttons {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  min-width: 72px;
+  justify-content: flex-end;
+}
+
+.admin-health-check-buttons:empty {
+  min-width: 72px;
+}
+
 .admin-health-status {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border-radius: var(--radius-full);
+  display: inline-flex;
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-bold);
-  white-space: nowrap;
+  justify-content: center;
   line-height: 1.5;
+  min-height: 24px;
+  min-width: 88px;
+  padding: 0 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.admin-health-status[data-status="ok"] {
+  background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
+}
+
+.admin-health-status[data-status="warning"] {
+  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-surface));
+}
+
+.admin-health-status[data-status="error"] {
+  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
 }
 
 @media (max-width: 720px) {
-  .admin-health-header,
-  .admin-health-check {
+  .admin-health-header {
     align-items: flex-start;
     flex-wrap: wrap;
   }
 
+  .admin-health-check {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
   .admin-health-check-actions {
-    margin-left: 46px;
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .admin-health-check-buttons {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .admin-health-check-buttons:empty {
+    display: none;
   }
 }

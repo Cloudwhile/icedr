@@ -55,4 +55,43 @@ describe("theme tokens", () => {
     expect(contrastRatio(palette.onPrimary, palette.primary)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(palette.onPrimary, palette.primaryHover)).toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each(["light", "dark"] as const)("keeps %s semantic accent, status, and danger text tokens at AA contrast across surfaces", (mode) => {
+    const palette = palettes[mode];
+    const accentText = palette.primaryText!;
+    const dangerText = palette.dangerText!;
+    const warningText = palette.warningText!;
+    const successText = palette.successText!;
+    const infoText = palette.infoText!;
+
+    for (const surface of [palette.canvas, palette.surface1, palette.surface3, palette.selected]) {
+      expect(contrastRatio(accentText, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const surface of [palette.canvas, palette.surface1, palette.surface3, palette.overlay]) {
+      expect(contrastRatio(palette.subtle, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(dangerText, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(warningText, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(successText, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(infoText, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.controlBorder, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(palette.focusOutline!, surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("keeps dark surface elevation monotonically brighter from canvas to overlay", () => {
+    const dark = palettes.dark;
+    const ordered = [
+      dark.canvas,
+      dark.controlSurface,
+      dark.workspaceSurface,
+      dark.surface1,
+      dark.surface2,
+      dark.surface3,
+      dark.overlay,
+    ].map(relativeLuminance);
+
+    for (let index = 1; index < ordered.length; index += 1) {
+      expect(ordered[index]).toBeGreaterThan(ordered[index - 1]);
+    }
+  });
 });

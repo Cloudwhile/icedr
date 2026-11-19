@@ -73,7 +73,7 @@ export function DriveSearchBox({
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}
-          aria-controls={open ? listId : undefined}
+          aria-controls={open && visibleResults.length > 0 ? listId : undefined}
           aria-activedescendant={open && visibleResults.some((item) => item.id === activeResultId) ? `${listId}-${activeResultId}` : undefined}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
@@ -134,7 +134,7 @@ export function DriveSearchBox({
               <span>{trimmedQuery ? t("search.suggestions") : t("search.quickAccess")}</span>
               <span>{loading ? t("search.loading") : t("search.resultCount", { count: resultCount })}</span>
             </div>
-            <div className="drive-search-result-list" id={listId} role="listbox" aria-label={t("search.suggestions")}>
+            <div className="drive-search-result-list" id={listId} role={visibleResults.length > 0 ? "listbox" : undefined} aria-label={visibleResults.length > 0 ? t("search.suggestions") : undefined}>
               {visibleResults.length > 0 ? visibleResults.map((item) => (
                 <button
                   {...buttonTypeAttr}
@@ -206,7 +206,7 @@ export function DriveFilterPanel({
       <div className="drive-filter-panel">
         <div className="drive-filter-panel-head">
           <span>
-            <LocalIcon name="slider" size={15} />
+            <LocalIcon name="filter" size={15} />
             {t("app.filter")}
           </span>
           <ToolButton label={t("app.clear")} palette={palette} size="sm" onClick={onClear}>

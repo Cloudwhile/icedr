@@ -209,144 +209,148 @@ function DriveShareDialogContent({
       style={dialogVariables(palette)}
       themeMode={themeMode}
     >
-          <header className="drive-share-dialog-header">
-            <span className="drive-share-dialog-heading-icon" aria-hidden="true">
-              <LocalIcon name="share2" size={18} />
-            </span>
-            <span className="drive-share-dialog-heading-copy">
-              <span id="drive-share-dialog-title" className="drive-share-dialog-title icedr-truncate">
-                {created ? t("share.createdTitle") : t("share.createTitle")}
-              </span>
-              <span className="drive-share-dialog-subtitle icedr-truncate">
-                {created ? shareUrl : t("share.policyApplied")}
-              </span>
-            </span>
-            <button
-              {...buttonTypeAttr}
-              aria-label={t("app.close")}
-              autoFocus
-              className="drive-share-dialog-close"
-              disabled={creating}
-              onClick={() => {
-                if (!creating) closeShareDialog();
-              }}
-            >
-              <LocalIcon name="cross" size={16} />
-            </button>
-          </header>
+      <header className="drive-share-dialog-header">
+        <span className="drive-share-dialog-heading-icon" aria-hidden="true">
+          <LocalIcon name="share2" size={18} />
+        </span>
+        <span className="drive-share-dialog-heading-copy">
+          <span id="drive-share-dialog-title" className="drive-share-dialog-title icedr-truncate">
+            {created ? t("share.createdTitle") : t("share.createTitle")}
+          </span>
+          <span className="drive-share-dialog-subtitle icedr-truncate">
+            {created ? shareUrl : t("share.policyApplied")}
+          </span>
+        </span>
+        <button
+          {...buttonTypeAttr}
+          aria-label={t("app.close")}
+          autoFocus
+          className="drive-share-dialog-close"
+          disabled={creating}
+          onClick={() => {
+            if (!creating) closeShareDialog();
+          }}
+        >
+          <LocalIcon name="cross" size={16} />
+        </button>
+      </header>
 
-          {created ? (
-            <ShareCreatedPanel
-              onCopyFeedback={setCreateFeedback}
-              onOpenShare={() => router.push(routeShareUrl)}
-              palette={palette}
-              shareUrl={shareUrl}
-            />
-          ) : (
-            <div className="drive-share-dialog-body">
-              <ShareTargetSummary
-                collection={collection}
-                palette={palette}
-                shareItems={collection.itemCount}
-                totalSize={totalSize}
-              />
-              {policyLoadError ? (
-                <div className="drive-share-dialog-notice">
-                  <StatusPill palette={palette} tone="risk">
-                    {policyLoadError}
-                  </StatusPill>
-                </div>
-              ) : null}
-              <ShareOptions
-                allowDownload={allowDownload}
-                allowPreview={allowPreview}
-                expiryDays={expiryDays}
-                expiryError={expiryError}
-                maxDays={maxExpiresDays}
-                onToggleDownload={() => setAllowDownload((value) => !value)}
-                onTogglePreview={() => setAllowPreview((value) => !value)}
-                palette={palette}
-                remark={remark}
-                setExpiryDays={setExpiryDaysInput}
-                setRemark={setRemark}
-              />
-              {collection.folderRoot ? (
-                <section className="drive-share-scope">
-                  <span className="drive-share-section-label">{t("share.visibleScope")}</span>
-                  <ShareScopePicker
-                    mode={folderVisibility}
-                    onModeChange={(nextMode) => {
-                      setFolderVisibility(nextMode);
-                      if (nextMode === "selected-items") setSelectedMemberIds([]);
-                    }}
-                    onSelectedIdsChange={setSelectedMemberIds}
-                    palette={palette}
-                    rootFolder={collection.folderRoot}
-                    selectedIds={selectedMemberIds}
-                    sourceItems={sourceItems}
-                    treeAriaDescribedBy={
-                      collection.isValid ? undefined : shareScopeErrorId
-                    }
-                    treeAriaInvalid={!collection.isValid}
-                  />
-                  {!collection.isValid ? (
-                    <span
-                      className="drive-share-scope-error"
-                      id={shareScopeErrorId}
-                      role="alert"
-                    >
-                      {t("share.selectAtLeastOneItem")}
-                    </span>
-                  ) : null}
-                </section>
-              ) : collection.mode !== "single-file" ? (
-                <ShareCollectionList collection={collection} locale={locale} palette={palette} sourceItems={sourceItems} />
-              ) : null}
-            </div>
-          )}
-
-          {createFeedback ? (
-            <div className="drive-share-dialog-feedback">
-              <StatusPill palette={palette} tone={created ? "accent" : "risk"}>
-                {createFeedback}
+      {created ? (
+        <ShareCreatedPanel shareUrl={shareUrl} />
+      ) : (
+        <div className="drive-share-dialog-body">
+          <ShareTargetSummary
+            collection={collection}
+            palette={palette}
+            shareItems={collection.itemCount}
+            totalSize={totalSize}
+          />
+          {policyLoadError ? (
+            <div className="drive-share-dialog-notice">
+              <StatusPill palette={palette} tone="risk">
+                {policyLoadError}
               </StatusPill>
             </div>
           ) : null}
+          <ShareOptions
+            allowDownload={allowDownload}
+            allowPreview={allowPreview}
+            expiryDays={expiryDays}
+            expiryError={expiryError}
+            maxDays={maxExpiresDays}
+            onToggleDownload={() => setAllowDownload((value) => !value)}
+            onTogglePreview={() => setAllowPreview((value) => !value)}
+            palette={palette}
+            remark={remark}
+            setExpiryDays={setExpiryDaysInput}
+            setRemark={setRemark}
+          />
+          {collection.folderRoot ? (
+            <section className="drive-share-scope">
+              <span className="drive-share-section-label">{t("share.visibleScope")}</span>
+              <ShareScopePicker
+                mode={folderVisibility}
+                onModeChange={(nextMode) => {
+                  setFolderVisibility(nextMode);
+                  if (nextMode === "selected-items") setSelectedMemberIds([]);
+                }}
+                onSelectedIdsChange={setSelectedMemberIds}
+                palette={palette}
+                rootFolder={collection.folderRoot}
+                selectedIds={selectedMemberIds}
+                sourceItems={sourceItems}
+                treeAriaDescribedBy={
+                  collection.isValid ? undefined : shareScopeErrorId
+                }
+                treeAriaInvalid={!collection.isValid}
+              />
+              {!collection.isValid ? (
+                <span
+                  className="drive-share-scope-error"
+                  id={shareScopeErrorId}
+                  role="alert"
+                >
+                  {t("share.selectAtLeastOneItem")}
+                </span>
+              ) : null}
+            </section>
+          ) : collection.mode !== "single-file" ? (
+            <ShareCollectionList collection={collection} locale={locale} palette={palette} sourceItems={sourceItems} />
+          ) : null}
+        </div>
+      )}
 
-          <footer className="drive-share-dialog-footer">
-            {created ? (
-              <>
-                <ToolButton label={t("actions.copyLink")} onClick={() => void copyShareLink(shareUrl, t, setCreateFeedback)} palette={palette}>
-                  <LocalIcon name="copy" size={17} />
-                </ToolButton>
-                <ActionButton icon={<LocalIcon name="visible" size={17} />} onClick={() => router.push(routeShareUrl)} palette={palette} tone="primary">
-                  {t("share.openLink")}
-                </ActionButton>
-              </>
-            ) : (
-              <>
-                <ToolButton showLabel
-                  disabled={creating}
-                  label={t("share.cancel")}
-                  onClick={() => {
-                    if (!creating) closeShareDialog();
-                  }}
-                  palette={palette}
-                >
-                  <LocalIcon name="cross" size={17} />
-                </ToolButton>
-                <ActionButton
-                  disabled={creating || !collection.isValid || expiryValidation.value === null}
-                  icon={creating ? <LoadingSpinner palette={palette} size={14} /> : <LocalIcon name="link" size={17} />}
-                  onClick={createShare}
-                  palette={palette}
-                  tone="primary"
-                >
-                  {creating ? t("share.creating") : t("share.createLink")}
-                </ActionButton>
-              </>
-            )}
-          </footer>
+      {createFeedback ? (
+        <div className="drive-share-dialog-feedback">
+          <StatusPill palette={palette} tone={created ? "accent" : "risk"}>
+            {createFeedback}
+          </StatusPill>
+        </div>
+      ) : null}
+
+      <footer className="drive-share-dialog-footer">
+        {created ? (
+          <>
+            <ActionButton
+              icon={<LocalIcon name="visible" size={17} />}
+              onClick={() => router.push(routeShareUrl)}
+              palette={palette}
+              tone="surface"
+            >
+              {t("share.openLink")}
+            </ActionButton>
+            <ActionButton
+              icon={<LocalIcon name="copy" size={17} />}
+              onClick={() => void copyShareLink(shareUrl, t, setCreateFeedback)}
+              palette={palette}
+              tone="primary"
+            >
+              {t("actions.copyLink")}
+            </ActionButton>
+          </>
+        ) : (
+          <>
+            <ToolButton
+              showLabel
+              disabled={creating}
+              label={t("share.cancel")}
+              onClick={() => {
+                if (!creating) closeShareDialog();
+              }}
+              palette={palette}
+            />
+            <ActionButton
+              disabled={creating || !collection.isValid || expiryValidation.value === null}
+              icon={creating ? <LoadingSpinner palette={palette} size={14} /> : <LocalIcon name="link" size={17} />}
+              onClick={createShare}
+              palette={palette}
+              tone="primary"
+            >
+              {creating ? t("share.creating") : t("share.createLink")}
+            </ActionButton>
+          </>
+        )}
+      </footer>
     </AppDialogShell>
   );
 }
@@ -514,14 +518,8 @@ function ShareCollectionList({
 }
 
 function ShareCreatedPanel({
-  onCopyFeedback,
-  onOpenShare,
-  palette,
   shareUrl,
 }: {
-  onCopyFeedback: (message: string | null) => void;
-  onOpenShare: () => void;
-  palette: Palette;
   shareUrl: string;
 }) {
   const t = useTranslations();
@@ -536,14 +534,7 @@ function ShareCreatedPanel({
       </div>
       <div className="drive-share-link-field">
         <span className="icedr-truncate">{shareUrl}</span>
-        <ToolButton label={t("actions.copyLink")} onClick={() => void copyShareLink(shareUrl, t, onCopyFeedback)} palette={palette} size="sm">
-          <LocalIcon name="copy" size={16} />
-        </ToolButton>
       </div>
-      <button {...buttonTypeAttr} className="drive-share-open-inline" onClick={onOpenShare}>
-        <span>{t("share.openLink")}</span>
-        <LocalIcon name="arrow_right" size={15} />
-      </button>
     </div>
   );
 }
@@ -570,7 +561,7 @@ function ShareOptionToggle({
       onClick={onToggle}
       style={
         {
-          "--share-option-focus": palette.focusRing,
+          "--share-option-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         } as CSSProperties
       }
     >
@@ -784,7 +775,7 @@ function getFolderShareRootId({
 
 function getShareModeIcon(mode: RegisteredShareMode): LocalIconName {
   if (mode === "folder") return "folder";
-  if (mode === "multi-file") return "list";
+  if (mode === "multi-file") return "files";
   return "link";
 }
 
@@ -798,13 +789,14 @@ function dialogVariables(palette: Palette) {
     "--share-dialog-border-strong": palette.hairlineStrong,
     "--share-dialog-canvas": palette.canvas,
     "--share-dialog-danger": palette.danger,
-    "--share-dialog-focus": palette.focusRing,
+    "--share-dialog-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
     "--share-dialog-muted": palette.muted,
+    "--share-dialog-on-accent": palette.onPrimary,
     "--share-dialog-selected": palette.selected,
+    "--share-dialog-shadow": palette.shadowDialog,
     "--share-dialog-subtle": palette.subtle,
     "--share-dialog-surface": palette.surface1,
     "--share-dialog-surface-2": palette.surface2,
-    "--share-dialog-shadow": palette.shadowDialog,
     "--share-dialog-text": palette.ink,
   } as CSSProperties;
 }

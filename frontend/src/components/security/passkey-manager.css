@@ -30,11 +30,13 @@
   min-width: 0;
 }
 
-.drive-security-section-header > div:first-child {
+.drive-security-section-header > div:first-child,
+.drive-security-section-header > div:first-child h3 {
   color: var(--drive-ui-ink);
   font-size: var(--text-ui-sm);
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
+  margin: 0;
 }
 
 .drive-security-section-header > div:first-child svg {
@@ -84,6 +86,7 @@
   color: var(--drive-ui-ink);
   /* Preserve this fixed display/counter size to avoid changing its layout. */
   font-size: 18px;
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
 }
@@ -100,7 +103,7 @@
 }
 
 .drive-security-policy[data-tone="risk"] strong {
-  color: var(--drive-ui-danger);
+  color: var(--drive-ui-danger-text);
 }
 
 .drive-auth-method-list {
@@ -178,7 +181,7 @@
 }
 
 .drive-auth-method-state[data-enabled="true"] {
-  color: var(--drive-ui-success);
+  color: var(--drive-ui-success-text);
 }
 
 .drive-passkey-manager-actions,
@@ -202,11 +205,11 @@
 }
 
 .drive-passkey-manager-status[data-tone="secure"] {
-  color: var(--drive-ui-success);
+  color: var(--drive-ui-success-text);
 }
 
 .drive-passkey-manager-status[data-tone="risk"] {
-  color: var(--drive-ui-danger);
+  color: var(--drive-ui-danger-text);
 }
 
 .drive-passkey-table {
@@ -217,7 +220,7 @@
 .drive-passkey-row {
   display: grid;
   gap: 14px;
-  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, 0.8fr) minmax(190px, 1fr) 70px;
+  grid-template-columns: minmax(210px, 1.2fr) minmax(150px, 0.8fr) minmax(190px, 1fr) auto;
 }
 
 .drive-passkey-table-header {
@@ -403,7 +406,7 @@
   }
 
   .drive-passkey-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .drive-passkey-storage-cell,
@@ -413,8 +416,11 @@
 
   .drive-passkey-row-actions {
     align-self: start;
-    grid-column: 2;
-    grid-row: 1;
+    flex-wrap: wrap;
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+    padding-left: 43px;
   }
 
   .drive-recovery-manager-row {

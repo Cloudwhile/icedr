@@ -1,5 +1,7 @@
 .admin-shell .drive-audit-module {
   gap: 16px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .admin-shell .drive-audit-filter-panel {
@@ -10,6 +12,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  max-width: 100%;
+  min-width: 0;
   padding: 17px 18px 18px;
   transition: border-color 180ms var(--drive-ui-ease), box-shadow 180ms var(--drive-ui-ease), transform 180ms var(--drive-ui-ease);
 }
@@ -41,7 +45,7 @@
 }
 
 .admin-shell .drive-audit-filter-title svg {
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
 }
 
 .admin-shell .drive-audit-filter-title small {
@@ -51,6 +55,7 @@
   color: var(--ui-text-secondary);
   flex: 0 0 auto;
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 16px);
   padding: 2px 7px;
@@ -59,6 +64,7 @@
 .admin-shell .drive-audit-filter-actions {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -67,6 +73,7 @@
   display: grid;
   gap: 12px 16px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
 }
 
 .admin-shell .drive-audit-filter[data-wide="true"] {
@@ -80,6 +87,7 @@
   min-width: 0;
 }
 
+.admin-shell .drive-audit-filter > label,
 .admin-shell .drive-audit-filter > span:first-child {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
@@ -89,8 +97,8 @@
 
 .admin-shell .drive-audit-filter .icedr-app-select-shell,
 .admin-shell .drive-audit-filter .icedr-app-input {
-  background: var(--ui-surface);
-  border-color: var(--ui-border-default);
+  background: var(--ui-control-surface);
+  border-color: var(--ui-control-border);
   box-shadow: none;
   min-height: 38px;
 }
@@ -109,11 +117,13 @@
 
 .admin-shell .drive-audit-filter .icedr-app-select-shell:focus-within,
 .admin-shell .drive-audit-filter .icedr-app-input:focus-within {
-  border-color: color-mix(in srgb, var(--ui-accent) 42%, var(--ui-border-default));
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-focus-ring) 28%, transparent);
+  border-color: var(--ui-focus-outline);
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -1px;
 }
 
 .admin-shell .drive-audit-split {
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -122,6 +132,8 @@
   background: var(--ui-surface);
   border-color: var(--ui-border-default);
   box-shadow: var(--ui-shadow-card);
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -156,6 +168,7 @@
   display: flex;
   flex-wrap: wrap;
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   gap: 8px 14px;
   min-width: 0;
@@ -188,14 +201,25 @@
   background: var(--ui-surface);
 }
 
+.admin-shell .drive-audit-table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.admin-shell .drive-audit-table-scroll:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
+}
+
 .admin-shell .drive-audit-pagination {
   background: var(--ui-surface-subtle);
   padding: 10px 20px 12px;
 }
 
 .admin-shell .drive-audit-pagination .icedr-app-select-shell {
-  background: var(--ui-surface);
-  border-color: var(--ui-border-default);
+  background: var(--ui-control-surface);
+  border-color: var(--ui-control-border);
   min-height: 34px;
 }
 
@@ -211,54 +235,105 @@
   width: 34px;
 }
 
-.admin-shell .drive-audit-table .drive-module-table-head,
-.admin-shell .drive-audit-table .drive-module-table-row {
-  gap: 14px;
-  grid-template-columns:
-    132px
-    minmax(186px, 0.9fr)
-    minmax(138px, 0.62fr)
-    minmax(150px, 0.68fr)
-    minmax(190px, 1fr)
-    minmax(150px, 360px)
-    92px;
-  min-width: 1380px;
+.admin-shell table.admin-audit-table {
+  border-collapse: collapse;
+  display: table;
+  min-width: 880px;
+  table-layout: fixed;
+  width: 100%;
 }
 
-.admin-shell .drive-audit-table .drive-module-table-head {
+.admin-shell table.admin-audit-table thead {
+  display: table-header-group;
+  inset-block-start: 0;
+  position: sticky;
+  z-index: 1;
+}
+
+.admin-shell table.admin-audit-table tbody {
+  display: table-row-group;
+}
+
+.admin-shell table.admin-audit-table tr.drive-module-table-head,
+.admin-shell table.admin-audit-table tr.drive-module-table-row {
+  border-bottom: 0;
+  display: table-row;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.admin-shell table.admin-audit-table th,
+.admin-shell table.admin-audit-table td {
+  border-bottom: 1px solid var(--ui-border-subtle);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-shell table.admin-audit-table th:first-child,
+.admin-shell table.admin-audit-table td:first-child {
+  padding-left: 20px;
+}
+
+.admin-shell table.admin-audit-table th:last-child,
+.admin-shell table.admin-audit-table td:last-child {
+  padding-right: 20px;
+}
+
+.admin-shell table.admin-audit-table th {
   background: var(--ui-surface-subtle);
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0;
-  min-height: 40px;
-  padding-inline: 20px;
-  text-transform: none;
   line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
 }
 
-.admin-shell .drive-audit-table .drive-module-table-row {
-  min-height: 66px;
-  padding: 9px 20px;
+.admin-shell table.admin-audit-table th:nth-child(1) { width: 13%; }
+.admin-shell table.admin-audit-table th:nth-child(2) { width: 19%; }
+.admin-shell table.admin-audit-table th:nth-child(3) { width: 14%; }
+.admin-shell table.admin-audit-table th:nth-child(4) { width: 14%; }
+.admin-shell table.admin-audit-table th:nth-child(5) { width: 18%; }
+.admin-shell table.admin-audit-table th:nth-child(6) { width: 13%; }
+.admin-shell table.admin-audit-table th:nth-child(7) { width: 9%; }
+
+.admin-shell table.admin-audit-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .admin-shell .drive-audit-row {
   background: var(--ui-surface);
-  box-shadow: inset 3px 0 0 transparent;
-  transition: background-color 160ms var(--drive-ui-ease), box-shadow 160ms var(--drive-ui-ease), transform 160ms var(--drive-ui-ease);
+  transition: background-color 160ms var(--drive-ui-ease);
 }
 
 .admin-shell .drive-audit-row:hover {
   background: var(--ui-surface-subtle);
+}
+
+.admin-shell .drive-audit-row td:first-child {
+  box-shadow: inset 3px 0 0 transparent;
+}
+
+.admin-shell .drive-audit-row:hover td:first-child {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-accent) 48%, transparent);
 }
 
-.admin-shell .drive-audit-row[data-result="failed"] {
+.admin-shell .drive-audit-row[data-result="failed"] td:first-child {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-danger) 38%, transparent);
 }
 
 .admin-shell .drive-audit-row[data-result="failed"]:hover {
   background: color-mix(in srgb, var(--ui-danger) 6%, var(--ui-surface));
+}
+
+.admin-shell .drive-audit-row[data-result="failed"]:hover td:first-child {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-danger) 58%, transparent);
 }
 
@@ -286,7 +361,7 @@
 .admin-shell .drive-audit-actor-cell {
   align-items: center;
   display: flex;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -295,14 +370,13 @@
   background: var(--ui-selection);
   border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
   border-radius: 50%;
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
   display: inline-flex;
   flex: 0 0 auto;
-  box-shadow: var(--ui-shadow-card);
-  height: 34px;
+  height: 32px;
   justify-content: center;
   overflow: hidden;
-  width: 34px;
+  width: 32px;
 }
 
 .admin-shell .drive-audit-actor-avatar img {
@@ -323,13 +397,13 @@
 .admin-shell .drive-audit-actor-avatar[data-actor="visitor"] {
   background: color-mix(in srgb, var(--ui-info) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-info) 28%, var(--ui-border-default));
-  color: var(--drive-ui-info);
+  color: var(--ui-info-text);
 }
 
 .admin-shell .drive-audit-actor-avatar[data-actor="account"] {
   background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-success) 28%, var(--ui-border-default));
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-shell .drive-audit-actor-avatar[data-actor="system"] {
@@ -341,17 +415,18 @@
 .admin-shell .drive-audit-actor-avatar[data-tone="danger"] {
   background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border-default));
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-shell .drive-audit-actor-avatar[data-tone="green"] {
   background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-success) 28%, var(--ui-border-default));
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-shell .drive-audit-actor-cell .drive-module-row-copy {
   gap: 2px;
+  min-width: 0;
 }
 
 .admin-shell .drive-audit-actor-cell .drive-module-row-title {
@@ -393,6 +468,7 @@
 
 .admin-shell .drive-audit-content-cell {
   color: var(--ui-text-primary);
+  display: block;
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 18px);
@@ -413,7 +489,7 @@
   line-height: max(1.5em, 17px);
   max-width: 100%;
   min-width: 0;
-  padding: 4px 9px;
+  padding: 4px 8px;
 }
 
 .admin-shell .drive-audit-ip-cell svg {
@@ -422,13 +498,14 @@
 }
 
 .admin-shell .drive-audit-ip-cell .icedr-truncate {
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-shell .drive-audit-ip-cell[data-empty="true"] {
-  color: var(--ui-text-disabled);
+  color: var(--ui-text-tertiary);
 }
 
 .admin-shell .drive-audit-table .icedr-status-pill {
@@ -453,26 +530,26 @@
   min-width: 0;
   overflow: hidden;
   padding: 3px 9px 3px 6px;
-  transition: background-color 160ms var(--drive-ui-ease), border-color 160ms var(--drive-ui-ease), color 160ms var(--drive-ui-ease), transform 160ms var(--drive-ui-ease);
+  transition: background-color 160ms var(--drive-ui-ease), border-color 160ms var(--drive-ui-ease), color 160ms var(--drive-ui-ease);
   width: min(100%, max-content);
 }
 
 .admin-shell .drive-audit-action-cell[data-tone="accent"] {
   background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-border-default));
-  color: var(--drive-ui-blue-600);
+  color: var(--ui-accent-text);
 }
 
 .admin-shell .drive-audit-action-cell[data-tone="secure"] {
   background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-success) 28%, var(--ui-border-default));
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text);
 }
 
 .admin-shell .drive-audit-action-cell[data-tone="risk"] {
   background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
   border-color: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border-default));
-  color: var(--drive-ui-danger);
+  color: var(--ui-danger-text);
 }
 
 .admin-shell .drive-audit-action-icon {
@@ -506,17 +583,6 @@
   display: none;
 }
 
-@media (max-width: 1280px) {
-  .admin-shell .drive-audit-filter-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .admin-shell .drive-audit-table .drive-module-table-head,
-  .admin-shell .drive-audit-table .drive-module-table-row {
-    min-width: 1380px;
-  }
-}
-
 @media (max-width: 820px) {
   .admin-shell .drive-audit-filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -524,6 +590,63 @@
 
   .admin-shell .drive-audit-filter[data-wide="true"] {
     grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 780px) {
+  .admin-shell .drive-audit-table-scroll {
+    overflow-x: visible;
+    padding: 12px;
+  }
+
+  .admin-shell table.admin-audit-table,
+  .admin-shell table.admin-audit-table tbody {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .admin-shell table.admin-audit-table thead {
+    /* MANDATORY: Hide column header from layout and screen readers. */
+    display: none;
+  }
+
+  .admin-shell table.admin-audit-table tr.drive-module-table-row {
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border-default);
+    border-radius: var(--radius-md);
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .admin-shell table.admin-audit-table td,
+  .admin-shell table.admin-audit-table td:first-child,
+  .admin-shell table.admin-audit-table td:last-child {
+    border-bottom: 0;
+    box-shadow: none;
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .admin-shell table.admin-audit-table td::before {
+    color: var(--ui-text-secondary);
+    content: attr(data-label);
+    display: block;
+    font-size: var(--text-ui-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.5;
+  }
+
+  .admin-shell .drive-audit-ip-cell .icedr-truncate,
+  .admin-shell .drive-audit-content-cell {
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
   }
 }
 
@@ -547,13 +670,14 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 8px;
-    padding-block: 10px;
+    padding: 10px 14px;
   }
 
   .admin-shell .drive-audit-pagination {
     align-items: flex-start;
     flex-direction: column;
     gap: 9px;
+    padding-inline: 14px;
   }
 
   .admin-shell .drive-audit-pagination .icedr-app-pagination-controls {

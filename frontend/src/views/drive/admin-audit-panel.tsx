@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -52,6 +53,7 @@ export type AdminAuditPanelProps = {
   palette: Palette;
   refreshing?: boolean;
   scope: AdminScope;
+  showHeaderRefresh?: boolean;
   stale?: boolean;
   workspaces?: ReadonlyArray<Pick<WorkspaceResponse, "id" | "name">>;
 };
@@ -71,12 +73,14 @@ export function AdminAuditPanel({
   palette,
   refreshing,
   scope,
+  showHeaderRefresh = true,
   stale,
   workspaces = [],
 }: AdminAuditPanelProps) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
   const timeZone = useTimeZone();
+  const filterIdPrefix = useId();
   const committedQuery = filters.query ?? "";
   const committedIpAddress = filters.ipAddress ?? "";
   const [textDraft, setTextDraft] = useState(() => ({
@@ -234,7 +238,7 @@ export function AdminAuditPanel({
       >
         <div className="drive-audit-filter-panel-header">
           <div className="drive-audit-filter-title">
-            <LocalIcon name="slider" size={17} />
+            <LocalIcon name="filter" size={17} />
             <span className="icedr-truncate">{t("audit.filters")}</span>
             <small>
               {t("audit.activeFiltersValue", {
@@ -259,10 +263,10 @@ export function AdminAuditPanel({
         </div>
 
         <div className="drive-audit-filter-grid">
-          <AuditFilter label={t("audit.actor") }>
+          <AuditFilter htmlFor={`${filterIdPrefix}-actor`} label={t("audit.actor")}>
             <AppSelect
-              aria-label={t("audit.actor")}
               disabled={disabled}
+              id={`${filterIdPrefix}-actor`}
               options={actorOptions}
               palette={palette}
               value={filters.actor ?? "all"}
@@ -273,10 +277,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.actionType")}>
+          <AuditFilter htmlFor={`${filterIdPrefix}-action`} label={t("audit.actionType")}>
             <AppSelect
-              aria-label={t("audit.actionType")}
               disabled={disabled}
+              id={`${filterIdPrefix}-action`}
               options={actionOptions}
               palette={palette}
               value={filters.action ?? "all"}
@@ -285,10 +289,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.resourceType")}>
+          <AuditFilter htmlFor={`${filterIdPrefix}-resource`} label={t("audit.resourceType")}>
             <AppSelect
-              aria-label={t("audit.resourceType")}
               disabled={disabled}
+              id={`${filterIdPrefix}-resource`}
               options={resourceOptions}
               palette={palette}
               value={filters.resourceType ?? "all"}
@@ -301,10 +305,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.result")}>
+          <AuditFilter htmlFor={`${filterIdPrefix}-result`} label={t("audit.result")}>
             <AppSelect
-              aria-label={t("audit.result")}
               disabled={disabled}
+              id={`${filterIdPrefix}-result`}
               options={resultOptions}
               palette={palette}
               value={filters.result ?? "all"}
@@ -315,10 +319,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("filters.sort")} wide>
+          <AuditFilter htmlFor={`${filterIdPrefix}-sort`} label={t("filters.sort")} wide>
             <AppSelect
-              aria-label={t("filters.sort")}
               disabled={disabled}
+              id={`${filterIdPrefix}-sort`}
               options={sortOptions}
               palette={palette}
               value={`${filters.sortBy}:${filters.sortDirection}`}
@@ -332,10 +336,10 @@ export function AdminAuditPanel({
               }}
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.createdFrom")}>
+          <AuditFilter htmlFor={`${filterIdPrefix}-created-from`} label={t("audit.createdFrom")}>
             <AppInput
-              aria-label={t("audit.createdFrom")}
               disabled={disabled}
+              id={`${filterIdPrefix}-created-from`}
               palette={palette}
               type="datetime-local"
               value={formatZonedDateTimeLocal(filters.createdFrom, timeZone)}
@@ -349,10 +353,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.createdTo")}>
+          <AuditFilter htmlFor={`${filterIdPrefix}-created-to`} label={t("audit.createdTo")}>
             <AppInput
-              aria-label={t("audit.createdTo")}
               disabled={disabled}
+              id={`${filterIdPrefix}-created-to`}
               palette={palette}
               type="datetime-local"
               value={formatZonedDateTimeLocal(filters.createdTo, timeZone)}
@@ -366,10 +370,10 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.keyword")} wide>
+          <AuditFilter htmlFor={`${filterIdPrefix}-keyword`} label={t("audit.keyword")} wide>
             <AppInput
-              aria-label={t("audit.keyword")}
               disabled={disabled}
+              id={`${filterIdPrefix}-keyword`}
               palette={palette}
               placeholder={t("audit.keywordPlaceholder")}
               value={textDraft.query}
@@ -381,12 +385,15 @@ export function AdminAuditPanel({
               }
             />
           </AuditFilter>
-          <AuditFilter label={t("audit.ipAddress")} wide>
+          <AuditFilter htmlFor={`${filterIdPrefix}-ip`} label={t("audit.ipAddress")} wide>
             <AppInput
-              aria-label={t("audit.ipAddress")}
+              autoCapitalize="none"
+              autoCorrect="off"
               disabled={disabled}
+              id={`${filterIdPrefix}-ip`}
               palette={palette}
               placeholder={t("audit.ipPlaceholder")}
+              spellCheck={false}
               value={textDraft.ipAddress}
               onChange={(event) =>
                 setTextDraft((current) => ({
@@ -406,20 +413,22 @@ export function AdminAuditPanel({
         >
           <header className="drive-module-panel-header">
             <div>
-              <LocalIcon name="shield" size={16} />
+              <LocalIcon name="audit" size={16} />
               <span className="icedr-truncate">{t("audit.title")}</span>
             </div>
-            <div className="drive-module-panel-header-trailing">
-              <ToolButton
-                disabled={Boolean(refreshing)}
-                isPending={refreshing}
-                label={t("actions.refresh")}
-                palette={palette}
-                onClick={onRefresh}
-              >
-                <LocalIcon name="refresh" size={16} />
-              </ToolButton>
-            </div>
+            {showHeaderRefresh ? (
+              <div className="drive-module-panel-header-trailing">
+                <ToolButton
+                  disabled={Boolean(refreshing)}
+                  isPending={refreshing}
+                  label={t("actions.refresh")}
+                  palette={palette}
+                  onClick={onRefresh}
+                >
+                  <LocalIcon name="refresh" size={16} />
+                </ToolButton>
+              </div>
+            ) : null}
           </header>
           <div className="drive-audit-table-toolbar">
             <div className="drive-audit-table-summary">
@@ -470,35 +479,29 @@ export function AdminAuditPanel({
             </div>
           ) : null}
 
-          <div
-            className="drive-module-table drive-audit-table"
-            role="table"
-            aria-label={t("audit.tableLabel")}
-            aria-rowcount={data ? data.total + 1 : undefined}
-            aria-colcount={7}
-          >
-            {initialLoading && !data ? (
+          {initialLoading && !data ? (
+            <div className="drive-module-table drive-audit-table">
               <LdrsLoadingState
                 compact
                 label={t("audit.loading")}
                 minHeight={180}
                 palette={palette}
               />
-            ) : (
-              <AuditTable
-                activeFilterCount={activeFilterCount}
-                data={data}
-                locale={locale}
-                onFirstPage={() => onFiltersChange({ ...filters, offset: 0 })}
-                onRefresh={onRefresh}
-                onResetFilters={resetFilters}
-                palette={palette}
-                refreshing={Boolean(refreshing)}
-                timeZone={timeZone}
-                t={t}
-              />
-            )}
-          </div>
+            </div>
+          ) : (
+            <AuditTable
+              activeFilterCount={activeFilterCount}
+              data={data}
+              locale={locale}
+              onFirstPage={() => onFiltersChange({ ...filters, offset: 0 })}
+              onRefresh={onRefresh}
+              onResetFilters={resetFilters}
+              palette={palette}
+              refreshing={Boolean(refreshing)}
+              timeZone={timeZone}
+              t={t}
+            />
+          )}
           <AppPagination
             className="drive-audit-pagination"
             disabled={disabled}
@@ -540,18 +543,20 @@ export function AdminAuditPanel({
 
 function AuditFilter({
   children,
+  htmlFor,
   label,
   wide,
 }: {
   children: React.ReactNode;
+  htmlFor: string;
   label: string;
   wide?: boolean;
 }) {
   return (
-    <label className="drive-audit-filter" data-wide={wide ? "true" : undefined}>
-      <span>{label}</span>
+    <div className="drive-audit-filter" data-wide={wide ? "true" : undefined}>
+      <label htmlFor={htmlFor}>{label}</label>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -592,49 +597,64 @@ function AuditTable({
         ? t("audit.noMatchesHint")
         : t("audit.emptyHint");
     return (
-      <div className="drive-module-empty">
-        <span className="drive-module-empty-icon">
-          <LocalIcon name="shield" size={24} />
-        </span>
-        <span>{title}</span>
-        <span>{hint}</span>
-        <ToolButton showLabel
-          disabled={refreshing}
-          isPending={refreshing}
-          label={t(hasMoreRecords ? "pagination.first" : activeFilterCount > 0 ? "audit.resetFilters" : "actions.refresh")}
-          onClick={hasMoreRecords ? onFirstPage : activeFilterCount > 0 ? onResetFilters : onRefresh}
-          palette={palette}
-          visual="surface"
-        >
-          <LocalIcon name={hasMoreRecords ? "arrow_left" : activeFilterCount > 0 ? "cross" : "refresh"} size={16} />
-        </ToolButton>
+      <div className="drive-module-table drive-audit-table">
+        <div className="drive-module-empty">
+          <span className="drive-module-empty-icon">
+            <LocalIcon name="audit" size={24} />
+          </span>
+          <span>{title}</span>
+          <span>{hint}</span>
+          <ToolButton showLabel
+            disabled={refreshing}
+            isPending={refreshing}
+            label={t(hasMoreRecords ? "pagination.first" : activeFilterCount > 0 ? "audit.resetFilters" : "actions.refresh")}
+            onClick={hasMoreRecords ? onFirstPage : activeFilterCount > 0 ? onResetFilters : onRefresh}
+            palette={palette}
+            visual="surface"
+          >
+            <LocalIcon name={hasMoreRecords ? "arrow_left" : activeFilterCount > 0 ? "undo" : "refresh"} size={16} />
+          </ToolButton>
+        </div>
       </div>
     );
   }
 
   return (
-    <>
-      <div className="drive-module-table-head" role="row" aria-rowindex={1}>
-        <span role="columnheader">{t("files.modified")}</span>
-        <span role="columnheader">{t("audit.actor")}</span>
-        <span role="columnheader">{t("audit.actionType")}</span>
-        <span role="columnheader">{t("audit.resource")}</span>
-        <span role="columnheader">{t("audit.actionContent")}</span>
-        <span role="columnheader">{t("audit.ipAddress")}</span>
-        <span role="columnheader">{t("audit.result")}</span>
-      </div>
-      {rows.map((row, index) => (
-        <AuditRow
-          key={row.id}
-          locale={locale}
-          palette={palette}
-          row={row}
-          rowIndex={(data?.offset ?? 0) + index + 2}
-          timeZone={timeZone}
-          t={t}
-        />
-      ))}
-    </>
+    <div
+      aria-label={t("audit.tableLabel")}
+      className="drive-audit-table-scroll"
+      role="region"
+      tabIndex={0}
+    >
+      <table
+        aria-label={t("audit.tableLabel")}
+        className="drive-module-table drive-audit-table admin-audit-table"
+      >
+        <thead>
+          <tr className="drive-module-table-head">
+            <th scope="col">{t("files.modified")}</th>
+            <th scope="col">{t("audit.actor")}</th>
+            <th scope="col">{t("audit.actionType")}</th>
+            <th scope="col">{t("audit.resource")}</th>
+            <th scope="col">{t("audit.actionContent")}</th>
+            <th scope="col">{t("audit.ipAddress")}</th>
+            <th scope="col">{t("audit.result")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <AuditRow
+              key={row.id}
+              locale={locale}
+              palette={palette}
+              row={row}
+              timeZone={timeZone}
+              t={t}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -642,14 +662,12 @@ function AuditRow({
   locale,
   palette,
   row,
-  rowIndex,
   timeZone,
   t,
 }: {
   locale: Locale;
   palette: Palette;
   row: AdminAuditEventResponse;
-  rowIndex: number;
   timeZone?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
@@ -662,80 +680,92 @@ function AuditRow({
   const failed = row.result === "failed";
 
   return (
-    <div
+    <tr
       className="drive-module-table-row drive-audit-row"
       data-result={row.result}
-      role="row"
-      aria-rowindex={rowIndex}
     >
-      <time
-        role="cell" className="drive-audit-time-cell"
-        dateTime={row.createdAt}
-        title={formatAbsoluteDate(row.createdAt, locale, timeZone)}
-      >
-        <span className="icedr-truncate">{timeParts.date}</span>
-        <span className="icedr-truncate">{timeParts.time}</span>
-      </time>
-      <div role="cell" className="drive-audit-actor-cell">
-        <span
-          className="drive-audit-actor-avatar"
-          data-actor={row.actor}
-          data-tone={failed ? "danger" : undefined}
+      <td data-label={t("files.modified")}>
+        <time
+          className="drive-audit-time-cell"
+          dateTime={row.createdAt}
+          title={formatAbsoluteDate(row.createdAt, locale, timeZone)}
         >
-          {actor.initials ? (
-            <span>{actor.initials}</span>
-          ) : (
-            <LocalIcon name={actor.icon} size={17} />
-          )}
-        </span>
-        <div className="drive-module-row-copy">
-          <span className="drive-module-row-title icedr-truncate">
-            {actor.name}
+          <span className="icedr-truncate">{timeParts.date}</span>
+          <span className="icedr-truncate">{timeParts.time}</span>
+        </time>
+      </td>
+      <td data-label={t("audit.actor")}>
+        <div className="drive-audit-actor-cell">
+          <span
+            className="drive-audit-actor-avatar"
+            data-actor={row.actor}
+            data-tone={failed ? "danger" : undefined}
+          >
+            {actor.initials ? (
+              <span>{actor.initials}</span>
+            ) : (
+              <LocalIcon name={actor.icon} size={17} />
+            )}
           </span>
-          <span className="drive-audit-actor-meta icedr-truncate">
-            {actor.detail}
-          </span>
+          <div className="drive-module-row-copy">
+            <span className="drive-module-row-title icedr-truncate">
+              {actor.name}
+            </span>
+            <span className="drive-audit-actor-meta icedr-truncate">
+              {actor.detail}
+            </span>
+          </div>
         </div>
-      </div>
-      <span
-        role="cell" className="drive-audit-action-cell"
-        data-tone={failed ? "risk" : getActionTone(row.action)}
-      >
-        <span className="drive-audit-action-icon" aria-hidden="true">
-          <LocalIcon name={getActionIcon(row.action)} size={14} />
+      </td>
+      <td data-label={t("audit.actionType")}>
+        <span
+          className="drive-audit-action-cell"
+          data-tone={failed ? "risk" : getActionTone(row.action)}
+        >
+          <span className="drive-audit-action-icon" aria-hidden="true">
+            <LocalIcon name={getActionIcon(row.action)} size={14} />
+          </span>
+          <span className="icedr-truncate">{actionLabel}</span>
         </span>
-        <span className="icedr-truncate">{actionLabel}</span>
-      </span>
-      <span
-        role="cell" className="drive-audit-resource-cell"
-        title={`${resourceLabel} / ${resourceName}`}
-      >
-        <span className="drive-audit-object-cell icedr-truncate">
-          {resourceLabel}
+      </td>
+      <td data-label={t("audit.resource")}>
+        <span
+          className="drive-audit-resource-cell"
+          title={`${resourceLabel} / ${resourceName}`}
+        >
+          <span className="drive-audit-object-cell icedr-truncate">
+            {resourceLabel}
+          </span>
+          <span className="drive-audit-name-cell icedr-truncate">
+            {resourceName}
+          </span>
         </span>
-        <span className="drive-audit-name-cell icedr-truncate">
-          {resourceName}
+      </td>
+      <td data-label={t("audit.actionContent")}>
+        <span className="drive-audit-content-cell icedr-truncate" title={content}>
+          {content}
         </span>
-      </span>
-      <span role="cell" className="drive-audit-content-cell icedr-truncate" title={content}>
-        {content}
-      </span>
-      <span
-        role="cell" className="drive-audit-ip-cell"
-        data-empty={row.ipAddress ? undefined : "true"}
-        title={row.ipAddress ?? "--"}
-      >
-        <LocalIcon name="earth" size={13} />
-        <span className="icedr-truncate">{row.ipAddress ?? "--"}</span>
-      </span>
-      <StatusPill
-        role="cell" className="drive-audit-result-pill"
-        palette={palette}
-        tone={failed ? "risk" : "secure"}
-      >
-        {failed ? t("transfers.failed") : t("audit.success")}
-      </StatusPill>
-    </div>
+      </td>
+      <td data-label={t("audit.ipAddress")}>
+        <span
+          className="drive-audit-ip-cell"
+          data-empty={row.ipAddress ? undefined : "true"}
+          title={row.ipAddress ?? "--"}
+        >
+          <LocalIcon name="earth" size={13} />
+          <span className="icedr-truncate">{row.ipAddress ?? "--"}</span>
+        </span>
+      </td>
+      <td data-label={t("audit.result")}>
+        <StatusPill
+          className="drive-audit-result-pill"
+          palette={palette}
+          tone={failed ? "risk" : "secure"}
+        >
+          {failed ? t("transfers.failed") : t("audit.success")}
+        </StatusPill>
+      </td>
+    </tr>
   );
 }
 
@@ -783,7 +813,7 @@ function getAuditActor(
 function getActorIcon(actor: AdminAuditActor): LocalIconName {
   if (actor === "account") return "user_check";
   if (actor === "visitor") return "user_avatar";
-  if (actor === "system") return "settings";
+  if (actor === "system") return "server";
   return "user_group";
 }
 
@@ -925,22 +955,26 @@ function getActionTone(action: string) {
 
 function getActionIcon(action: string): LocalIconName {
   if (action.startsWith("auth.")) return "key";
-  if (action.startsWith("share.")) return "share2";
+  if (action.startsWith("share.")) {
+    return action.includes("revoked") || action.includes("disabled")
+      ? "link_off"
+      : "share2";
+  }
   if (action.includes("download")) return "download";
   if (action.includes("upload") || action.startsWith("transfer.")) {
     return "upload";
   }
   if (action.includes("copied")) return "copy";
   if (action.includes("moved")) return "arrow_right";
-  if (
-    action.includes("archived") ||
-    action.includes("deleted") ||
-    action.includes("revoked")
-  ) {
+  if (action.includes("archived")) return "archive";
+  if (action.includes("deleted") || action.includes("revoked")) {
     return "trash";
   }
   if (action.includes("folder")) return "folder";
-  return "shield";
+  if (action.startsWith("settings.") || action.startsWith("system.")) {
+    return "settings";
+  }
+  return "audit";
 }
 
 function formatDateParts(value: string, locale: Locale, timeZone?: string) {

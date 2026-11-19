@@ -125,10 +125,6 @@ export function AuthCodePanel({
         disabled={resendDisabled}
         onClick={onResend}
         className="icedr-auth-resend"
-        style={{
-          "--auth-resend-color": resendDisabled ? palette.tertiary : palette.primaryHover,
-          "--auth-resend-focus": palette.focusRing,
-        } as CSSProperties}
       >
         <span>
           {resetCooldown > 0
@@ -172,11 +168,11 @@ export function AuthPasswordStrengthHint({
         } as CSSProperties}
       >
         <div className="icedr-auth-password-track" aria-hidden="true">
-          <span />
+          <span className="icedr-auth-password-fill" />
         </div>
         <div className="icedr-auth-password-copy">
           <span className="icedr-auth-password-label">
-            <span />
+            <span aria-hidden="true" />
             {t(strength.labelKey)}
           </span>
           <span>{t(strength.hintKey)}</span>
@@ -260,7 +256,7 @@ function getPasswordStrength(password: string, palette: Palette) {
       hintKey: "auth.passwordStrengthHintStrong",
       labelKey: "auth.passwordStrengthStrong",
       score: 4,
-      textColor: palette.success,
+      textColor: palette.successText ?? "var(--ui-success-text)",
       trackColor,
     };
   }
@@ -272,30 +268,30 @@ function getPasswordStrength(password: string, palette: Palette) {
       hintKey: "auth.passwordStrengthHintGood",
       labelKey: "auth.passwordStrengthGood",
       score: 3,
-      textColor: palette.primaryHover,
+      textColor: palette.primaryText ?? "var(--ui-accent-text)",
       trackColor,
     };
   }
 
   if (rawScore === 2) {
     return {
-      barColor: `linear-gradient(90deg, ${palette.secure} 0%, ${palette.info} 100%)`,
-      dotColor: palette.info,
+      barColor: `linear-gradient(90deg, ${palette.secure} 0%, ${palette.warning} 100%)`,
+      dotColor: palette.warning,
       hintKey: "auth.passwordStrengthHintFair",
       labelKey: "auth.passwordStrengthFair",
       score: 2,
-      textColor: palette.info,
+      textColor: palette.warningText ?? "var(--ui-warning-text)",
       trackColor,
     };
   }
 
   return {
-    barColor: `linear-gradient(90deg, ${palette.secure} 0%, ${palette.warning} 100%)`,
-    dotColor: palette.warning,
+    barColor: `linear-gradient(90deg, ${palette.danger} 0%, ${palette.warning} 100%)`,
+    dotColor: palette.danger,
     hintKey: "auth.passwordStrengthHintWeak",
     labelKey: "auth.passwordStrengthWeak",
     score: 1,
-    textColor: palette.warning,
+    textColor: palette.dangerText ?? "var(--ui-danger-text)",
     trackColor,
   };
 }

@@ -28,7 +28,7 @@ export function SystemConfigBlock({
       <header className="drive-system-settings-block-header" data-heading={showHeading ? undefined : "false"}>
         {showHeading ? (
           <span className="drive-system-settings-block-title">
-            <LocalIcon name={icon} size={17} color={palette.primaryHover} />
+            <LocalIcon name={icon} size={17} color={palette.subtle} />
             <span className="drive-system-settings-block-heading">
               <span>{title}</span>
               {description ? <small>{description}</small> : null}
@@ -48,13 +48,15 @@ export function SystemBlockActions({ children }: { children: ReactNode }) {
 
 export function SettingsField({
   children,
+  htmlFor,
   label,
 }: {
   children: ReactNode;
+  htmlFor?: string;
   label: string;
 }) {
   return (
-    <label className="drive-settings-field">
+    <label className="drive-settings-field" htmlFor={htmlFor}>
       <span className="drive-settings-label">{label}</span>
       {children}
     </label>

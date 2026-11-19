@@ -128,10 +128,10 @@ export function getFileOpenWithOptions(item: DriveItem): FileOpenWithOption[] {
       case "image":
         return [{ icon: "image", labelKey: "files.kind.image", value: "image" }];
       case "video":
-        return [{ icon: "visible", labelKey: "files.kind.video", value: "video" }];
+        return [{ icon: "video", labelKey: "files.kind.video", value: "video" }];
       case "docx":
       case "pdf":
-        return [{ icon: "visible", labelKey: "files.kind.doc", value: "office" }];
+        return [{ icon: "document", labelKey: "files.kind.doc", value: "office" }];
       default:
         return [];
     }
@@ -153,11 +153,11 @@ export function getFileOpenWithOptions(item: DriveItem): FileOpenWithOption[] {
   }
 
   if (isVideoPreviewFile(item)) {
-    return [{ icon: "visible", labelKey: "files.kind.video", value: "video" }];
+    return [{ icon: "video", labelKey: "files.kind.video", value: "video" }];
   }
 
   if (isOfficePreviewFile(item)) {
-    return [{ icon: "visible", labelKey: "files.kind.doc", value: "office" }];
+    return [{ icon: "document", labelKey: "files.kind.doc", value: "office" }];
   }
 
   return [];

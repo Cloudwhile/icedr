@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { AppInput } from "@/components/ui/app-input";
 import { LocalIcon } from "@/components/ui/app-icon";
+import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSelect } from "@/components/ui/app-select";
 import { ProgressMeter } from "@/components/ui/progress-meter";
 import { ToolButton } from "@/components/ui/tool-button";
@@ -42,8 +43,14 @@ export function AdminStorageIntegrityPanel({
   scope: AdminScope;
   timeZone: string;
 }) {
-  const [pendingConfirmation, setPendingConfirmation] = useState<{ kind: "start" | "retry"; input: CreateStorageIntegrityTaskInput; scopeKey: string; taskId: string | null } | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    kind: "start" | "retry";
+    input: CreateStorageIntegrityTaskInput;
+    scopeKey: string;
+    taskId: string | null;
+  } | null>(null);
   const confirming = useRef(false);
+  const modeFieldId = useId();
   const t = useTranslations();
   const controller = useStorageIntegrity({
     onTaskIdChange,
@@ -121,354 +128,435 @@ export function AdminStorageIntegrityPanel({
 
   const startTask = () => {
     if (startDisabled) return;
-    if (globalRun) setPendingConfirmation({ kind: "start", input: formInput, scopeKey: integrityScopeKey, taskId: null });
-    else void controller.start(formInput);
+    if (globalRun) {
+      setPendingConfirmation({
+        kind: "start",
+        input: formInput,
+        scopeKey: integrityScopeKey,
+        taskId: null,
+      });
+    } else {
+      void controller.start(formInput);
+    }
   };
 
   return (
     <>
-    <section
-      aria-busy={
-        controller.loadingSummary ||
-        controller.loadingHistory ||
-        controller.loadingTask ||
-        undefined
-      }
-      aria-label={t("storageIntegrity.title")}
-      className="admin-integrity"
-    >
-      <header className="admin-integrity-commandbar">
-        <div>
-          <span className="admin-integrity-kicker">
-            {t("storageIntegrity.kicker")}
-          </span>
-          <h1>{t("storageIntegrity.title")}</h1>
-          <p>{t("storageIntegrity.subtitle")}</p>
-        </div>
-        <ToolButton
-          isPending={
-            controller.loadingHistory || controller.loadingSummary
-          }
-          label={t("actions.refresh")}
-          onClick={controller.refresh}
-          palette={palette}
-          visual="surface"
-        >
-          <LocalIcon name="refresh" size={17} />
-        </ToolButton>
-      </header>
-
-      <div className="admin-integrity-summary" aria-label={t("storageIntegrity.summary")}>
-        <SummaryMetric
-          count={controller.summary?.counts.unknown}
-          label={t("storageIntegrity.count.unknown")}
-          loading={controller.loadingSummary}
-          testId="integrity-count-unknown"
-          tone="neutral"
-        />
-        <SummaryMetric
-          count={controller.summary?.counts.pending}
-          label={t("storageIntegrity.count.pending")}
-          loading={controller.loadingSummary}
-          testId="integrity-count-pending"
-          tone="info"
-        />
-        <SummaryMetric
-          count={controller.summary?.counts.verified}
-          label={t("storageIntegrity.count.verified")}
-          loading={controller.loadingSummary}
-          testId="integrity-count-verified"
-          tone="success"
-        />
-        <SummaryMetric
-          count={controller.summary?.counts.mismatch}
-          label={t("storageIntegrity.count.mismatch")}
-          loading={controller.loadingSummary}
-          testId="integrity-count-mismatch"
-          tone="warning"
-        />
-        <SummaryMetric
-          count={controller.summary?.counts.failed}
-          label={t("storageIntegrity.count.failed")}
-          loading={controller.loadingSummary}
-          testId="integrity-count-failed"
-          tone="danger"
-        />
-      </div>
-
-      <div className="admin-integrity-timestamp">
-        <LocalIcon name="clock" size={14} />
-        <span>
-          {t("storageIntegrity.lastVerifiedAt", {
-            time: formatTimestamp(
-              controller.summary?.lastVerifiedAt,
-              locale,
-              timeZone,
-            ),
-          })}
-        </span>
-      </div>
-
-      {controller.error ? (
-        <div className="admin-integrity-alert" role="alert">
-          <LocalIcon name="exclamation" size={16} />
-          <span>{translateControllerError(controller.error, t)}</span>
-        </div>
-      ) : null}
-
-      <section className="admin-integrity-zone" aria-labelledby="integrity-run-heading">
-        <div className="admin-integrity-zone-heading">
-          <span><LocalIcon name="play" size={17} /></span>
+      <section
+        aria-busy={
+          controller.loadingSummary ||
+          controller.loadingHistory ||
+          controller.loadingTask ||
+          undefined
+        }
+        aria-label={t("storageIntegrity.title")}
+        className="admin-integrity"
+      >
+        <header className="admin-integrity-commandbar">
           <div>
-            <h3 id="integrity-run-heading">{t("storageIntegrity.newTask")}</h3>
-            <p>{t("storageIntegrity.newTaskHint")}</p>
+            <span className="admin-integrity-kicker">
+              {t("storageIntegrity.kicker")}
+            </span>
+            <h1>{t("storageIntegrity.title")}</h1>
+            <p>{t("storageIntegrity.subtitle")}</p>
           </div>
+          <ToolButton
+            isPending={controller.loadingHistory || controller.loadingSummary}
+            label={t("actions.refresh")}
+            onClick={controller.refresh}
+            palette={palette}
+            visual="surface"
+          >
+            <LocalIcon name="refresh" size={17} />
+          </ToolButton>
+        </header>
+
+        <div
+          className="admin-integrity-summary"
+          aria-label={t("storageIntegrity.summary")}
+        >
+          <SummaryMetric
+            count={controller.summary?.counts.unknown}
+            label={t("storageIntegrity.count.unknown")}
+            loading={controller.loadingSummary}
+            testId="integrity-count-unknown"
+            tone="neutral"
+          />
+          <SummaryMetric
+            count={controller.summary?.counts.pending}
+            label={t("storageIntegrity.count.pending")}
+            loading={controller.loadingSummary}
+            testId="integrity-count-pending"
+            tone="info"
+          />
+          <SummaryMetric
+            count={controller.summary?.counts.verified}
+            label={t("storageIntegrity.count.verified")}
+            loading={controller.loadingSummary}
+            testId="integrity-count-verified"
+            tone="success"
+          />
+          <SummaryMetric
+            count={controller.summary?.counts.mismatch}
+            label={t("storageIntegrity.count.mismatch")}
+            loading={controller.loadingSummary}
+            testId="integrity-count-mismatch"
+            tone="warning"
+          />
+          <SummaryMetric
+            count={controller.summary?.counts.failed}
+            label={t("storageIntegrity.count.failed")}
+            loading={controller.loadingSummary}
+            testId="integrity-count-failed"
+            tone="danger"
+          />
         </div>
-        <form className="admin-integrity-form" onSubmit={submit}>
-          <label>
-            <span>{t("storageIntegrity.modeLabel")}</span>
-            <AppSelect
-              aria-label={t("storageIntegrity.modeLabel")}
-              onChange={(event) =>
-                setMode(event.target.value as "backfill" | "verify")
-              }
-              options={[
-                { label: t("storageIntegrity.mode.verify"), value: "verify" },
-                {
-                  label: t("storageIntegrity.mode.backfill"),
-                  value: "backfill",
-                },
-              ]}
+
+        <div className="admin-integrity-timestamp">
+          <LocalIcon name="clock" size={14} />
+          <span>
+            {t("storageIntegrity.lastVerifiedAt", {
+              time: formatTimestamp(
+                controller.summary?.lastVerifiedAt,
+                locale,
+                timeZone,
+              ),
+            })}
+          </span>
+        </div>
+
+        {controller.error ? (
+          <div className="admin-integrity-alert" role="alert">
+            <LocalIcon name="exclamation" size={16} />
+            <span>{translateControllerError(controller.error, t)}</span>
+          </div>
+        ) : null}
+
+        <section
+          className="admin-integrity-zone"
+          aria-labelledby="integrity-run-heading"
+        >
+          <div className="admin-integrity-zone-heading">
+            <span>
+              <LocalIcon name="play" size={17} />
+            </span>
+            <div>
+              <h3 id="integrity-run-heading">
+                {t("storageIntegrity.newTask")}
+              </h3>
+              <p>{t("storageIntegrity.newTaskHint")}</p>
+            </div>
+          </div>
+          <form className="admin-integrity-form" onSubmit={submit}>
+            <label htmlFor={modeFieldId}>
+              <span>{t("storageIntegrity.modeLabel")}</span>
+              <AppSelect
+                aria-label={t("storageIntegrity.modeLabel")}
+                id={modeFieldId}
+                onChange={(event) =>
+                  setMode(event.target.value as "backfill" | "verify")
+                }
+                options={[
+                  { label: t("storageIntegrity.mode.verify"), value: "verify" },
+                  {
+                    label: t("storageIntegrity.mode.backfill"),
+                    value: "backfill",
+                  },
+                ]}
+                palette={palette}
+                value={mode}
+              />
+            </label>
+            <NumberField
+              label={t("storageIntegrity.batchSize")}
+              max={500}
+              min={1}
+              onChange={setBatchSize}
               palette={palette}
-              value={mode}
+              required
+              value={batchSize}
             />
-          </label>
-          <NumberField
-            label={t("storageIntegrity.batchSize")}
-            max={500}
-            min={1}
-            onChange={setBatchSize}
-            palette={palette}
-            required
-            value={batchSize}
-          />
-          <NumberField
-            label={t("storageIntegrity.concurrency")}
-            max={8}
-            min={1}
-            onChange={setConcurrency}
-            palette={palette}
-            required
-            value={concurrency}
-          />
-          <NumberField
-            label={t("storageIntegrity.bandwidthMib")}
-            max={maxBandwidthMib}
-            min={1}
-            onChange={setBandwidthMib}
-            palette={palette}
-            placeholder={t("storageIntegrity.unlimited")}
-            value={bandwidthMib}
-          />
-          <NumberField
-            label={t("storageIntegrity.maxAttempts")}
-            max={10}
-            min={1}
-            onChange={setMaxAttempts}
-            palette={palette}
-            required
-            value={maxAttempts}
-          />
-          {integrityScope.kind === "workspace" ? (
-            <AdminStorageIntegrityTarget
-              locale={locale}
-              onChange={(nextTarget) =>
-                setTargetState({
-                  scopeKey: integrityScopeKey,
-                  target: nextTarget,
-                })
-              }
+            <NumberField
+              label={t("storageIntegrity.concurrency")}
+              max={8}
+              min={1}
+              onChange={setConcurrency}
               palette={palette}
-              scope={integrityScope}
-              value={target}
+              required
+              value={concurrency}
+            />
+            <NumberField
+              label={t("storageIntegrity.bandwidthMib")}
+              max={maxBandwidthMib}
+              min={1}
+              onChange={setBandwidthMib}
+              palette={palette}
+              placeholder={t("storageIntegrity.unlimited")}
+              value={bandwidthMib}
+            />
+            <NumberField
+              label={t("storageIntegrity.maxAttempts")}
+              max={10}
+              min={1}
+              onChange={setMaxAttempts}
+              palette={palette}
+              required
+              value={maxAttempts}
+            />
+            {integrityScope.kind === "workspace" ? (
+              <AdminStorageIntegrityTarget
+                locale={locale}
+                onChange={(nextTarget) =>
+                  setTargetState({
+                    scopeKey: integrityScopeKey,
+                    target: nextTarget,
+                  })
+                }
+                palette={palette}
+                scope={integrityScope}
+                value={target}
+              />
+            ) : (
+              <div className="admin-integrity-target-unavailable">
+                <LocalIcon name="info" size={15} />
+                <span>{t("storageIntegrity.targetWorkspaceOnly")}</span>
+              </div>
+            )}
+            <div
+              className="admin-integrity-submit"
+              data-scope={globalRun ? "global" : "workspace"}
+            >
+              {globalRun ? (
+                <label className="admin-integrity-confirm">
+                  <input
+                    aria-label={t("storageIntegrity.confirmAll")}
+                    checked={confirmAll}
+                    onChange={(event) =>
+                      setConfirmation({
+                        checked: event.target.checked,
+                        scopeKey: integrityScopeKey,
+                      })
+                    }
+                    type="checkbox"
+                  />
+                  <LocalIcon name="info" size={16} />
+                  <span>{t("storageIntegrity.confirmAll")}</span>
+                </label>
+              ) : (
+                <span className="admin-integrity-scope-note">
+                  {t("storageIntegrity.workspaceRun")}
+                </span>
+              )}
+              <ToolButton
+                showLabel
+                disabled={startDisabled}
+                disabledReason={
+                  globalRun && !confirmAll
+                    ? t("storageIntegrity.confirmAll")
+                    : undefined
+                }
+                isPending={controller.operationPending}
+                label={t("storageIntegrity.start")}
+                palette={palette}
+                tone="accent"
+                type="submit"
+                visual={startDisabled ? "surface" : "solid"}
+              >
+                <LocalIcon name="play" size={17} />
+              </ToolButton>
+            </div>
+          </form>
+        </section>
+
+        <section
+          className="admin-integrity-zone"
+          aria-labelledby="integrity-current-heading"
+        >
+          <div className="admin-integrity-zone-heading admin-integrity-zone-heading-actions">
+            <span>
+              <LocalIcon name="file_check" size={17} />
+            </span>
+            <div>
+              <h3 id="integrity-current-heading">
+                {t("storageIntegrity.currentTask")}
+              </h3>
+              <p>{t("storageIntegrity.currentTaskHint")}</p>
+            </div>
+            {controller.task && canRetry(controller.task) ? (
+              <ToolButton
+                showLabel
+                disabled={controller.operationPending}
+                isPending={controller.operationPending}
+                label={t("storageIntegrity.retryAll")}
+                onClick={() =>
+                  setPendingConfirmation({
+                    kind: "retry",
+                    input: formInput,
+                    scopeKey: integrityScopeKey,
+                    taskId: controller.task?.id ?? null,
+                  })
+                }
+                palette={palette}
+                visual="surface"
+              >
+                <LocalIcon name="refresh" size={16} />
+              </ToolButton>
+            ) : null}
+          </div>
+          {controller.loadingTask && !controller.task ? (
+            <div className="admin-integrity-empty" role="status">
+              {t("app.loading")}
+            </div>
+          ) : controller.task ? (
+            <TaskProgress
+              locale={locale}
+              palette={palette}
+              progressMax={progressMax}
+              progressValue={progressValue}
+              task={controller.task}
+              timeZone={timeZone}
             />
           ) : (
-            <div className="admin-integrity-target-unavailable">
-              <LocalIcon name="info" size={15} />
-              <span>{t("storageIntegrity.targetWorkspaceOnly")}</span>
+            <div className="admin-integrity-empty">
+              {t("storageIntegrity.noCurrentTask")}
             </div>
           )}
-          <div className="admin-integrity-submit" data-scope={globalRun ? "global" : "workspace"}>
-            {globalRun ? (
-              <label className="admin-integrity-confirm">
-                <input
-                  aria-label={t("storageIntegrity.confirmAll")}
-                  checked={confirmAll}
-                  onChange={(event) =>
-                    setConfirmation({
-                      checked: event.target.checked,
-                      scopeKey: integrityScopeKey,
-                    })
-                  }
-                  type="checkbox"
-                />
-                <LocalIcon name="exclamation" size={16} />
-                <span>{t("storageIntegrity.confirmAll")}</span>
-              </label>
-            ) : (
-              <span className="admin-integrity-scope-note">
-                {t("storageIntegrity.workspaceRun")}
-              </span>
-            )}
-            <ToolButton showLabel
-              disabled={startDisabled}
-              isPending={controller.operationPending}
-              label={t("storageIntegrity.start")}
-              palette={palette}
-              tone={globalRun ? "danger" : "accent"}
-              type="submit"
-              visual="surface"
-            >
-              <LocalIcon name="play" size={17} />
-            </ToolButton>
-          </div>
-        </form>
-      </section>
+        </section>
 
-      <section className="admin-integrity-zone" aria-labelledby="integrity-current-heading">
-        <div className="admin-integrity-zone-heading admin-integrity-zone-heading-actions">
-          <span><LocalIcon name="shield" size={17} /></span>
-          <div>
-            <h3 id="integrity-current-heading">{t("storageIntegrity.currentTask")}</h3>
-            <p>{t("storageIntegrity.currentTaskHint")}</p>
-          </div>
-          {controller.task && canRetry(controller.task) ? (
-            <ToolButton showLabel
-              disabled={controller.operationPending}
-              isPending={controller.operationPending}
-              label={t("storageIntegrity.retryAll")}
-              onClick={() => setPendingConfirmation({ kind: "retry", input: formInput, scopeKey: integrityScopeKey, taskId: controller.task?.id ?? null })}
+        <section
+          className="admin-integrity-zone"
+          aria-labelledby="integrity-results-heading"
+        >
+          <div className="admin-integrity-zone-heading admin-integrity-zone-heading-actions">
+            <span>
+              <LocalIcon name="search" size={17} />
+            </span>
+            <div>
+              <h3 id="integrity-results-heading">
+                {t("storageIntegrity.findings")}
+              </h3>
+              <p>{t("storageIntegrity.findingsHint")}</p>
+            </div>
+            <AppSelect
+              aria-label={t("storageIntegrity.resultFilter")}
+              disabled={!controller.task}
+              onChange={(event) =>
+                controller.setResultFilter(
+                  event.target.value as StorageIntegrityResultFilter,
+                )
+              }
+              options={resultFilterOptions.map((value) => ({
+                label: t(`storageIntegrity.result.${value}`),
+                value,
+              }))}
               palette={palette}
-              visual="surface"
-            >
-              <LocalIcon name="refresh" size={16} />
-            </ToolButton>
-          ) : null}
-        </div>
-        {controller.loadingTask && !controller.task ? (
-          <div className="admin-integrity-empty" role="status">
-            {t("app.loading")}
+              value={controller.resultFilter}
+            />
           </div>
-        ) : controller.task ? (
-          <TaskProgress
+          <IntegrityResults
+            items={controller.results?.items ?? []}
+            loading={controller.loadingResults}
             locale={locale}
+            onAcknowledge={(id) => void controller.acknowledge(id)}
+            onRetry={(id) => void controller.retry([id])}
+            operationPending={controller.operationPending}
             palette={palette}
-            progressMax={progressMax}
-            progressValue={progressValue}
-            task={controller.task}
+            pendingAcknowledgementId={controller.pendingAcknowledgementId}
+            taskStatus={controller.task?.status ?? null}
             timeZone={timeZone}
           />
-        ) : (
-          <div className="admin-integrity-empty">
-            {t("storageIntegrity.noCurrentTask")}
-          </div>
-        )}
-      </section>
-
-      <section className="admin-integrity-zone" aria-labelledby="integrity-results-heading">
-        <div className="admin-integrity-zone-heading admin-integrity-zone-heading-actions">
-          <span><LocalIcon name="search" size={17} /></span>
-          <div>
-            <h3 id="integrity-results-heading">{t("storageIntegrity.findings")}</h3>
-            <p>{t("storageIntegrity.findingsHint")}</p>
-          </div>
-          <AppSelect
-            aria-label={t("storageIntegrity.resultFilter")}
-            disabled={!controller.task}
-            onChange={(event) =>
-              controller.setResultFilter(
-                event.target.value as StorageIntegrityResultFilter,
-              )
-            }
-            options={resultFilterOptions.map((value) => ({
-              label: t(`storageIntegrity.result.${value}`),
-              value,
-            }))}
+          <IntegrityPagination
+            disabled={controller.loadingResults}
+            label={t("storageIntegrity.findings")}
+            limit={controller.resultsPageSize}
+            locale={locale}
+            offset={controller.resultsOffset}
+            onOffsetChange={controller.setResultsOffset}
             palette={palette}
-            value={controller.resultFilter}
+            total={controller.results?.total ?? 0}
           />
-        </div>
-        <IntegrityResults
-          items={controller.results?.items ?? []}
-          loading={controller.loadingResults}
-          locale={locale}
-          onAcknowledge={(id) => void controller.acknowledge(id)}
-          onRetry={(id) => void controller.retry([id])}
-          operationPending={controller.operationPending}
-          palette={palette}
-          pendingAcknowledgementId={controller.pendingAcknowledgementId}
-          taskStatus={controller.task?.status ?? null}
-          timeZone={timeZone}
-        />
-        <Pagination
-          disabled={controller.loadingResults}
-          label={t("storageIntegrity.findings")}
-          limit={controller.resultsPageSize}
-          offset={controller.resultsOffset}
-          onOffsetChange={controller.setResultsOffset}
-          palette={palette}
-          total={controller.results?.total ?? 0}
-        />
-      </section>
+        </section>
 
-      <section className="admin-integrity-zone" aria-labelledby="integrity-history-heading">
-        <div className="admin-integrity-zone-heading">
-          <span><LocalIcon name="time" size={17} /></span>
-          <div>
-            <h3 id="integrity-history-heading">{t("storageIntegrity.history")}</h3>
-            <p>{t("storageIntegrity.historyHint")}</p>
+        <section
+          className="admin-integrity-zone"
+          aria-labelledby="integrity-history-heading"
+        >
+          <div className="admin-integrity-zone-heading">
+            <span>
+              <LocalIcon name="time" size={17} />
+            </span>
+            <div>
+              <h3 id="integrity-history-heading">
+                {t("storageIntegrity.history")}
+              </h3>
+              <p>{t("storageIntegrity.historyHint")}</p>
+            </div>
           </div>
-        </div>
-        <TaskHistory
-          activeTaskId={controller.task?.id ?? null}
-          items={controller.history?.items ?? []}
-          loading={controller.loadingHistory}
-          locale={locale}
-          onSelect={controller.selectTask}
-          timeZone={timeZone}
-        />
-        <Pagination
-          disabled={controller.loadingHistory}
-          label={t("storageIntegrity.history")}
-          limit={controller.historyPageSize}
-          offset={controller.historyOffset}
-          onOffsetChange={controller.setHistoryOffset}
-          palette={palette}
-          total={controller.history?.total ?? 0}
-        />
+          <TaskHistory
+            activeTaskId={controller.task?.id ?? null}
+            items={controller.history?.items ?? []}
+            loading={controller.loadingHistory}
+            locale={locale}
+            onSelect={controller.selectTask}
+            timeZone={timeZone}
+          />
+          <IntegrityPagination
+            disabled={controller.loadingHistory}
+            label={t("storageIntegrity.history")}
+            limit={controller.historyPageSize}
+            locale={locale}
+            offset={controller.historyOffset}
+            onOffsetChange={controller.setHistoryOffset}
+            palette={palette}
+            total={controller.history?.total ?? 0}
+          />
+        </section>
       </section>
-    </section>
-    <ConfirmationDialog
-      open={Boolean(pendingConfirmation)}
-      palette={palette}
-      tone="warning"
-      title={t(pendingConfirmation?.kind === "retry" ? "storageIntegrity.retryAll" : "storageIntegrity.start")}
-      description={t(pendingConfirmation?.kind === "retry" ? "storageIntegrity.retryConfirmDescription" : "storageIntegrity.startConfirmDescription")}
-      confirmLabel={t("storageIntegrity.confirmOperation")}
-      icon={pendingConfirmation?.kind === "retry" ? "refresh" : "play"}
-      isPending={controller.operationPending}
-      onClose={() => setPendingConfirmation(null)}
-      onConfirm={() => {
-        if (!pendingConfirmation || confirming.current || controller.operationPending) return;
-        if (pendingConfirmation.scopeKey !== integrityScopeKey || (pendingConfirmation.kind === "retry" && pendingConfirmation.taskId !== controller.task?.id)) {
-          setPendingConfirmation(null);
-          return;
-        }
-        confirming.current = true;
-        const operation = pendingConfirmation.kind === "start" ? controller.start(pendingConfirmation.input) : controller.retry();
-        void operation.finally(() => { confirming.current = false; setPendingConfirmation(null); });
-      }}
-    />
+      <ConfirmationDialog
+        open={Boolean(pendingConfirmation)}
+        palette={palette}
+        tone="warning"
+        title={t(
+          pendingConfirmation?.kind === "retry"
+            ? "storageIntegrity.retryAll"
+            : "storageIntegrity.start",
+        )}
+        description={t(
+          pendingConfirmation?.kind === "retry"
+            ? "storageIntegrity.retryConfirmDescription"
+            : "storageIntegrity.startConfirmDescription",
+        )}
+        confirmLabel={t("storageIntegrity.confirmOperation")}
+        icon={pendingConfirmation?.kind === "retry" ? "refresh" : "play"}
+        isPending={controller.operationPending}
+        onClose={() => setPendingConfirmation(null)}
+        onConfirm={() => {
+          if (
+            !pendingConfirmation ||
+            confirming.current ||
+            controller.operationPending
+          ) {
+            return;
+          }
+          if (
+            pendingConfirmation.scopeKey !== integrityScopeKey ||
+            (pendingConfirmation.kind === "retry" &&
+              pendingConfirmation.taskId !== controller.task?.id)
+          ) {
+            setPendingConfirmation(null);
+            return;
+          }
+          confirming.current = true;
+          const operation =
+            pendingConfirmation.kind === "start"
+              ? controller.start(pendingConfirmation.input)
+              : controller.retry();
+          void operation.finally(() => {
+            confirming.current = false;
+            setPendingConfirmation(null);
+          });
+        }}
+      />
     </>
   );
 }
@@ -513,11 +601,20 @@ function NumberField({
   required?: boolean;
   value: string;
 }) {
+  const fieldId = useId();
   return (
-    <label>
-      <span>{label}{required ? <span aria-hidden="true" className="icedr-field-required">*</span> : null}</span>
+    <label htmlFor={fieldId}>
+      <span>
+        {label}
+        {required ? (
+          <span aria-hidden="true" className="icedr-field-required">
+            *
+          </span>
+        ) : null}
+      </span>
       <AppInput
         aria-label={label}
+        id={fieldId}
         inputMode="numeric"
         max={max}
         min={min}
@@ -554,12 +651,16 @@ function TaskProgress({
         <code title={task.id}>{task.id}</code>
         <span
           data-status={task.status}
-          style={{ color: storageIntegrityStatusTextColor(palette, task.status) }}
+          style={{
+            color: storageIntegrityStatusTextColor(palette, task.status),
+          }}
         >
           {t(`storageIntegrity.status.${task.status}`)}
         </span>
         <span>{t(`storageIntegrity.mode.${task.mode}`)}</span>
-        <time>{formatTimestamp(task.startedAt ?? task.createdAt, locale, timeZone)}</time>
+        <time>
+          {formatTimestamp(task.startedAt ?? task.createdAt, locale, timeZone)}
+        </time>
       </div>
       <ProgressMeter
         ariaLabel={t("storageIntegrity.progress")}
@@ -603,7 +704,12 @@ function TaskProgress({
 }
 
 function ProgressFact({ label, value }: { label: string; value: string }) {
-  return <span><small>{label}</small><strong>{value}</strong></span>;
+  return (
+    <span>
+      <small>{label}</small>
+      <strong>{value}</strong>
+    </span>
+  );
 }
 
 function IntegrityResults({
@@ -631,7 +737,11 @@ function IntegrityResults({
 }) {
   const t = useTranslations();
   if (loading && items.length === 0) {
-    return <div className="admin-integrity-empty" role="status">{t("app.loading")}</div>;
+    return (
+      <div className="admin-integrity-empty" role="status">
+        {t("app.loading")}
+      </div>
+    );
   }
   if (items.length === 0) {
     return (
@@ -643,22 +753,33 @@ function IntegrityResults({
     );
   }
   return (
-    <div className="admin-integrity-table-scroll">
-      <table className="admin-integrity-table">
+    <div
+      aria-label={t("storageIntegrity.findings")}
+      className="admin-integrity-table-scroll"
+      role="region"
+      tabIndex={0}
+    >
+      <table className="admin-integrity-table storage-integrity-findings-table">
         <thead>
           <tr>
-            <th>{t("storageIntegrity.object")}</th>
-            <th>{t("storageIntegrity.resultLabel")}</th>
-            <th>{t("storageIntegrity.expected")}</th>
-            <th>{t("storageIntegrity.actual")}</th>
-            <th>{t("storageIntegrity.checkedAt")}</th>
-            <th><span className="sr-only">{t("transfers.actions")}</span></th>
+            <th scope="col">{t("storageIntegrity.object")}</th>
+            <th scope="col">{t("storageIntegrity.resultLabel")}</th>
+            <th scope="col" data-numeric="true">
+              {t("storageIntegrity.expected")}
+            </th>
+            <th scope="col" data-numeric="true">
+              {t("storageIntegrity.actual")}
+            </th>
+            <th scope="col">{t("storageIntegrity.checkedAt")}</th>
+            <th scope="col">
+              <span className="icedr-sr-only">{t("transfers.actions")}</span>
+            </th>
           </tr>
         </thead>
         <tbody>
           {items.map((item) => (
             <tr data-status={item.status} key={item.id}>
-              <td>
+              <td data-label={t("storageIntegrity.object")}>
                 <span className="admin-integrity-object" title={item.objectKey}>
                   {item.objectKey}
                 </span>
@@ -677,7 +798,7 @@ function IntegrityResults({
                   </small>
                 </span>
               </td>
-              <td>
+              <td data-label={t("storageIntegrity.resultLabel")}>
                 <div className="admin-integrity-result-state">
                   <span
                     className="admin-integrity-result"
@@ -715,22 +836,36 @@ function IntegrityResults({
                   ) : null}
                 </div>
               </td>
-              <td>
-                <code title={item.expectedHash ?? undefined}>{item.expectedHash ?? "--"}</code>
-                <small data-testid="integrity-expected-size">{formatFileSize(item.expectedSizeBytes, locale)}</small>
+              <td
+                data-label={t("storageIntegrity.expected")}
+                data-numeric="true"
+              >
+                <code title={item.expectedHash ?? undefined}>
+                  {item.expectedHash ?? "--"}
+                </code>
+                <small data-testid="integrity-expected-size">
+                  {formatFileSize(item.expectedSizeBytes, locale)}
+                </small>
               </td>
-              <td>
-                <code title={item.actualHash ?? undefined}>{item.actualHash ?? "--"}</code>
-                <small data-testid="integrity-actual-size">{formatFileSize(item.actualSizeBytes, locale)}</small>
+              <td data-label={t("storageIntegrity.actual")} data-numeric="true">
+                <code title={item.actualHash ?? undefined}>
+                  {item.actualHash ?? "--"}
+                </code>
+                <small data-testid="integrity-actual-size">
+                  {formatFileSize(item.actualSizeBytes, locale)}
+                </small>
               </td>
-              <td>
+              <td data-label={t("storageIntegrity.checkedAt")}>
                 <time>{formatTimestamp(item.checkedAt, locale, timeZone)}</time>
-                <small>{t("storageIntegrity.attempts", { count: item.attempts })}</small>
+                <small>
+                  {t("storageIntegrity.attempts", { count: item.attempts })}
+                </small>
               </td>
-              <td>
+              <td data-label={t("transfers.actions")}>
                 <div className="admin-integrity-result-actions">
                   {canAcknowledge(item) ? (
-                    <ToolButton showLabel
+                    <ToolButton
+                      showLabel
                       disabled={operationPending}
                       isPending={pendingAcknowledgementId === item.id}
                       label={t("storageIntegrity.acknowledgeFinding")}
@@ -745,10 +880,13 @@ function IntegrityResults({
                   {item.status === "matched" ||
                   !canRetryFinding(taskStatus) ? null : (
                     <ToolButton
+                      showLabel
                       disabled={operationPending}
                       label={t("storageIntegrity.retryFinding")}
                       onClick={() => onRetry(item.id)}
                       palette={palette}
+                      size="sm"
+                      visual="surface"
                     >
                       <LocalIcon name="refresh" size={15} />
                     </ToolButton>
@@ -780,10 +918,18 @@ function TaskHistory({
 }) {
   const t = useTranslations();
   if (loading && items.length === 0) {
-    return <div className="admin-integrity-empty" role="status">{t("app.loading")}</div>;
+    return (
+      <div className="admin-integrity-empty" role="status">
+        {t("app.loading")}
+      </div>
+    );
   }
   if (items.length === 0) {
-    return <div className="admin-integrity-empty">{t("storageIntegrity.noHistory")}</div>;
+    return (
+      <div className="admin-integrity-empty">
+        {t("storageIntegrity.noHistory")}
+      </div>
+    );
   }
   return (
     <div className="admin-integrity-history-list">
@@ -824,10 +970,11 @@ function TaskHistory({
   );
 }
 
-function Pagination({
+function IntegrityPagination({
   disabled,
   label,
   limit,
+  locale,
   offset,
   onOffsetChange,
   palette,
@@ -836,37 +983,56 @@ function Pagination({
   disabled: boolean;
   label: string;
   limit: number;
+  locale: Locale;
   offset: number;
   onOffsetChange: (offset: number) => void;
   palette: Palette;
   total: number;
 }) {
   const t = useTranslations();
-  if (total <= limit && offset === 0) return null;
-  const start = total === 0 ? 0 : offset + 1;
-  const end = Math.min(offset + limit, total);
+  const formatter = useMemo(
+    () => new Intl.NumberFormat(getIntlLocale(locale)),
+    [locale],
+  );
+  const safeLimit = Math.max(1, limit);
+  if (total <= safeLimit && offset === 0) return null;
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const safePage = Math.min(
+    Math.floor(Math.max(0, offset) / safeLimit) + 1,
+    totalPages,
+  );
+  const start = total === 0 ? 0 : (safePage - 1) * safeLimit + 1;
+  const end = total === 0 ? 0 : Math.min(safePage * safeLimit, total);
+
   return (
-    <div className="admin-integrity-pagination">
-      <span>{t("storageIntegrity.pageRange", { end, start, total })}</span>
-      <div>
-        <ToolButton
-          disabled={disabled || offset === 0}
-          label={t("storageIntegrity.previousPage", { section: label })}
-          onClick={() => onOffsetChange(Math.max(0, offset - limit))}
-          palette={palette}
-        >
-          <LocalIcon name="arrow_left" size={15} />
-        </ToolButton>
-        <ToolButton
-          disabled={disabled || offset + limit >= total}
-          label={t("storageIntegrity.nextPage", { section: label })}
-          onClick={() => onOffsetChange(offset + limit)}
-          palette={palette}
-        >
-          <LocalIcon name="arrow_right" size={15} />
-        </ToolButton>
-      </div>
-    </div>
+    <AppPagination
+      className="admin-integrity-pagination"
+      disabled={disabled}
+      labels={{
+        next: t("storageIntegrity.nextPage", { section: label }),
+        page: `${label} · ${t("pagination.page")}`,
+        pageSize: t("pagination.pageSize"),
+        pageStatus: t("pagination.pageStatus", {
+          page: formatter.format(safePage),
+          total: formatter.format(totalPages),
+        }),
+        previous: t("storageIntegrity.previousPage", { section: label }),
+        range: t("storageIntegrity.pageRange", {
+          end: formatter.format(end),
+          start: formatter.format(start),
+          total: formatter.format(total),
+        }),
+      }}
+      onPageChange={(nextPage) =>
+        onOffsetChange(Math.max(0, (nextPage - 1) * safeLimit))
+      }
+      onPageSizeChange={() => undefined}
+      page={safePage}
+      pageSize={safeLimit}
+      pageSizeOptions={[safeLimit]}
+      palette={palette}
+      totalItems={total}
+    />
   );
 }
 
@@ -908,11 +1074,12 @@ function taskVisualStatus(task: StorageIntegrityTask) {
 function taskStatusIcon(task: StorageIntegrityTask) {
   if (task.status === "completed") {
     return task.progress.mismatches === 0 && task.progress.failed === 0
-      ? "tick" as const
-      : "exclamation" as const;
+      ? ("tick" as const)
+      : ("exclamation" as const);
   }
   if (task.status === "failed") return "exclamation" as const;
-  if (task.status === "running" || task.status === "queued") return "time" as const;
+  if (task.status === "running" || task.status === "queued")
+    return "time" as const;
   return "info" as const;
 }
 
@@ -926,7 +1093,12 @@ function storageIntegrityFailureMessageKey(code: string | null | undefined) {
   return "storageIntegrity.failure.unknown";
 }
 
-function boundedInteger(value: string, min: number, max: number, fallback: number) {
+function boundedInteger(
+  value: string,
+  min: number,
+  max: number,
+  fallback: number,
+) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, Math.trunc(parsed)));
@@ -952,7 +1124,8 @@ function translateControllerError(
   t: (key: string, values?: Record<string, string | number>) => string,
 ) {
   if (error === "scope-mismatch") return t("storageIntegrity.scopeMismatch");
-  if (error === "retry-reused-task") return t("storageIntegrity.retryReusedTask");
+  if (error === "retry-reused-task")
+    return t("storageIntegrity.retryReusedTask");
   if (error === "acknowledge-failed") {
     return t("storageIntegrity.acknowledgeFailed");
   }

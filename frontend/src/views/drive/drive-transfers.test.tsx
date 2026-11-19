@@ -13,10 +13,12 @@ vi.mock("@/components/ui/motion", () => ({
   MotionList: ({
     children,
     className,
+    ...rest
   }: {
     children: ReactNode;
     className?: string;
-  }) => <div className={className}>{children}</div>,
+    role?: string;
+  }) => <div className={className} {...rest}>{children}</div>,
 }));
 
 vi.mock("@/components/ui/progress-meter", () => ({
@@ -42,13 +44,16 @@ vi.mock("./drive-primitives", () => ({
     children,
     label,
     onClick,
+    showLabel,
   }: {
     children: ReactNode;
     label: string;
     onClick?: () => void;
+    showLabel?: boolean;
   }) => (
-    <button aria-label={label} onClick={onClick} type="button">
+    <button aria-label={label} data-labeled={showLabel ? "true" : undefined} onClick={onClick} type="button">
       {children}
+      {showLabel ? <span>{label}</span> : null}
     </button>
   ),
 }));
@@ -79,7 +84,7 @@ function createTransferRow(id: string, status: TransferRow["status"]): TransferR
     id,
     name: `${id}.bin`,
     nodeId: null,
-    progress: status === "failed" ? 35 : 50,
+    progress: status === "failed" ? 35 : status === "completed" ? 100 : 50,
     status,
     type: "upload",
     updatedAt: timestamp,
@@ -117,10 +122,13 @@ describe("TransfersModule upload recovery", () => {
     expect(onRetryTransfer).toHaveBeenCalledWith("transfer-recovery");
   });
 
-  it("persists real upload settings and omits the unsupported speed limit", () => {
+  it("persists real upload settings, omits duplicate stats, and hides zero KPI strip when empty", () => {
     const { unmount } = render(
       <TransfersModule palette={palettes.light} rows={[]} />,
     );
+
+    expect(screen.queryByRole("list", { name: "transfers.queueSummary" })).not.toBeInTheDocument();
+    expect(screen.queryByText("transfers.activeProgress")).not.toBeInTheDocument();
 
     const concurrency = screen.getByRole("combobox", {
       name: "transfers.concurrentUploads",
@@ -172,5 +180,55 @@ describe("TransfersModule upload recovery", () => {
     });
     expect(screen.getByText("failed-upload.bin")).toBeInTheDocument();
     expect(screen.queryByText("active-upload.bin")).not.toBeInTheDocument();
+  });
+
+  it("supports keyboard tab navigation, labeled batch actions, and de-emphasized completed rows", () => {
+    const onRetryTransfer = vi.fn();
+    const onDeleteTransfer = vi.fn();
+
+    const { container } = render(
+      <TransfersModule
+        controllableTransferIds={["failed-1"]}
+        onDeleteTransfer={onDeleteTransfer}
+        onRetryTransfer={onRetryTransfer}
+        palette={palettes.light}
+        rows={[
+          {
+            ...createTransferRow("failed-1", "failed"),
+            lifecycle: {
+              createdAt: "2026-07-30T00:00:00.000Z",
+              errorCode: "UPLOAD_FAILED",
+              errorMessage: null,
+              expiresAt: null,
+              retryable: true,
+              status: "failed",
+              updatedAt: "2026-07-30T00:00:00.000Z",
+            },
+          },
+          createTransferRow("done-1", "completed"),
+          createTransferRow("canceled-1", "canceled"),
+        ]}
+      />,
+    );
+
+    const completedRow = container.querySelector('.drive-transfer-row[data-status="completed"]')!;
+    expect(completedRow.querySelector(".drive-transfer-speed-cell")).toHaveTextContent("");
+    expect(completedRow.querySelector(".drive-transfer-time-cell")).toHaveTextContent("");
+
+    const allTab = screen.getByRole("tab", { name: /transfers\.allUploads/ });
+    expect(allTab).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(allTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /transfers\.activeUploads/ })).toHaveAttribute("aria-selected", "true");
+
+    const retryAllBtn = screen.getByRole("button", { name: "transfers.retryAllFailed" });
+    expect(retryAllBtn).toHaveAttribute("data-labeled", "true");
+    fireEvent.click(retryAllBtn);
+    expect(onRetryTransfer).toHaveBeenCalledWith("failed-1");
+
+    const clearFinishedBtn = screen.getByRole("button", { name: "transfers.clearFinished" });
+    expect(clearFinishedBtn).toHaveAttribute("data-labeled", "true");
+    fireEvent.click(clearFinishedBtn);
+    expect(onDeleteTransfer).toHaveBeenCalledWith("done-1");
+    expect(onDeleteTransfer).toHaveBeenCalledWith("canceled-1");
   });
 });

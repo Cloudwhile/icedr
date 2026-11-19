@@ -34,15 +34,15 @@ export function UnsavedSettingsBanner({ dirty, sections, dirtySections, onDiscar
   return (
     <div aria-hidden={!dirty || undefined} className="drive-platform-unsaved" data-exiting={!dirty || undefined} inert={!dirty || undefined}>
       <div className="drive-platform-unsaved-copy" role="status">
-        <LocalIcon name="exclamation" size={18} color={palette.warning} />
+        <LocalIcon name="exclamation" size={18} color={palette.warningText ?? palette.warning} />
         <span>{dirty ? message : presence.message}</span>
       </div>
       <div className="drive-platform-unsaved-actions">
-        <ToolButton showLabel disabled={pending || !dirty} label={t("admin.discardAllChanges")} onClick={onDiscard} palette={palette}>
+        <ToolButton showLabel disabled={pending || !dirty} label={t("admin.discardAllChanges")} onClick={onDiscard} palette={palette} visual="surface">
           <LocalIcon name="undo" size={17} />
         </ToolButton>
         <ToolButton showLabel disabled={pending || !dirty} isPending={pending} label={t("admin.saveAllChanges")} onClick={() => void onSave().catch(() => undefined)} palette={palette} tone="accent" visual="solid">
-          <LocalIcon name="save" size={17} />
+          <LocalIcon name="tick" size={17} />
         </ToolButton>
       </div>
     </div>

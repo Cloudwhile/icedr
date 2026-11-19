@@ -22,6 +22,31 @@ function resolveDevApiTarget(mode: string) {
 }
 
 export default defineConfig(({ mode }) => ({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("echarts") || id.includes("zrender")) return "echarts";
+          if (id.includes("mammoth")) return "docx-preview";
+          if (id.includes("marked") || id.includes("dompurify")) return "markdown-preview";
+          if (
+            id.includes("@heroui") ||
+            id.includes("@react-aria") ||
+            id.includes("@react-stately") ||
+            id.includes("@internationalized")
+          ) {
+            return "heroui";
+          }
+          if (id.includes("framer-motion") || id.includes("motion-dom") || id.includes("motion-utils")) {
+            return "motion";
+          }
+          if (id.includes("reicon-react")) return "icons";
+          return undefined;
+        },
+      },
+    },
+  },
   envDir: workspaceRoot,
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   plugins: [react(), tailwindcss()],

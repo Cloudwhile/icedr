@@ -79,18 +79,25 @@ export function OAuthProviderDialog({
   const titleKey =
     mode === "edit" ? "admin.oauthEditProvider" : "admin.oauthAddProvider";
   const busy = savingKey !== null;
+  const isAlreadyActive = mode === "edit" && draft.enabled === true;
   const advancedRef = useRef<HTMLDetailsElement>(null);
-  const formRef = useRef<HTMLElement>(null);
-  const fieldError = (field: string) => validationErrorKey && validationFields[validationErrorKey]?.includes(field)
-    ? t(validationErrorKey)
-    : undefined;
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldError = (field: string) =>
+    validationErrorKey && validationFields[validationErrorKey]?.includes(field)
+      ? t(validationErrorKey)
+      : undefined;
 
   useEffect(() => {
-    if (advancedRef.current && validationErrorKey === "admin.oauthDomainInvalid") {
+    if (
+      advancedRef.current &&
+      validationErrorKey === "admin.oauthDomainInvalid"
+    ) {
       advancedRef.current.open = true;
     }
     if (validationErrorKey) {
-      const input = formRef.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+      const input = formRef.current?.querySelector<HTMLInputElement>(
+        'input[aria-invalid="true"]',
+      );
       input?.focus({ preventScroll: true });
       input?.scrollIntoView?.({ block: "nearest" });
     }
@@ -103,12 +110,16 @@ export function OAuthProviderDialog({
         errorText={fieldError("clientId")}
         palette={palette}
       >
-        <AppInput invalid={Boolean(fieldError("clientId"))}
+        <AppInput
+          autoCapitalize="none"
+          autoCorrect="off"
           disabled={busy}
+          invalid={Boolean(fieldError("clientId"))}
           onChange={(event) =>
             onDraftChange({ ...draft, clientId: event.target.value })
           }
           palette={palette}
+          spellCheck={false}
           value={draft.clientId}
         />
       </OAuthInputField>
@@ -117,27 +128,28 @@ export function OAuthProviderDialog({
         errorText={fieldError("secret")}
         palette={palette}
       >
-        <div className="drive-oauth-copy-field">
-          <AppInput invalid={Boolean(fieldError("secret"))}
+        <div className="drive-oauth-copy-field drive-oauth-secret-field">
+          <AppInput
             disabled={busy}
+            invalid={Boolean(fieldError("secret"))}
             onChange={(event) => onSecretChange(event.target.value)}
             palette={palette}
             placeholder={
-              draft.clientSecretConfigured
-                ? t("admin.secretConfigured")
-                : ""
+              draft.clientSecretConfigured ? t("admin.secretConfigured") : ""
             }
             type="password"
             value={secret}
           />
           {draft.clientSecretConfigured ? (
             <ToolButton
+              showLabel
               disabled={busy}
               label={t("admin.oauthClearSecret")}
               onClick={onClearSecret}
               palette={palette}
               size="sm"
               tone="danger"
+              visual="surface"
             >
               <LocalIcon name="trash" size={16} />
             </ToolButton>
@@ -152,8 +164,11 @@ export function OAuthProviderDialog({
       errorText={fieldError("issuerUrl")}
       palette={palette}
     >
-      <AppInput invalid={Boolean(fieldError("issuerUrl"))}
+      <AppInput
+        autoCapitalize="none"
+        autoCorrect="off"
         disabled={busy}
+        invalid={Boolean(fieldError("issuerUrl"))}
         onChange={(event) =>
           onDraftChange({
             ...draft,
@@ -161,6 +176,7 @@ export function OAuthProviderDialog({
           })
         }
         palette={palette}
+        spellCheck={false}
         value={draft.issuerUrl}
       />
     </OAuthInputField>
@@ -237,7 +253,9 @@ export function OAuthProviderDialog({
                       key={item.key}
                       onClick={() => onSelectTemplate(item)}
                       style={
-                        { "--oauth-provider-accent": item.accent } as CSSProperties
+                        {
+                          "--oauth-provider-accent": item.accent,
+                        } as CSSProperties
                       }
                       type="button"
                     >
@@ -253,9 +271,14 @@ export function OAuthProviderDialog({
             </section>
           ) : null}
 
-          <section
+          <form
             aria-labelledby="oauth-provider-config-heading"
             className="drive-oauth-form-panel"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) onSave(false);
+            }}
             ref={formRef}
           >
             <div className="drive-oauth-form-heading">
@@ -287,7 +310,9 @@ export function OAuthProviderDialog({
             {validationErrorKey || errorMessage ? (
               <div className="drive-oauth-validation-message" role="alert">
                 <LocalIcon name="exclamation" size={16} />
-                <span>{validationErrorKey ? t(validationErrorKey) : errorMessage}</span>
+                <span>
+                  {validationErrorKey ? t(validationErrorKey) : errorMessage}
+                </span>
               </div>
             ) : null}
 
@@ -320,8 +345,11 @@ export function OAuthProviderDialog({
                       errorText={fieldError("authorizationUrl")}
                       palette={palette}
                     >
-                      <AppInput invalid={Boolean(fieldError("authorizationUrl"))}
+                      <AppInput
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         disabled={busy}
+                        invalid={Boolean(fieldError("authorizationUrl"))}
                         onChange={(event) =>
                           onDraftChange({
                             ...draft,
@@ -329,6 +357,7 @@ export function OAuthProviderDialog({
                           })
                         }
                         palette={palette}
+                        spellCheck={false}
                         value={draft.authorizationUrl}
                       />
                     </OAuthInputField>
@@ -337,8 +366,11 @@ export function OAuthProviderDialog({
                       errorText={fieldError("tokenUrl")}
                       palette={palette}
                     >
-                      <AppInput invalid={Boolean(fieldError("tokenUrl"))}
+                      <AppInput
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         disabled={busy}
+                        invalid={Boolean(fieldError("tokenUrl"))}
                         onChange={(event) =>
                           onDraftChange({
                             ...draft,
@@ -346,6 +378,7 @@ export function OAuthProviderDialog({
                           })
                         }
                         palette={palette}
+                        spellCheck={false}
                         value={draft.tokenUrl}
                       />
                     </OAuthInputField>
@@ -354,8 +387,11 @@ export function OAuthProviderDialog({
                       errorText={fieldError("userinfoUrl")}
                       palette={palette}
                     >
-                      <AppInput invalid={Boolean(fieldError("userinfoUrl"))}
+                      <AppInput
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         disabled={busy}
+                        invalid={Boolean(fieldError("userinfoUrl"))}
                         onChange={(event) =>
                           onDraftChange({
                             ...draft,
@@ -363,6 +399,7 @@ export function OAuthProviderDialog({
                           })
                         }
                         palette={palette}
+                        spellCheck={false}
                         value={draft.userinfoUrl}
                       />
                     </OAuthInputField>
@@ -379,8 +416,11 @@ export function OAuthProviderDialog({
               palette={palette}
             >
               <div className="drive-oauth-copy-field">
-                <AppInput invalid={Boolean(fieldError("redirectUri"))}
+                <AppInput
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   disabled={busy}
+                  invalid={Boolean(fieldError("redirectUri"))}
                   onChange={(event) =>
                     onDraftChange({
                       ...draft,
@@ -388,14 +428,17 @@ export function OAuthProviderDialog({
                     })
                   }
                   palette={palette}
+                  spellCheck={false}
                   value={draft.redirectUri}
                 />
                 <ToolButton
+                  showLabel
                   disabled={!draft.redirectUri}
                   label={t("admin.copyOAuthRedirectUri")}
                   onClick={() => onCopy(draft.redirectUri)}
                   palette={palette}
                   size="sm"
+                  visual="surface"
                 >
                   <LocalIcon name="copy" size={16} />
                 </ToolButton>
@@ -415,6 +458,8 @@ export function OAuthProviderDialog({
                       palette={palette}
                     >
                       <AppInput
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         disabled={busy}
                         onChange={(event) =>
                           onDraftChange({
@@ -423,6 +468,7 @@ export function OAuthProviderDialog({
                           })
                         }
                         palette={palette}
+                        spellCheck={false}
                         value={draft.scopes}
                       />
                     </OAuthInputField>
@@ -431,6 +477,8 @@ export function OAuthProviderDialog({
                       palette={palette}
                     >
                       <AppInput
+                        autoCapitalize="none"
+                        autoCorrect="off"
                         disabled={busy}
                         onChange={(event) =>
                           onDraftChange({
@@ -439,6 +487,7 @@ export function OAuthProviderDialog({
                           })
                         }
                         palette={palette}
+                        spellCheck={false}
                         value={draft.audience}
                       />
                     </OAuthInputField>
@@ -487,7 +536,9 @@ export function OAuthProviderDialog({
                         key={draft.id + ":" + draft.providerKey}
                         invalid={Boolean(fieldError("allowedEmailDomains"))}
                         disabled={busy}
-                        onChange={(allowedEmailDomains) => onDraftChange({ ...draft, allowedEmailDomains })}
+                        onChange={(allowedEmailDomains) =>
+                          onDraftChange({ ...draft, allowedEmailDomains })
+                        }
                         palette={palette}
                         placeholder={t("admin.oauthAllowedDomainsPlaceholder")}
                         value={draft.allowedEmailDomains ?? []}
@@ -499,7 +550,7 @@ export function OAuthProviderDialog({
             </details>
 
             {testResult ? <OAuthTestResult result={testResult} /> : null}
-          </section>
+          </form>
         </div>
       </AppDialogBody>
 
@@ -507,7 +558,6 @@ export function OAuthProviderDialog({
         <ToolAction
           className="drive-oauth-dialog-action-cancel"
           disabled={busy}
-          icon="cross"
           label={t("actions.cancel")}
           onClick={onClose}
           palette={palette}
@@ -523,7 +573,7 @@ export function OAuthProviderDialog({
           />
           <ToolAction
             disabled={busy}
-            icon="save"
+            icon="tick"
             isPending={savingKey === "save"}
             label={
               mode === "edit"
@@ -532,17 +582,20 @@ export function OAuthProviderDialog({
             }
             onClick={() => onSave(false)}
             palette={palette}
+            tone={isAlreadyActive ? "success" : undefined}
           />
-          <ToolAction
-            className="drive-oauth-dialog-action-activate"
-            disabled={busy}
-            icon="power"
-            isPending={savingKey === "activate"}
-            label={t("admin.oauthSaveAndActivate")}
-            onClick={() => onSave(true)}
-            palette={palette}
-            tone="success"
-          />
+          {!isAlreadyActive ? (
+            <ToolAction
+              className="drive-oauth-dialog-action-activate"
+              disabled={busy}
+              icon="power"
+              isPending={savingKey === "activate"}
+              label={t("admin.oauthSaveAndActivate")}
+              onClick={() => onSave(true)}
+              palette={palette}
+              tone="success"
+            />
+          ) : null}
         </div>
       </AppDialogFooter>
     </AppDialogShell>
@@ -558,14 +611,9 @@ function OAuthTestResult({ result }: { result: OAuthConnectionTestResult }) {
       role={result.ok ? "status" : "alert"}
     >
       <header>
-        <LocalIcon
-          name={result.ok ? "tick" : "exclamation"}
-          size={16}
-        />
+        <LocalIcon name={result.ok ? "tick" : "exclamation"} size={16} />
         <strong>
-          {result.ok
-            ? t("admin.oauthTestPassed")
-            : t("admin.oauthTestFailed")}
+          {result.ok ? t("admin.oauthTestPassed") : t("admin.oauthTestFailed")}
         </strong>
       </header>
       <p>{t("admin.oauthConnectionCheckHint")}</p>
@@ -602,7 +650,12 @@ function OAuthInputField({
   palette: Palette;
 }) {
   return (
-    <AppField errorText={errorText} invalid={Boolean(errorText)} label={label} palette={palette}>
+    <AppField
+      errorText={errorText}
+      invalid={Boolean(errorText)}
+      label={label}
+      palette={palette}
+    >
       {children}
     </AppField>
   );
@@ -644,7 +697,7 @@ function ToolAction({
 }: {
   className?: string;
   disabled?: boolean;
-  icon: LocalIconName;
+  icon?: LocalIconName;
   isPending?: boolean;
   label: string;
   onClick: () => void;
@@ -664,7 +717,7 @@ function ToolAction({
       tone={tone ? "accent" : "neutral"}
       visual={tone ? "solid" : "surface"}
     >
-      <LocalIcon name={icon} size={16} />
+      {icon ? <LocalIcon name={icon} size={16} /> : null}
     </ToolButton>
   );
 }

@@ -97,9 +97,9 @@
 
 .icedr-security-dialog-unavailable,
 .icedr-security-dialog-error {
-  background: color-mix(in srgb, var(--ui-danger) 6%, transparent);
-  border-color: color-mix(in srgb, var(--ui-danger) 28%, var(--ui-border-default));
-  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--ui-danger) 30%, var(--ui-border-default));
+  color: var(--ui-danger-text);
 }
 
 .icedr-security-reauth-dialog [data-slot="modal-footer"],
@@ -150,6 +150,7 @@
 .icedr-recovery-codes-list li > span {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
 }

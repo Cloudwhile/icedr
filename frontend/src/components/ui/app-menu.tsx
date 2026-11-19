@@ -6,6 +6,7 @@ import { AppContextMenu, type AppContextMenuPosition } from "./app-context-menu"
 import type { Palette } from "@/features/file/model";
 
 export type AppMenuItem = {
+  checked?: boolean;
   disabled?: boolean;
   icon?: ReactNode;
   label: ReactNode;

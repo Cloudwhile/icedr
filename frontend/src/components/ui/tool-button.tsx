@@ -8,7 +8,7 @@ import type { Palette } from "@/features/file/model";
 
 export type ToolButtonProps = {
   active?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
   disabled?: boolean;
   disabledReason?: string;
@@ -45,16 +45,21 @@ export function ToolButton({
   type = "button",
   visual = "quiet",
 }: ToolButtonProps) {
-  const toneColor = tone === "danger" ? palette.danger : tone === "success" ? palette.success : palette.primaryHover;
+  const toneColor =
+    tone === "danger"
+      ? (palette.dangerText ?? palette.danger)
+      : tone === "success"
+        ? (palette.successText ?? palette.success)
+        : (palette.primaryText ?? palette.primaryHover);
   const activeColor = tone === "neutral" ? palette.ink : toneColor;
-  const surfaceBg = palette.controlSurface;
+  const surfaceBg = palette.surface1;
   const descriptionId = useId();
   const unavailableReason = (disabled || isDisabled) ? disabledReason : undefined;
   const solid = visual === "solid";
-  const solidColor = tone === "danger" ? palette.danger : tone === "success" ? `color-mix(in srgb, ${palette.success} 95%, black)` : palette.primary;
+  const solidColor = tone === "danger" ? palette.danger : tone === "success" ? `color-mix(in srgb, ${palette.success} 92%, black)` : palette.primary;
   const solidInk = tone === "danger" ? "var(--ui-on-danger)" : palette.onPrimary;
   const solidHoverBg = tone === "danger" || tone === "success"
-    ? `color-mix(in srgb, ${solidColor} 90%, black)`
+    ? `color-mix(in srgb, ${solidColor} 88%, black)`
     : palette.primaryHover;
 
   return (
@@ -65,6 +70,7 @@ export function ToolButton({
         aria-pressed={active}
         className={cn("icedr-tool-button", `icedr-tool-button-${size}`, `icedr-tool-button-${visual}`, showLabel && "icedr-tool-button-labeled", active && "is-active", className)}
         data-active={active ? "true" : undefined}
+        data-tone={tone}
         data-visual={visual}
         isDisabled={disabled || isDisabled}
         isPending={isPending}
@@ -72,15 +78,15 @@ export function ToolButton({
         onPress={onClick ?? onPress}
         style={{
           "--tool-bg": solid ? solidColor : visual === "surface" ? surfaceBg : "transparent",
-          "--tool-border": solid ? solidColor : visual === "surface" ? palette.hairline : "transparent",
-          "--tool-active-bg": tone === "neutral" ? palette.surface3 : `color-mix(in srgb, ${toneColor} 15%, ${palette.surface2})`,
+          "--tool-border": solid ? solidColor : visual === "surface" ? palette.hairlineStrong : "transparent",
+          "--tool-active-bg": tone === "neutral" ? palette.surface3 : `color-mix(in srgb, ${toneColor} 14%, ${palette.surface2})`,
           "--tool-active-border": palette.hairlineStrong,
           "--tool-active-color": activeColor,
           "--tool-active-shadow": `inset 0 0 0 1px ${palette.hairline}`,
-          "--tool-color": solid ? solidInk : tone !== "neutral" ? toneColor : active ? palette.ink : palette.subtle,
-          "--tool-focus": palette.focusRing,
+          "--tool-color": solid ? solidInk : tone !== "neutral" ? toneColor : active ? palette.ink : (showLabel ? palette.muted : palette.subtle),
+          "--tool-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
           "--tool-hover-bg": solid ? solidHoverBg : palette.surface2,
-          "--tool-hover-border": solid ? solidColor : visual === "surface" ? palette.hairlineStrong : palette.hairline,
+          "--tool-hover-border": solid ? solidColor : visual === "surface" ? palette.controlBorder : palette.hairline,
           "--tool-hover-color": solid ? solidInk : tone !== "neutral" ? toneColor : palette.ink,
         } as React.CSSProperties}
         type={type}

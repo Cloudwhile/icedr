@@ -67,7 +67,32 @@ describe("resolveDriveFileCollectionState", () => {
 });
 
 describe("DriveFileCollectionStateView", () => {
-  it("renders a labelled icon action outside the button copy", () => {
+  it("renders ranked primary and secondary labeled actions outside the status copy", () => {
+    const onUpload = vi.fn();
+    const onNewFolder = vi.fn();
+    render(
+      <DriveFileCollectionStateView
+        actions={[
+          { icon: "upload", label: "Upload", onClick: onUpload, primary: true },
+          { icon: "folder", label: "New folder", onClick: onNewFolder, primary: false },
+        ]}
+        kind="root-empty"
+        palette={palettes.light}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("files.emptyRootTitle");
+    expect(within(status).queryByRole("button")).not.toBeInTheDocument();
+    const uploadButton = screen.getByRole("button", { name: "Upload" });
+    const folderButton = screen.getByRole("button", { name: "New folder" });
+    expect(uploadButton).toHaveAttribute("data-tone", "primary");
+    expect(folderButton).toHaveAttribute("data-tone", "surface");
+    fireEvent.click(uploadButton);
+    expect(onUpload).toHaveBeenCalledOnce();
+  });
+
+  it("renders a primary retry action outside the error alert copy", () => {
     const onRetry = vi.fn();
     render(
       <DriveFileCollectionStateView
@@ -81,7 +106,9 @@ describe("DriveFileCollectionStateView", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Could not load files");
     expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    expect(retryButton).toHaveAttribute("data-tone", "primary");
+    fireEvent.click(retryButton);
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

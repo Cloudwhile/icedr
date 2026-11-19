@@ -31,7 +31,7 @@ export function UserAccountMenu({
 
   if (showAdminEntry) {
     items.push({
-      icon: <LocalIcon name="shield" size={15} />,
+      icon: <LocalIcon name="slider" size={15} />,
       label: t("app.adminPanel"),
       onClick: onOpenAdmin,
       value: "admin",
@@ -61,17 +61,6 @@ export function UserAccountMenu({
       <button
         aria-label={t("app.accountMenu")}
         className="drive-account-trigger"
-        style={
-          {
-            "--account-bg": palette.surface2,
-            "--account-border": palette.hairline,
-            "--account-color": palette.ink,
-            "--account-focus": palette.focusRing,
-            "--account-hover-bg": palette.surface3,
-            "--account-hover-border": palette.hairlineStrong,
-            "--account-muted": palette.subtle,
-          } as React.CSSProperties
-        }
         type="button"
       >
         <AppUserAvatar

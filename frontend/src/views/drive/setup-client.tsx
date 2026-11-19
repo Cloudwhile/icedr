@@ -36,7 +36,8 @@ import {
   type AuthorizedSetupStatus,
   useSetupAccess,
 } from "@/features/setup/use-setup-access";
-import { AuthField, AuthInput, AuthPrimaryButton, AuthStatusNotice, type AuthNoticeStatus } from "./auth-form-primitives";
+import { ActionButton } from "@/components/ui/action-button";
+import { AuthField, AuthInput, AuthStatusNotice, type AuthNoticeStatus } from "./auth-form-primitives";
 import { LocalizedDriveShell, ThemeActions } from "./drive-shell";
 import { LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
 import { AppTextarea } from "@/components/ui/app-input";
@@ -51,7 +52,7 @@ import {
 const setupSteps = [{
   id: "database",
   key: "setup.database",
-  icon: "folder",
+  icon: "database",
   summaryKey: "setup.databaseCard"
 }, {
   id: "admin",
@@ -71,7 +72,7 @@ const setupSteps = [{
 }, {
   id: "policy",
   key: "setup.policy",
-  icon: "shield",
+  icon: "lock_keyhole",
   summaryKey: "setup.policyCard"
 }, {
   id: "brand",
@@ -87,7 +88,15 @@ const setupSteps = [{
 type SetupStepId = (typeof setupSteps)[number]["id"];
 type DatabaseSetupMode = DatabaseProfile["provider"];
 export function SetupRoute() {
-  return <Suspense fallback={null}>
+  return <Suspense fallback={<div aria-live="polite" role="status" style={{
+    alignItems: "center",
+    background: "var(--background)",
+    color: "var(--muted)",
+    display: "flex",
+    fontSize: "var(--text-ui-xs)",
+    justifyContent: "center",
+    minHeight: "100dvh"
+  }} />}>
       <LocalizedDriveShell>
         {shellState => <SetupPage {...shellState} />}
       </LocalizedDriveShell>
@@ -135,6 +144,10 @@ function SetupPage({
   const [sharePolicy, setSharePolicy] = useState(defaultSetupSharePolicy);
   const [domainText, setDomainText] = useState("");
   const [stepIndex, setStepIndex] = useState(0);
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const markFieldTouched = useCallback((field: string) => {
+    setTouchedFields(current => current[field] ? current : { ...current, [field]: true });
+  }, []);
   const currentSystemBaseUrl = useMemo(() => getCurrentSystemBaseUrl(), []);
   const defaultOAuthRedirectUri = useMemo(() => buildLoginCallbackUrl(currentSystemBaseUrl) || `${getApiBaseUrl()}/auth/oauth/callback`, [currentSystemBaseUrl]);
   const effectiveOAuthRedirectUri = oauth.redirectUri.trim() || defaultOAuthRedirectUri;
@@ -145,6 +158,7 @@ function SetupPage({
     setOAuthSecret("");
     setMailPassword("");
     setObjectStorageSecret("");
+    setTouchedFields({});
     setStatus(null);
   }, []);
   const hydrateSetupStatus = useCallback((setup: AuthorizedSetupStatus) => {
@@ -177,6 +191,7 @@ function SetupPage({
     setOAuthSecret("");
     setMailPassword("");
     setObjectStorageSecret("");
+    setTouchedFields({});
     setStatus(null);
   }, []);
   const navigateAfterSetup = useCallback(() => {
@@ -495,22 +510,36 @@ function SetupPage({
       : t("admin.objectStorageMissing")
     : t("admin.localFileStorage");
 
+  const hasCustomLogo = Boolean(site.authLogoDataUrl);
+  const adminDisplayNameInvalid = Boolean(touchedFields["admin.displayName"] && admin.displayName && (!admin.displayName.trim() || admin.displayName.trim().length > 80));
+  const adminEmailInvalid = Boolean(touchedFields["admin.email"] && admin.email && !isValidEmailAddress(admin.email));
+  const adminPasswordInvalid = Boolean(touchedFields["admin.password"] && admin.password && !isValidPasswordLength(admin.password));
+  const passkeyRpNameInvalid = Boolean(touchedFields["passkey.rpName"] && passkeyValidation.errors.rpName);
+  const passkeyRpIdInvalid = Boolean(touchedFields["passkey.rpId"] && passkeyValidation.errors.rpId);
+  const passkeyOriginInvalid = Boolean(touchedFields["passkey.origin"] && passkeyValidation.errors.origin);
+
   return <div className="icedr-setup-page">
-      <div className="icedr-setup-topbar">
+      <header className="icedr-setup-topbar">
         <div className="icedr-setup-brand">
-          <AppImage src={logoPreview} alt="" className="icedr-setup-logo" />
+          <span className="icedr-setup-logo-frame" data-custom-logo={hasCustomLogo ? "true" : undefined}>
+            <AppImage src={logoPreview} alt="" className="icedr-setup-logo" />
+          </span>
           <div className="icedr-setup-brand-text">
             <strong className="icedr-truncate">{resolvePublicSiteName(site.siteName)}</strong>
-            <span className="icedr-truncate">{t("setup.title")}</span>
+            {setupAccess.phase === "authorized" ? (
+              <h1 className="icedr-setup-page-title icedr-truncate">{t("setup.title")}</h1>
+            ) : (
+              <span className="icedr-truncate">{t("setup.title")}</span>
+            )}
           </div>
         </div>
         <div className="icedr-setup-topbar-actions">
-          {setupAccess.phase === "authorized" ? <ToolButton label={t("setup.accessLock")} onClick={() => setupAccess.clearAccess()} palette={palette} visual="surface">
+          {setupAccess.phase === "authorized" ? <ToolButton showLabel label={t("setup.accessLock")} onClick={() => setupAccess.clearAccess()} palette={palette} visual="surface">
               <LocalIcon name="lock" size={17} />
             </ToolButton> : null}
           <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
         </div>
-      </div>
+      </header>
 
       {setupAccess.phase === "authorized" ? <div className="icedr-setup-body">
         <aside className="icedr-setup-rail">
@@ -529,7 +558,7 @@ function SetupPage({
             <InfoTile label={t("setup.mail")} value={mailSummary} palette={palette} tone={mailComplete ? "secure" : "warning"} />
           </div>
         </aside>
-        <main className="icedr-setup-main-scroll">
+        <main id="main-content" className="icedr-setup-main-scroll">
           <div className="icedr-setup-main">
             {status ? <AuthStatusNotice palette={palette} status={status} /> : null}
 
@@ -543,12 +572,16 @@ function SetupPage({
               <div className="icedr-setup-step-head">
                 <div className="icedr-setup-step-kicker">
                   <span>{String(stepIndex + 1).padStart(2, "0")} / {String(setupSteps.length).padStart(2, "0")}</span>
-                <StatusPill palette={palette} tone={currentStepReady ? "secure" : "neutral"}>
+                  <StatusPill palette={palette} tone={currentStepReady ? "secure" : "neutral"}>
                     {currentStepReady ? t("setup.cardReady") : t("setup.cardActive")}
                   </StatusPill>
                 </div>
+                <div className="icedr-setup-step-title-group">
+                  <h2>{t(currentStep.key)}</h2>
+                  <p>{t(currentStep.summaryKey)}</p>
+                </div>
               </div>
-            {currentStep.id === "database" ? <SetupSection icon="folder" palette={palette} title={t("setup.database")}>
+            {currentStep.id === "database" ? <SetupSection icon="database" palette={palette} title={t("setup.database")}>
                 <div className="icedr-setup-form-grid">
                   <SelectButton active={databaseMode === "sqlite"} disabled={!canSelectLocalDatabase || busy} label={t("setup.databaseLocalChoice")} onClick={() => {
                   setDatabaseMode("sqlite");
@@ -567,7 +600,7 @@ function SetupPage({
                 </div>
                 {remoteDatabaseSelected ? <div className="icedr-setup-form-grid" data-columns="3">
                   <AuthField label={t("setup.databaseHost")} palette={palette}>
-                    <AuthInput palette={palette} value={remoteDatabase.host} onChange={event => {
+                    <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={remoteDatabase.host} onChange={event => {
                       setRemoteDatabaseTouched(true);
                       setRemoteDatabase(value => ({
                   ...value,
@@ -576,7 +609,7 @@ function SetupPage({
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databasePort")} palette={palette}>
-                    <AuthInput palette={palette} inputMode="numeric" value={String(remoteDatabase.port)} onChange={event => {
+                    <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={String(remoteDatabase.port)} onChange={event => {
                       setRemoteDatabaseTouched(true);
                       setRemoteDatabase(value => ({
                   ...value,
@@ -585,7 +618,7 @@ function SetupPage({
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databaseName")} palette={palette}>
-                    <AuthInput palette={palette} value={remoteDatabase.dbName} onChange={event => {
+                    <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={remoteDatabase.dbName} onChange={event => {
                       setRemoteDatabaseTouched(true);
                       setRemoteDatabase(value => ({
                   ...value,
@@ -594,7 +627,7 @@ function SetupPage({
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databaseUser")} palette={palette}>
-                    <AuthInput palette={palette} value={remoteDatabase.user} onChange={event => {
+                    <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={remoteDatabase.user} onChange={event => {
                       setRemoteDatabaseTouched(true);
                       setRemoteDatabase(value => ({
                   ...value,
@@ -603,7 +636,7 @@ function SetupPage({
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databaseRemotePassword")} palette={palette}>
-                    <AuthInput palette={palette} type="password" value={remoteDatabase.password} onChange={event => {
+                    <AuthInput autoComplete="new-password" palette={palette} type="password" value={remoteDatabase.password} onChange={event => {
                       setRemoteDatabaseTouched(true);
                       setRemoteDatabase(value => ({
                   ...value,
@@ -612,28 +645,30 @@ function SetupPage({
                     }} />
                   </AuthField>
                 </div> : null}
-                <AuthPrimaryButton icon="tick" palette={palette} busy={busy} disabled={busy || remoteDatabaseSelected && !remoteDatabaseReady} onClick={verifyDatabase}>
-                  {databaseActionLabel}
-                </AuthPrimaryButton>
+                <div className="icedr-setup-section-actions">
+                  <ActionButton icon={<LocalIcon name="tick" size={16} />} isPending={busy} disabled={busy || remoteDatabaseSelected && !remoteDatabaseReady} onClick={verifyDatabase} palette={palette} tone="surface">
+                    {databaseActionLabel}
+                  </ActionButton>
+                </div>
               </SetupSection> : null}
 
             {currentStep.id === "admin" ? <SetupSection icon="user_avatar" palette={palette} title={t("setup.admin")}>
                 <div className="icedr-setup-form-grid">
-                  <AuthField errorText={admin.displayName && (!admin.displayName.trim() || admin.displayName.trim().length > 80) ? t(admin.displayName.trim() ? "auth.displayNameTooLong" : "auth.displayNameRequired") : undefined} invalid={Boolean(admin.displayName && (!admin.displayName.trim() || admin.displayName.trim().length > 80))} label={t("auth.displayName")} palette={palette} required>
-                    <AuthInput invalid={Boolean(admin.displayName && (!admin.displayName.trim() || admin.displayName.trim().length > 80))} maxLength={80} palette={palette} value={admin.displayName} onChange={event => setAdmin(value => ({
+                  <AuthField errorText={adminDisplayNameInvalid ? t(admin.displayName.trim() ? "auth.displayNameTooLong" : "auth.displayNameRequired") : undefined} invalid={adminDisplayNameInvalid} label={t("auth.displayName")} palette={palette} required>
+                    <AuthInput autoComplete="name" invalid={adminDisplayNameInvalid} maxLength={80} name="displayName" palette={palette} value={admin.displayName} onBlur={() => { if (admin.displayName) markFieldTouched("admin.displayName"); }} onChange={event => setAdmin(value => ({
                   ...value,
                   displayName: event.target.value
                 }))} />
                   </AuthField>
-                  <AuthField errorText={admin.email && !isValidEmailAddress(admin.email) ? t("auth.emailInvalid") : undefined} invalid={Boolean(admin.email && !isValidEmailAddress(admin.email))} label={t("auth.email")} palette={palette} required>
-                    <AuthInput autoCapitalize="none" invalid={Boolean(admin.email && !isValidEmailAddress(admin.email))} maxLength={254} palette={palette} spellCheck={false} type="email" value={admin.email} onChange={event => setAdmin(value => ({
+                  <AuthField errorText={adminEmailInvalid ? t("auth.emailInvalid") : undefined} invalid={adminEmailInvalid} label={t("auth.email")} palette={palette} required>
+                    <AuthInput autoCapitalize="none" autoComplete="email" autoCorrect="off" invalid={adminEmailInvalid} maxLength={254} name="email" palette={palette} spellCheck={false} type="email" value={admin.email} onBlur={() => { if (admin.email) markFieldTouched("admin.email"); }} onChange={event => setAdmin(value => ({
                   ...value,
                   email: event.target.value
                 }))} />
                   </AuthField>
                 </div>
-                <AuthField errorText={admin.password && !isValidPasswordLength(admin.password) ? t("auth.passwordLengthInvalid") : undefined} invalid={Boolean(admin.password && !isValidPasswordLength(admin.password))} label={t("auth.password")} palette={palette} required>
-                  <AuthInput invalid={Boolean(admin.password && !isValidPasswordLength(admin.password))} maxLength={128} palette={palette} type="password" value={admin.password} onChange={event => setAdmin(value => ({
+                <AuthField errorText={adminPasswordInvalid ? t("auth.passwordLengthInvalid") : undefined} invalid={adminPasswordInvalid} label={t("auth.password")} palette={palette} required>
+                  <AuthInput autoComplete="new-password" invalid={adminPasswordInvalid} maxLength={128} name="password" palette={palette} type="password" value={admin.password} onBlur={() => { if (admin.password) markFieldTouched("admin.password"); }} onChange={event => setAdmin(value => ({
                 ...value,
                 password: event.target.value
               }))} />
@@ -644,9 +679,11 @@ function SetupPage({
                 <ToggleRow checked={localEnabled} disabled label={t("admin.localAuth")} palette={palette} />
                 <ToggleRow checked={oauthEnabled} label={t("admin.oauthAuth")} onToggle={() => setOAuthEnabled(value => !value)} palette={palette} />
                 {oauthEnabled ? <>
-                  <AuthPrimaryButton icon="import" palette={palette} onClick={applyIcetowneBlogOAuthPreset}>
-                    {t("setup.applyIcetowneBlogPreset")}
-                  </AuthPrimaryButton>
+                  <div className="icedr-setup-section-actions">
+                    <ActionButton icon={<LocalIcon name="import" size={16} />} onClick={applyIcetowneBlogOAuthPreset} palette={palette} tone="surface">
+                      {t("setup.applyIcetowneBlogPreset")}
+                    </ActionButton>
+                  </div>
                   <div className="icedr-setup-form-grid">
                     <SelectButton active={oauth.providerProfile === "oidc"} label={t("setup.providerOidc")} onClick={() => setOAuth(value => ({
                 ...value,
@@ -664,67 +701,67 @@ function SetupPage({
                   </StatusPill>
                   <div className="icedr-setup-form-grid">
                     <AuthField label={t("setup.oauthIssuer")} palette={palette}>
-                      <AuthInput palette={palette} value={oauth.issuerUrl} onChange={event => setOAuth(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} type="url" palette={palette} value={oauth.issuerUrl} onChange={event => setOAuth(value => ({
                   ...value,
                   issuerUrl: event.target.value
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.oauthClientId")} palette={palette}>
-                      <AuthInput palette={palette} value={oauth.clientId} onChange={event => setOAuth(value => ({
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={oauth.clientId} onChange={event => setOAuth(value => ({
                   ...value,
                   clientId: event.target.value
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.oauthAudience")} palette={palette}>
-                      <AuthInput palette={palette} value={oauth.audience} onChange={event => setOAuth(value => ({
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={oauth.audience} onChange={event => setOAuth(value => ({
                   ...value,
                   audience: event.target.value
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.oauthScopes")} palette={palette}>
-                      <AuthInput palette={palette} value={oauth.scopes} onChange={event => setOAuth(value => ({
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={oauth.scopes} onChange={event => setOAuth(value => ({
                   ...value,
                   scopes: event.target.value
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.systemBaseUrl")} palette={palette}>
-                      <AuthInput palette={palette} value={oauthCallbackBaseUrl} onChange={event => setOAuth(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} type="url" palette={palette} value={oauthCallbackBaseUrl} onChange={event => setOAuth(value => ({
                   ...value,
                   redirectUri: buildLoginCallbackUrl(event.target.value)
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.oauthRedirectUri")} palette={palette}>
                       <div className="icedr-setup-inline-field">
-                        <AuthInput palette={palette} readOnly value={effectiveOAuthRedirectUri} style={{
+                        <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} readOnly value={effectiveOAuthRedirectUri} style={{
                     flex: "1 1 auto",
                     minWidth: "0px"
                   }} />
-                        <ToolButton label={t("setup.copyOAuthRedirectUri")} palette={palette} onClick={() => copyOAuthCallback(effectiveOAuthRedirectUri)}>
+                        <ToolButton showLabel size="sm" label={t("setup.copyOAuthRedirectUri")} palette={palette} onClick={() => copyOAuthCallback(effectiveOAuthRedirectUri)} visual="surface">
                           <LocalIcon name="copy" size={17} />
                         </ToolButton>
                       </div>
                     </AuthField>
                     <AuthField label={t("setup.oauthSecret")} palette={palette}>
-                      <AuthInput palette={palette} type="password" value={oauthSecret} placeholder={oauth.clientSecretConfigured ? t("setup.secretConfigured") : ""} onChange={event => setOAuthSecret(event.target.value)} />
+                      <AuthInput autoComplete="new-password" palette={palette} type="password" value={oauthSecret} placeholder={oauth.clientSecretConfigured ? t("setup.secretConfigured") : ""} onChange={event => setOAuthSecret(event.target.value)} />
                     </AuthField>
                   </div>
                 </> : null}
                 <ToggleRow checked={passkeyEnabled} label={t("admin.passkeyAuth")} onToggle={() => setPasskeyEnabled(value => !value)} palette={palette} />
                 {passkeyEnabled ? <div className="icedr-setup-form-grid" data-columns="3">
-                    <AuthField errorText={passkeyValidation.errors.rpName ? t(passkeyValidation.errors.rpName) : undefined} invalid={Boolean(passkeyValidation.errors.rpName)} label={t("setup.rpName")} palette={palette}>
-                      <AuthInput invalid={Boolean(passkeyValidation.errors.rpName)} maxLength={80} palette={palette} value={passkey.rpName} onChange={event => setPasskey(value => ({
+                    <AuthField errorText={passkeyRpNameInvalid && passkeyValidation.errors.rpName ? t(passkeyValidation.errors.rpName) : undefined} invalid={passkeyRpNameInvalid} label={t("setup.rpName")} palette={palette}>
+                      <AuthInput invalid={passkeyRpNameInvalid} maxLength={80} palette={palette} value={passkey.rpName} onBlur={() => markFieldTouched("passkey.rpName")} onChange={event => setPasskey(value => ({
                   ...value,
                   rpName: event.target.value
                 }))} />
                     </AuthField>
-                    <AuthField errorText={passkeyValidation.errors.rpId ? t(passkeyValidation.errors.rpId) : undefined} invalid={Boolean(passkeyValidation.errors.rpId)} label={t("setup.rpId")} palette={palette}>
-                      <AuthInput autoCapitalize="none" invalid={Boolean(passkeyValidation.errors.rpId)} maxLength={253} palette={palette} spellCheck={false} value={passkey.rpId} onChange={event => setPasskey(value => ({
+                    <AuthField errorText={passkeyRpIdInvalid && passkeyValidation.errors.rpId ? t(passkeyValidation.errors.rpId) : undefined} invalid={passkeyRpIdInvalid} label={t("setup.rpId")} palette={palette}>
+                      <AuthInput autoCapitalize="none" autoCorrect="off" invalid={passkeyRpIdInvalid} maxLength={253} palette={palette} spellCheck={false} value={passkey.rpId} onBlur={() => markFieldTouched("passkey.rpId")} onChange={event => setPasskey(value => ({
                   ...value,
                   rpId: event.target.value
                 }))} />
                     </AuthField>
-                    <AuthField errorText={passkeyValidation.errors.origin ? t(passkeyValidation.errors.origin) : undefined} invalid={Boolean(passkeyValidation.errors.origin)} label={t("setup.origin")} palette={palette}>
-                      <AuthInput autoCapitalize="none" invalid={Boolean(passkeyValidation.errors.origin)} maxLength={2048} palette={palette} spellCheck={false} value={passkey.origin} onChange={event => setPasskey(value => ({
+                    <AuthField errorText={passkeyOriginInvalid && passkeyValidation.errors.origin ? t(passkeyValidation.errors.origin) : undefined} invalid={passkeyOriginInvalid} label={t("setup.origin")} palette={palette}>
+                      <AuthInput autoCapitalize="none" autoCorrect="off" invalid={passkeyOriginInvalid} maxLength={2048} palette={palette} spellCheck={false} type="url" value={passkey.origin} onBlur={() => markFieldTouched("passkey.origin")} onChange={event => setPasskey(value => ({
                   ...value,
                   origin: event.target.value
                 }))} />
@@ -741,28 +778,28 @@ function SetupPage({
                 {mail.enabled ? <>
                   <div className="icedr-setup-form-grid">
                     <AuthField label={t("setup.smtpHost")} palette={palette} required>
-                      <AuthInput palette={palette} value={mail.host} onChange={event => setMail(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={mail.host} onChange={event => setMail(value => ({
                   ...value,
                   host: event.target.value,
                   verifiedAt: null
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpPort")} palette={palette} required>
-                      <AuthInput palette={palette} inputMode="numeric" value={String(mail.port)} onChange={event => setMail(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={String(mail.port)} onChange={event => setMail(value => ({
                   ...value,
                   port: Math.max(1, Number(event.target.value.replace(/\D/g, "")) || 1),
                   verifiedAt: null
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpUsername")} palette={palette} required>
-                      <AuthInput palette={palette} value={mail.username} onChange={event => setMail(value => ({
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={mail.username} onChange={event => setMail(value => ({
                   ...value,
                   username: event.target.value,
                   verifiedAt: null
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpPassword")} palette={palette} required>
-                      <AuthInput palette={palette} type="password" value={mailPassword} placeholder={mail.passwordConfigured ? t("setup.secretConfigured") : ""} onChange={event => {
+                      <AuthInput autoComplete="new-password" palette={palette} type="password" value={mailPassword} placeholder={mail.passwordConfigured ? t("setup.secretConfigured") : ""} onChange={event => {
                   setMailPassword(event.target.value);
                   setMail(value => ({
                     ...value,
@@ -778,21 +815,21 @@ function SetupPage({
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpFromEmail")} palette={palette} required>
-                      <AuthInput palette={palette} type="email" value={mail.fromEmail} onChange={event => setMail(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mail.fromEmail} onChange={event => setMail(value => ({
                   ...value,
                   fromEmail: event.target.value,
                   verifiedAt: null
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpReplyTo")} palette={palette}>
-                      <AuthInput palette={palette} type="email" value={mail.replyTo} onChange={event => setMail(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mail.replyTo} onChange={event => setMail(value => ({
                   ...value,
                   replyTo: event.target.value,
                   verifiedAt: null
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpTestEmail")} palette={palette} required>
-                      <AuthInput palette={palette} type="email" value={mailTestEmailTouched ? mailTestEmail : admin.email} onChange={event => {
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mailTestEmailTouched ? mailTestEmail : admin.email} onChange={event => {
                   setMailTestEmailTouched(true);
                   setMailTestEmail(event.target.value);
                 }} />
@@ -803,42 +840,44 @@ function SetupPage({
               secure: !value.secure,
               verifiedAt: null
             }))} palette={palette} />
-                  <AuthPrimaryButton icon="mail" palette={palette} busy={busy} disabled={busy || !(mailTestEmail || admin.email).trim()} onClick={testMail}>
-                    {mail.verifiedAt ? t("setup.testMailAgain") : t("setup.testMail")}
-                  </AuthPrimaryButton>
+                  <div className="icedr-setup-section-actions">
+                    <ActionButton icon={<LocalIcon name="mail" size={16} />} isPending={busy} disabled={busy || !(mailTestEmail || admin.email).trim()} onClick={testMail} palette={palette} tone="surface">
+                      {mail.verifiedAt ? t("setup.testMailAgain") : t("setup.testMail")}
+                    </ActionButton>
+                  </div>
                 </> : null}
               </SetupSection> : null}
 
-            {currentStep.id === "policy" ? <SetupSection icon="shield" palette={palette} title={t("setup.policy")}>
+            {currentStep.id === "policy" ? <SetupSection icon="lock_keyhole" palette={palette} title={t("setup.policy")}>
                 <ToggleRow checked={distributedStorageEnabled} label={t("admin.useDistributedStorage")} onToggle={() => setDistributedStorageEnabled(value => !value)} palette={palette} />
                 {distributedStorageEnabled ? <>
                   <div className="icedr-setup-form-grid" data-columns="3">
                     <AuthField label={t("admin.s3Endpoint")} palette={palette} required>
-                      <AuthInput palette={palette} value={objectStorage.endpoint} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} type="url" palette={palette} value={objectStorage.endpoint} onChange={event => setObjectStorage(value => ({
                     ...value,
                     endpoint: event.target.value
                   }))} />
                     </AuthField>
                     <AuthField label={t("admin.s3Region")} palette={palette} required>
-                      <AuthInput palette={palette} value={objectStorage.region} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={objectStorage.region} onChange={event => setObjectStorage(value => ({
                     ...value,
                     region: event.target.value
                   }))} />
                     </AuthField>
                     <AuthField label={t("admin.s3Bucket")} palette={palette} required>
-                      <AuthInput palette={palette} value={objectStorage.bucket} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={objectStorage.bucket} onChange={event => setObjectStorage(value => ({
                     ...value,
                     bucket: event.target.value
                   }))} />
                     </AuthField>
                     <AuthField label={t("admin.s3AccessKeyId")} palette={palette} required>
-                      <AuthInput palette={palette} value={objectStorage.accessKeyId} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={objectStorage.accessKeyId} onChange={event => setObjectStorage(value => ({
                     ...value,
                     accessKeyId: event.target.value
                   }))} />
                     </AuthField>
                     <AuthField label={t("admin.s3SecretAccessKey")} palette={palette} required>
-                      <AuthInput palette={palette} type="password" value={objectStorageSecret} placeholder={objectStorage.secretAccessKeyConfigured ? t("admin.secretConfigured") : ""} onChange={event => setObjectStorageSecret(event.target.value)} />
+                      <AuthInput autoComplete="new-password" palette={palette} type="password" value={objectStorageSecret} placeholder={objectStorage.secretAccessKeyConfigured ? t("admin.secretConfigured") : ""} onChange={event => setObjectStorageSecret(event.target.value)} />
                     </AuthField>
                     <ToggleRow checked={objectStorage.forcePathStyle} label={t("admin.s3ForcePathStyle")} onToggle={() => setObjectStorage(value => ({
                   ...value,
@@ -858,9 +897,9 @@ function SetupPage({
               }))} palette={palette} />
                 </div>
                 <AuthField label={t("admin.specifiedDomains")} palette={palette}>
-                  <AppTextarea palette={palette} value={domainText} onChange={event => setDomainText(event.target.value)} style={{
-                background: palette.surface2,
-                borderColor: palette.hairline,
+                  <AppTextarea autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={domainText} onChange={event => setDomainText(event.target.value)} style={{
+                background: "var(--ui-control-surface)",
+                borderColor: "var(--ui-control-border)",
                 color: palette.ink,
                 minHeight: "80px",
                 borderRadius: "var(--radius-md)"
@@ -870,13 +909,15 @@ function SetupPage({
 
             {currentStep.id === "brand" ? <SetupSection icon="image" palette={palette} title={t("setup.brand")}>
                 <div className="icedr-setup-form-grid" data-columns="brand">
-                  <div className="icedr-setup-brand-preview">
-                    <AppImage src={logoPreview} alt="" />
+                  <div className="icedr-setup-brand-preview" data-custom-logo={hasCustomLogo ? "true" : undefined}>
+                    <span className="icedr-setup-brand-preview-frame" data-custom-logo={hasCustomLogo ? "true" : undefined}>
+                      <AppImage src={logoPreview} alt="" />
+                    </span>
                   </div>
                   <div style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: "12px"
+                gap: "var(--space-3)"
               }}>
                     <AuthField label={t("setup.siteName")} palette={palette} required>
                       <AuthInput palette={palette} value={site.siteName} onChange={event => setSite(value => ({
@@ -885,13 +926,13 @@ function SetupPage({
                   }))} />
                     </AuthField>
                     <div className="icedr-setup-brand-actions">
-                      <ToolButton showLabel label={t("setup.chooseLogo")} palette={palette} onClick={pickLogo}>
+                      <ToolButton showLabel label={t("setup.chooseLogo")} palette={palette} onClick={pickLogo} visual="surface">
                         <LocalIcon name="upload" size={17} />
                       </ToolButton>
                       <ToolButton showLabel label={t("setup.removeLogo")} palette={palette} onClick={() => setSite(value => ({
                     ...value,
                     authLogoDataUrl: null
-                  }))}>
+                  }))} visual="surface">
                         <LocalIcon name="trash" size={17} />
                       </ToolButton>
                     </div>
@@ -916,7 +957,7 @@ function SetupPage({
             </div>
 
             <div className="icedr-setup-sticky-actions">
-              <ToolButton showLabel label={t("setup.previous")} palette={palette} disabled={stepIndex === 0 || busy} onClick={goBack}>
+              <ToolButton showLabel label={t("setup.previous")} palette={palette} disabled={stepIndex === 0 || busy} onClick={goBack} visual="surface">
                 <LocalIcon name="arrow_left" size={17} />
               </ToolButton>
               <div className="icedr-setup-primary-action">
@@ -927,7 +968,7 @@ function SetupPage({
             </div>
           </div>
         </main>
-      </div> : <main className="icedr-setup-access-shell">
+      </div> : <main id="main-content" className="icedr-setup-access-shell">
           <SetupAccessGate
             busy={setupAccess.busy}
             credential={setupAccess.credential}

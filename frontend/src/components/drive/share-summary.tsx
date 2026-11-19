@@ -13,7 +13,24 @@ export function ShareSummary({ collection, expiresLabel, palette, totalItems, to
   const t = useTranslations();
   return (
     <header className="external-share-summary">
-      {collection.rootItems.length > 1 ? <LocalIcon name="list" size={32} /> : collection.rootItems[0] ? <ItemIcon item={collection.rootItems[0]} palette={palette} size={32} /> : null}
+      {collection.rootItems.length > 1 ? (
+        <span
+          aria-hidden="true"
+          style={{
+            alignItems: "center",
+            background: palette.surface2,
+            border: `1px solid ${palette.hairline}`,
+            borderRadius: "var(--radius-md)",
+            display: "inline-flex",
+            flexShrink: 0,
+            height: 44,
+            justifyContent: "center",
+            width: 44,
+          }}
+        >
+          <LocalIcon name="files" size={24} color={palette.primaryHover} />
+        </span>
+      ) : collection.rootItems[0] ? <ItemIcon item={collection.rootItems[0]} palette={palette} size={32} /> : null}
       <div>
         <h1>{collection.title}</h1>
         <p>{t("share.sharedBy", { owner: collection.owner, count: totalItems })} · {totalSize}</p>

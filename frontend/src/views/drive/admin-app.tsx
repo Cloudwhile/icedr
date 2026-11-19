@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   type CSSProperties,
   type Dispatch,
   type SetStateAction,
@@ -88,8 +89,8 @@ const adminPanels: Array<{
   labelKey: string;
 }> = [
   { icon: "house", id: "overview", labelKey: "admin.overview" },
-  { icon: "info", id: "status", labelKey: "settings.systemStatus" },
-  { icon: "shield", id: "audit", labelKey: "audit.title" },
+  { icon: "activity", id: "status", labelKey: "settings.systemStatus" },
+  { icon: "audit", id: "audit", labelKey: "audit.title" },
   { icon: "settings", id: "system", labelKey: "settings.systemSettings" },
 ];
 
@@ -112,13 +113,13 @@ const systemSettingSections: Array<{
     subtitleKey: "settings.oauthSettingsSubtitle",
   },
   {
-    icon: "file",
+    icon: "storage",
     id: "storage",
     labelKey: "settings.storagePolicy",
     subtitleKey: "settings.storagePolicySubtitle",
   },
   {
-    icon: "shield",
+    icon: "file_check",
     id: "integrity",
     labelKey: "storageIntegrity.title",
     subtitleKey: "storageIntegrity.subtitle",
@@ -168,6 +169,7 @@ function AdminPanelGate({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
+  const panelNavRef = useRef<HTMLElement | null>(null);
   const activePanel = resolveAdminPanelFromPath(pathname);
   const activeSystemSection = resolveAdminSystemSectionFromPath(pathname);
   const canUseAdminPanel = isAdminUser(currentUser);
@@ -370,6 +372,28 @@ function AdminPanelGate({
     if (!canUseAdminPanel) router.replace("/");
   }, [canUseAdminPanel, router]);
 
+  useEffect(() => {
+    const nav = panelNavRef.current;
+    if (!nav) return;
+    const scrollActiveNavIntoView = () => {
+      const activeItem = nav.querySelector<HTMLElement>(
+        '.admin-panel-subnav button[data-active="true"], [aria-current="page"]',
+      );
+      activeItem?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    scrollActiveNavIntoView();
+    window.addEventListener("resize", scrollActiveNavIntoView);
+    const observer =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(scrollActiveNavIntoView)
+        : null;
+    observer?.observe(nav);
+    return () => {
+      window.removeEventListener("resize", scrollActiveNavIntoView);
+      observer?.disconnect();
+    };
+  }, [pathname]);
+
   const refreshAdminData = useCallback(async () => {
     if (!canUseAdminPanel) return;
     const requests = [siteQuery.refresh(), workspaceQuery.refresh()];
@@ -493,7 +517,10 @@ function AdminPanelGate({
       }}
       palette={palette}
     >
-      <main className="admin-shell" data-theme={themeMode} style={createUiThemeVariables(palette) as CSSProperties}>
+      <div className="admin-shell" data-theme={themeMode} style={createUiThemeVariables(palette) as CSSProperties}>
+      <a className="admin-skip-link" href="#admin-main-content">
+        {t("app.skipToMain")}
+      </a>
       <aside className="admin-sidebar">
         <button
           className="admin-brand"
@@ -507,7 +534,7 @@ function AdminPanelGate({
           <span className="icedr-truncate">{siteSettings.siteName}</span>
         </button>
         <div className="admin-sidebar-label">{t("app.adminFunctions")}</div>
-        <nav className="admin-panel-nav" aria-label={t("app.adminFunctions")}>
+        <nav className="admin-panel-nav" aria-label={t("app.adminFunctions")} ref={panelNavRef}>
           {adminPanels.map((panel) => {
             const active = activePanel === panel.id;
             return (
@@ -530,6 +557,14 @@ function AdminPanelGate({
                 >
                   <LocalIcon name={panel.icon} size={16} />
                   <span>{t(panel.labelKey)}</span>
+                  {panel.id === "system" ? (
+                    <span className="admin-panel-nav-chevron" aria-hidden="true">
+                      <LocalIcon
+                        name={active ? "arrow_down" : "arrow_right"}
+                        size={14}
+                      />
+                    </span>
+                  ) : null}
                 </button>
                 {panel.id === "system" && active ? (
                   <div
@@ -564,7 +599,7 @@ function AdminPanelGate({
         </nav>
         <div className="admin-sidebar-status">
           <span className="admin-sidebar-status-icon" aria-hidden="true">
-            <LocalIcon name="folder" size={16} />
+            <LocalIcon name="storage" size={16} />
           </span>
           <div>
             <span>{t("settings.usedStorage")}</span>
@@ -577,7 +612,7 @@ function AdminPanelGate({
         </div>
       </aside>
 
-      <section className="admin-main">
+      <div className="admin-main">
         <header className="admin-header">
           <div className="admin-header-title">
             <span className="admin-header-kicker">
@@ -616,11 +651,13 @@ function AdminPanelGate({
               />
             </ToolButton>
             <ToolButton
-              label={t("app.workspace")}
+              label={t("app.backToWorkspace")}
               palette={palette}
+              showLabel
+              visual="surface"
               onClick={() => router.push("/")}
             >
-              <LocalIcon name="folder" size={17} />
+              <LocalIcon name="arrow_left" size={17} />
             </ToolButton>
             {shouldShowAdminGlobalRefresh(
               activePanel,
@@ -645,7 +682,7 @@ function AdminPanelGate({
           </div>
         </header>
 
-        <section className="admin-workspace">
+        <main className="admin-workspace" id="admin-main-content" tabIndex={-1}>
           {!panelOwnsHeading ? (
             <div className="admin-workspace-heading">
               <span className="admin-workspace-icon">
@@ -707,6 +744,7 @@ function AdminPanelGate({
                     palette={palette}
                     refreshing={auditQuery.refreshing}
                     scope={scope}
+                    showHeaderRefresh={false}
                     stale={auditQuery.stale}
                     workspaces={workspaces}
                   />
@@ -725,6 +763,7 @@ function AdminPanelGate({
                       onRetry={() => void healthQuery.refresh()}
                       palette={palette}
                       refreshing={healthQuery.refreshing}
+                      showHeaderRefresh={false}
                       stale={healthQuery.stale}
                       timeZone={timeZone}
                     />
@@ -786,9 +825,9 @@ function AdminPanelGate({
                 ) : null}
             </div>
           </div>
-        </section>
-      </section>
-      </main>
+        </main>
+      </div>
+      </div>
     </AdminUnsavedChangesProvider>
   );
 }

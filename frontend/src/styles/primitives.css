@@ -60,10 +60,15 @@
   flex: 0 0 auto;
 }
 
+.icedr-action-button[data-tone="surface"] .icedr-action-button-icon,
+.icedr-tool-button-labeled:not([data-visual="solid"])[data-tone="neutral"] > span:first-child:not(.icedr-tool-button-label) {
+  color: var(--ui-text-tertiary);
+}
+
 .icedr-action-button-label {
   display: block;
   font-size: var(--text-ui-base);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0;
   line-height: max(1.5em, 18px);
   min-width: 0;
@@ -213,19 +218,19 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 }
 
 .icedr-tooltip-content {
-  background: var(--tooltip-bg, var(--surface-tertiary));
-  border: 1px solid var(--tooltip-border, var(--border));
+  background: var(--tooltip-bg, var(--overlay));
+  border: 1px solid var(--tooltip-border, var(--ui-border-strong));
   border-radius: var(--radius-md);
   box-shadow: var(--tooltip-shadow, var(--ui-shadow-popover));
   color: var(--tooltip-color, var(--foreground));
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: 1.5;
   max-width: min(280px, calc(100vw - 24px));
-  padding: 7px 9px;
+  padding: 6px 10px;
   pointer-events: none;
   position: fixed;
-  z-index: 140;
+  z-index: var(--z-tooltip, 230);
 }
 
 .icedr-tooltip-content[data-placement="top"] {
@@ -246,8 +251,8 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 
 .icedr-context-menu,
 .icedr-menu {
-  background: var(--menu-bg, var(--surface));
-  border: 1px solid var(--menu-border, var(--border));
+  background: var(--menu-bg, var(--overlay));
+  border: 1px solid var(--menu-border, var(--ui-border-strong));
   border-radius: var(--radius-md);
   box-shadow: var(--menu-shadow, var(--ui-shadow-popover));
   color: var(--menu-color, var(--foreground));
@@ -256,7 +261,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   min-width: 184px;
   padding: 6px;
   position: fixed;
-  z-index: 130;
+  z-index: var(--z-menu, 220);
 }
 
 .icedr-context-menu-button {
@@ -264,7 +269,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   border: 0;
   border-radius: var(--radius-md);
   color: inherit;
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 8px;
   text-align: left;
 }
@@ -284,14 +289,23 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   top: -6px;
 }
 
-.icedr-context-menu-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
+.icedr-context-menu-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover {
+  background: var(--menu-hover, var(--surface-secondary));
+}
+
 .icedr-context-menu-button:focus-visible {
   background: var(--menu-hover, var(--surface-secondary));
-  outline: none;
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
 }
 
 .icedr-context-menu-button[data-tone="danger"] {
-  color: var(--menu-danger, var(--danger));
+  color: var(--menu-danger, var(--ui-danger-text));
+}
+
+.icedr-context-menu-button[data-checked="true"] {
+  color: var(--menu-checked-color, var(--ui-accent-text));
+  font-weight: var(--font-weight-semibold);
 }
 
 .icedr-menu-item {
@@ -299,13 +313,26 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   display: flex;
   gap: 9px;
   min-width: 0;
+  width: 100%;
 }
 
-.icedr-menu-item span:last-child {
+.icedr-context-menu-button:not([data-tone="danger"]):not([data-checked="true"]) .icedr-menu-item > span:first-child {
+  color: var(--ui-text-tertiary);
+}
+
+.icedr-menu-item > span:nth-child(2) {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.icedr-menu-item-check {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .icedr-ext-icon {
@@ -328,13 +355,13 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 .icedr-app-input,
 .icedr-app-textarea {
   appearance: none;
-  background: var(--app-field-bg, var(--surface));
-  border: 1px solid var(--app-field-border, var(--border));
+  background: var(--app-field-bg, var(--ui-control-surface, var(--surface)));
+  border: 1px solid var(--app-field-border, var(--ui-control-border));
   border-radius: var(--radius-md);
   color: var(--app-field-color, var(--foreground));
   display: block;
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: max(1.5em, 20px);
   min-width: 0;
   outline: none;
@@ -358,7 +385,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 .icedr-app-input[data-hovered="true"],
 .icedr-app-textarea[data-hovered="true"] {
   background: var(--app-field-hover-bg, var(--app-field-bg, var(--surface)));
-  border-color: var(--app-field-hover-border, var(--app-field-border, var(--border)));
+  border-color: var(--app-field-hover-border, var(--app-field-border, var(--ui-control-border)));
 }
 
 .icedr-app-input:focus,
@@ -366,18 +393,61 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 .icedr-app-input[data-focused="true"],
 .icedr-app-textarea[data-focused="true"] {
   border-color: var(--app-field-focus, var(--focus));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-field-focus-ring, var(--focus)) 24%, transparent);
+  box-shadow: 0 0 0 3px var(--app-field-focus-ring, var(--ui-focus-ring));
+}
+
+.icedr-app-input:focus-visible,
+.icedr-app-textarea:focus-visible {
+  outline: 2px solid var(--app-field-focus, var(--ui-focus-outline));
+  outline-offset: -1px;
+}
+
+.icedr-inline-rename-input {
+  appearance: none;
+  background: var(--rename-bg, var(--ui-control-surface, var(--surface)));
+  border: 1px solid var(--rename-border, var(--ui-accent));
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 3px var(--rename-focus, var(--ui-focus-ring));
+  color: var(--rename-color, var(--foreground));
+  display: block;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4;
+  min-height: 30px;
+  min-width: 0;
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -1px;
+  padding: 2px 8px;
+  width: 100%;
+}
+
+.icedr-inline-rename-input::selection {
+  background: var(--rename-selection, var(--ui-selection));
 }
 
 .icedr-app-select-shell {
   align-items: center;
-  background: var(--app-field-bg, var(--surface));
-  border: 1px solid var(--app-field-border, var(--border));
+  background: var(--app-field-bg, var(--ui-control-surface, var(--surface)));
+  border: 1px solid var(--app-field-border, var(--ui-control-border));
   border-radius: var(--radius-md);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   min-height: 38px;
   min-width: 0;
+  position: relative;
+  transition: background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+.icedr-app-select-shell:hover {
+  background: var(--app-field-hover-bg, var(--app-field-bg, var(--surface)));
+  border-color: var(--app-field-hover-border, var(--app-field-border, var(--ui-control-border)));
+}
+
+.icedr-app-select-shell:has(.icedr-app-select:focus-visible) {
+  border-color: var(--app-field-focus, var(--focus));
+  box-shadow: 0 0 0 3px var(--app-field-focus-ring, var(--ui-focus-ring));
+  outline: 2px solid var(--app-field-focus, var(--ui-focus-outline));
+  outline-offset: -1px;
 }
 
 .icedr-app-select {
@@ -385,18 +455,50 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   background: transparent;
   border: 0;
   color: var(--app-field-color, var(--foreground));
+  cursor: pointer;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-regular);
+  grid-column: 1 / -1;
+  grid-row: 1;
+  height: 100%;
+  min-height: 38px;
   min-width: 0;
   outline: none;
   padding: 0 34px 0 12px;
   width: 100%;
 }
 
+.icedr-app-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
 .icedr-app-select-indicator {
-  color: var(--app-field-caret, var(--accent));
+  color: var(--app-field-caret, var(--ui-text-tertiary));
   display: inline-flex;
   grid-column: 2;
+  grid-row: 1;
   pointer-events: none;
   transform: translateX(-10px);
+}
+
+@media (pointer: coarse) {
+  .icedr-app-input,
+  .icedr-app-textarea,
+  .icedr-app-select,
+  .icedr-inline-rename-input {
+    font-size: max(1rem, 1em);
+  }
+
+  .icedr-app-input,
+  .icedr-app-select,
+  .icedr-app-select-shell {
+    min-height: 44px;
+  }
+
+  .icedr-context-menu-button {
+    min-height: 42px;
+  }
 }
 
 .icedr-app-pagination {
@@ -496,7 +598,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   display: inline-flex;
   flex: 0 0 auto;
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-medium);
   gap: 6px;
   justify-content: center;
   letter-spacing: 0;
@@ -532,7 +634,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 
 .icedr-status-pill[data-indicator="true"]::before {
   background: var(--status-pill-accent, currentColor);
-  border: 1px solid color-mix(in srgb, #ffffff 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-surface) 72%, transparent);
   border-radius: 50%;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-pill-accent, currentColor) 10%, transparent);
   content: "";
@@ -541,13 +643,41 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   width: 7px;
 }
 
+.icedr-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.icedr-field-label {
+  color: var(--field-label-color, var(--ui-text-secondary));
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
+}
+
 /* AppField owns the marker so assistive technology does not announce it twice. */
 .icedr-field > .icedr-field-label::after {
   content: none;
 }
 
 .icedr-field-required {
-  color: var(--ui-danger);
+  color: var(--ui-danger-text);
   display: inline-block;
   margin-inline-start: 2px;
+}
+
+.icedr-field-message {
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.icedr-field-description {
+  color: var(--field-description-color, var(--ui-text-tertiary));
+}
+
+.icedr-field-error {
+  color: var(--field-error-color, var(--ui-danger-text));
 }

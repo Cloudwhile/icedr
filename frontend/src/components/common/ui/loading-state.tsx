@@ -28,7 +28,7 @@ export function LoadingSpinner({
       style={{
         alignItems: "center",
         background: "transparent",
-        color: palette.primaryHover,
+        color: palette.primaryText ?? palette.primaryHover,
         display: "flex",
         height: `${frameSize}px`,
         justifyContent: "center",
@@ -142,7 +142,7 @@ export function LoadingCurtain({
         paddingInline: "12px",
         pointerEvents: "none",
         position: "fixed",
-        zIndex: "60",
+        zIndex: "var(--z-popover, 80)",
       } as CSSProperties}
     >
       <LoadingSpinner palette={palette} size={16} />
@@ -184,7 +184,7 @@ export function AppLoading({
         inset: "0px",
         pointerEvents: "none",
         position: "fixed",
-        zIndex: "70",
+        zIndex: "var(--z-blocking, 180)",
       }}
     >
       <LdrsLoadingState label={label} palette={palette} minHeight="100vh" size={32} />
@@ -206,7 +206,7 @@ function AppProgressLoading({
         pointerEvents: "none",
         position: "fixed",
         top: "0px",
-        zIndex: "70",
+        zIndex: "var(--z-popover, 80)",
       }}
     >
       <TopProgressBar palette={palette} />

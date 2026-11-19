@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { AuthCodeInput } from "@/components/auth/auth-code-input";
 import { Modal } from "@heroui/react";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -83,6 +84,7 @@ export function ShareAuthDialog({
   verifyCooldownSeconds: number;
 }) {
   const t = useTranslations();
+  const headingId = useId();
   const experience: AccessPolicyExperience = {
     ...accessExperience,
     waitSeconds: remaining,
@@ -93,7 +95,7 @@ export function ShareAuthDialog({
   const actionLabel = action === "download" ? t("actions.download") : t("share.openPreview");
 
   return (
-    <AppDialogShell open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} palette={palette} size="sm" style={{ maxWidth: "420px", overflow: "hidden" }}>
+    <AppDialogShell aria-labelledby={headingId} open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} palette={palette} size="sm" style={{ maxWidth: "420px", overflow: "hidden" }}>
           <Modal.Header
             style={{
               borderBottomWidth: "1px",
@@ -122,10 +124,10 @@ export function ShareAuthDialog({
                 {accessItem ? (
                   <ItemIcon item={accessItem} palette={palette} size={18} />
                 ) : (
-                  <LocalIcon name={action === "download" ? "download" : "visible"} size={18} color={palette.primaryHover} />
+                  <LocalIcon name={action === "download" ? "download" : "visible"} size={18} color={palette.primaryText ?? palette.primaryHover} />
                 )}
                 <div style={{ minWidth: "0px" }}>
-                  <Modal.Heading className="icedr-truncate" style={{ fontWeight: "var(--font-weight-semibold)" }}>
+                  <Modal.Heading id={headingId} className="icedr-truncate" style={{ fontWeight: "var(--font-weight-semibold)" }}>
                     {accessItem?.name ?? actionLabel}
                   </Modal.Heading>
                   <span style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)", marginTop: "4px" }}>
@@ -203,12 +205,21 @@ export function ShareAuthDialog({
               </MotionPresence>
 
               <MotionPresence show={authMethod === "email" && stage === "email"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (canSendCode) onSendCode();
+                  }}
+                  style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+                >
                   <AuthField label={t("share.emailPrompt")} palette={palette} required>
                     <AuthInput
+                      autoCapitalize="none"
                       autoComplete="email"
+                      autoCorrect="off"
                       palette={palette}
                       placeholder={t("share.emailPlaceholder")}
+                      spellCheck={false}
                       type="email"
                       value={email}
                       onChange={(event) => onEmailChange(event.target.value)}
@@ -219,15 +230,21 @@ export function ShareAuthDialog({
                     palette={palette}
                     disabled={!canSendCode}
                     busy={busy}
-                    onClick={onSendCode}
+                    type="submit"
                   >
                     {busy ? t("auth.working") : t("share.sendCode")}
                   </AuthPrimaryButton>
-                </div>
+                </form>
               </MotionPresence>
 
               <MotionPresence show={authMethod === "email" && stage === "code"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (canVerifyCode) onVerifyCode();
+                  }}
+                  style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+                >
                   <AuthField label={t("share.codePrompt")} palette={palette} required>
                     <AuthCodeInput
                       ariaLabel={t("share.codePrompt")}
@@ -248,6 +265,7 @@ export function ShareAuthDialog({
                       disabled={busy}
                       onClick={onChangeEmail}
                       size="sm"
+                      type="button"
                       visual="surface"
                     >
                       <LocalIcon name="arrow_left" size={15} />
@@ -258,6 +276,7 @@ export function ShareAuthDialog({
                       disabled={busy || sendCooldownSeconds > 0}
                       onClick={onResendCode}
                       size="sm"
+                      type="button"
                       visual="surface"
                     >
                       <LocalIcon name="send" size={15} />
@@ -268,11 +287,11 @@ export function ShareAuthDialog({
                     palette={palette}
                     disabled={!canVerifyCode}
                     busy={busy}
-                    onClick={onVerifyCode}
+                    type="submit"
                   >
                     {busy ? t("auth.working") : t("share.verifyCode")}
                   </AuthPrimaryButton>
-                </div>
+                </form>
               </MotionPresence>
 
               <MotionPresence show={stage === "verified"} preset="surface">

@@ -108,7 +108,6 @@ export function ConfirmationDialog({
 
         <footer className="icedr-confirmation-actions">
           <button disabled={isPending} onClick={closeDialog} type="button">
-            <LocalIcon name="cross" size={15} />
             <span>{t("actions.cancel")}</span>
           </button>
           <button

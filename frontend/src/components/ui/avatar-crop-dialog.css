@@ -39,6 +39,11 @@
   cursor: grabbing;
 }
 
+.icedr-avatar-crop-stage:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
 .icedr-avatar-crop-image {
   max-width: none;
   pointer-events: none;

@@ -1,7 +1,7 @@
 "use client";
 
 import { startAuthentication } from "@simplewebauthn/browser";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { Palette } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
 import {
@@ -54,6 +54,7 @@ export function SecurityReauthDialog({
   purpose: string;
 }) {
   const t = useTranslations();
+  const titleId = useId();
   const availableMethods = useMemo(
     () => getAvailableMethods(methods),
     [methods],
@@ -157,6 +158,7 @@ export function SecurityReauthDialog({
 
   return (
     <AppDialogShell
+      aria-labelledby={titleId}
       className="icedr-security-reauth-dialog"
       onOpenChange={(nextOpen) => !nextOpen && close()}
       open={open}
@@ -165,9 +167,9 @@ export function SecurityReauthDialog({
     >
       <AppDialogHeader className="icedr-security-dialog-header">
         <div className="icedr-security-dialog-heading">
-          <LocalIcon name="shield" size={18} />
+          <LocalIcon name="fingerprint" size={18} />
           <div>
-            <AppDialogTitle>{t("settings.reauthTitle")}</AppDialogTitle>
+            <AppDialogTitle id={titleId}>{t("settings.reauthTitle")}</AppDialogTitle>
             <span>{purpose}</span>
           </div>
         </div>
@@ -180,110 +182,139 @@ export function SecurityReauthDialog({
           <LocalIcon name="cross" size={16} />
         </ToolButton>
       </AppDialogHeader>
-      <AppDialogBody>
-        {availableMethods.length > 0 ? (
-          <>
-            <div
-              aria-label={t("settings.reauthSelectMethod")}
-              className="icedr-reauth-methods"
-              role="group"
-            >
-              {availableMethods.map((method) => (
-                <ToolButton showLabel
-                  active={selectedMethod === method}
-                  disabled={busy}
-                  key={method}
-                  onClick={() => {
-                    setSelectedMethod(method);
-                    setError(null);
-                  }}
-                  label={t(getMethodLabelKey(method))}
-                  palette={palette}
-                >
-                  <LocalIcon name={getMethodIcon(method)} size={16} />
-                </ToolButton>
-              ))}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <AppDialogBody>
+          {availableMethods.length > 0 ? (
+            <>
+              <div
+                aria-label={t("settings.reauthSelectMethod")}
+                className="icedr-reauth-methods"
+                role="group"
+              >
+                {availableMethods.map((method) => (
+                  <ToolButton
+                    active={selectedMethod === method}
+                    disabled={busy}
+                    key={method}
+                    label={t(getMethodLabelKey(method))}
+                    onClick={() => {
+                      setSelectedMethod(method);
+                      setError(null);
+                    }}
+                    palette={palette}
+                    showLabel
+                    type="button"
+                  >
+                    <LocalIcon name={getMethodIcon(method)} size={16} />
+                  </ToolButton>
+                ))}
+              </div>
+
+              {selectedMethod === "password" ? (
+                <label className="icedr-security-dialog-field">
+                  <span>{t("auth.password")}</span>
+                  <AppInput
+                    autoComplete="current-password"
+                    autoFocus
+                    maxLength={128}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      submit();
+                    }}
+                    palette={palette}
+                    type="password"
+                    value={password}
+                  />
+                </label>
+              ) : null}
+
+              {selectedMethod === "recovery" ? (
+                <label className="icedr-security-dialog-field">
+                  <span>{t("auth.recoveryCode")}</span>
+                  <AppInput
+                    autoCapitalize="characters"
+                    autoComplete="one-time-code"
+                    autoCorrect="off"
+                    autoFocus
+                    maxLength={32}
+                    onChange={(event) => {
+                      setRecoveryCode(formatRecoveryCode(event.target.value));
+                      setError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      submit();
+                    }}
+                    palette={palette}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    spellCheck={false}
+                    value={recoveryCode}
+                  />
+                  <span>{t("settings.reauthRecoveryHint")}</span>
+                </label>
+              ) : null}
+
+              {selectedMethod === "passkey" ? (
+                <div className="icedr-security-dialog-method-copy">
+                  <LocalIcon name="key" size={18} />
+                  <span>{t("settings.reauthPasskeyHint")}</span>
+                </div>
+              ) : null}
+
+              {selectedMethod === "oauth" ? (
+                <div className="icedr-security-dialog-method-copy">
+                  <LocalIcon name="earth" size={18} />
+                  <span>{t("settings.reauthOAuthHint")}</span>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <div className="icedr-security-dialog-unavailable">
+              <LocalIcon name="exclamation" size={18} />
+              <span>{t("settings.reauthUnavailable")}</span>
             </div>
-
-            {selectedMethod === "password" ? (
-              <label className="icedr-security-dialog-field">
-                <span>{t("auth.password")}</span>
-                <AppInput
-                  autoComplete="current-password"
-                  autoFocus
-                  maxLength={128}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setError(null);
-                  }}
-                  onKeyDown={(event) => event.key === "Enter" && submit()}
-                  palette={palette}
-                  type="password"
-                  value={password}
-                />
-              </label>
-            ) : null}
-
-            {selectedMethod === "recovery" ? (
-              <label className="icedr-security-dialog-field">
-                <span>{t("auth.recoveryCode")}</span>
-                <AppInput
-                  autoCapitalize="characters"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  maxLength={32}
-                  onChange={(event) => {
-                    setRecoveryCode(formatRecoveryCode(event.target.value));
-                    setError(null);
-                  }}
-                  onKeyDown={(event) => event.key === "Enter" && submit()}
-                  palette={palette}
-                  placeholder="XXXX-XXXX-XXXX-XXXX"
-                  value={recoveryCode}
-                />
-                <span>{t("settings.reauthRecoveryHint")}</span>
-              </label>
-            ) : null}
-
-            {selectedMethod === "passkey" ? (
-              <div className="icedr-security-dialog-method-copy">
-                <LocalIcon name="key" size={18} />
-                <span>{t("settings.reauthPasskeyHint")}</span>
-              </div>
-            ) : null}
-
-            {selectedMethod === "oauth" ? (
-              <div className="icedr-security-dialog-method-copy">
-                <LocalIcon name="earth" size={18} />
-                <span>{t("settings.reauthOAuthHint")}</span>
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <div className="icedr-security-dialog-unavailable">
-            <LocalIcon name="exclamation" size={18} />
-            <span>{t("settings.reauthUnavailable")}</span>
-          </div>
-        )}
-        {error ? (
-          <div className="icedr-security-dialog-error" role="alert">
-            <LocalIcon name="exclamation" size={15} />
-            <span>{error}</span>
-          </div>
-        ) : null}
-      </AppDialogBody>
-      <AppDialogFooter>
-        <ToolButton showLabel
-          disabled={submitDisabled}
-          isPending={busy}
-          onClick={submit}
-          palette={palette}
-          tone="accent"
-          label={selectedMethod === "passkey" ? t("settings.reauthUsePasskey") : selectedMethod === "oauth" ? t("settings.reauthUseOAuth") : t("settings.reauthContinue")}
-         visual="solid">
-          <LocalIcon name="arrow_right" size={16} />
-        </ToolButton>
-      </AppDialogFooter>
+          )}
+          {error ? (
+            <div className="icedr-security-dialog-error" role="alert">
+              <LocalIcon name="exclamation" size={15} />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </AppDialogBody>
+        <AppDialogFooter>
+          <ToolButton
+            disabled={submitDisabled}
+            isPending={busy}
+            label={
+              selectedMethod === "passkey"
+                ? t("settings.reauthUsePasskey")
+                : selectedMethod === "oauth"
+                  ? t("settings.reauthUseOAuth")
+                  : t("settings.reauthContinue")
+            }
+            palette={palette}
+            showLabel
+            tone="accent"
+            type="submit"
+            visual="solid"
+          >
+            <LocalIcon name="arrow_right" size={16} />
+          </ToolButton>
+        </AppDialogFooter>
+      </form>
     </AppDialogShell>
   );
 }
@@ -304,7 +335,7 @@ function getMethodIcon(method: ReauthenticationMethod) {
   if (method === "password") return "lock" as const;
   if (method === "passkey") return "key" as const;
   if (method === "oauth") return "earth" as const;
-  return "shield" as const;
+  return "key" as const;
 }
 
 function getMethodLabelKey(method: ReauthenticationMethod) {
