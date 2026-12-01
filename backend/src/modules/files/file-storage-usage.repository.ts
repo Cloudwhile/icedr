@@ -140,6 +140,50 @@ export class FileStorageUsageRepository {
       : null;
   }
 
+  async getReservedUploadBytes(
+    filter: {
+      excludeUploadSessionId?: string;
+      ownerUserId?: string;
+      spaceScope?: FileNodeSpaceScope;
+      workspaceId?: string;
+    } = {},
+  ) {
+    const now = new Date();
+    const stats = await this.prisma.uploadSession.aggregate({
+      where: {
+        status: { in: ['running', 'paused', 'failed'] },
+        nodeId: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}),
+        ...(filter.spaceScope ? { spaceScope: filter.spaceScope } : {}),
+        ...(filter.ownerUserId ? { ownerUserId: filter.ownerUserId } : {}),
+        ...(filter.excludeUploadSessionId
+          ? { id: { not: filter.excludeUploadSessionId } }
+          : {}),
+      },
+      _sum: { sizeBytes: true },
+    });
+    return Number(stats._sum.sizeBytes ?? 0);
+  }
+
+  async getGlobalStorageUsage(excludeUploadSessionId?: string) {
+    const [fileStats, versionStats, reservedUploadBytes] = await Promise.all([
+      this.prisma.fileNode.aggregate({
+        where: { sizeBytes: { not: null } },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        _sum: { sizeBytes: true },
+      }),
+      this.getReservedUploadBytes({ excludeUploadSessionId }),
+    ]);
+    return (
+      Number(fileStats._sum.sizeBytes ?? 0) +
+      Number(versionStats._sum.sizeBytes ?? 0) +
+      reservedUploadBytes
+    );
+  }
+
   async updateWorkspaceQuota(input: {
     workspaceId: string;
     quotaBytes?: number | null;

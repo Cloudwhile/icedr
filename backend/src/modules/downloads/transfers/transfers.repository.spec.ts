@@ -420,11 +420,11 @@ describe('TransfersRepository', () => {
     expect(prisma.transferTask.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          NOT: {
-            failureCode: 'UPLOAD_FAILED',
-            progress: expect.anything() as unknown,
-            status: 'failed',
-          },
+          OR: expect.arrayContaining([
+            { status: { not: 'failed' } },
+            { failureCode: null },
+            { failureCode: { not: 'UPLOAD_FAILED' } },
+          ]) as unknown,
         }) as unknown,
       }),
     );
@@ -932,7 +932,17 @@ describe('TransfersRepository', () => {
     let transferStatus = 'running';
     const transactionClient = {
       uploadSession: {
-        findMany: jest.fn(() => Promise.resolve([])),
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              transferId: 'transfer-drifted',
+              status: 'running',
+              nodeId: null,
+              failureCode: null,
+            },
+          ]),
         updateMany: jest.fn(() => Promise.resolve({ count: 0 })),
       },
       transferTask: {

@@ -64,6 +64,7 @@ export type FileAuditAction =
   | 'file.archived'
   | 'file.restored'
   | 'file.permanently_deleted'
+  | 'file.policy_updated'
   | 'file.trash_cleaned'
   | 'file.batch_archived'
   | 'file.batch_restored'
@@ -173,7 +174,14 @@ export class FileNodesRepository {
                 this.prisma,
                 tx,
                 dto.parentNodeId ?? null,
-                { spaceScope, workspaceId: dto.workspaceId },
+                {
+                  ownerUserId:
+                    spaceScope === 'personal'
+                      ? (dto.ownerUserId ?? null)
+                      : undefined,
+                  spaceScope,
+                  workspaceId: dto.workspaceId,
+                },
               );
               if (!validParent) {
                 throw new ConflictException('Parent folder changed');
@@ -362,6 +370,8 @@ export class FileNodesRepository {
               options.parentNodeId,
               {
                 forbiddenAncestorId: root.id,
+                ownerUserId:
+                  root.spaceScope === 'personal' ? root.ownerUserId : undefined,
                 spaceScope: root.spaceScope,
                 workspaceId: root.workspaceId,
               },
@@ -596,6 +606,7 @@ export class FileNodesRepository {
       conflictTargetObjectKey?: string;
       ownerUserId?: string;
       requestedFileName?: string;
+      verifiedChecksumSha256?: string;
     },
     completionClaim?: { sessionId: string; completionToken: string },
   ) {
@@ -612,6 +623,10 @@ export class FileNodesRepository {
       displacedObjectKey: completed.displacedObjectKey,
       node: this.mapRow(completed.fileNode),
     };
+  }
+
+  listNodeIdsWithVersions() {
+    return this.versionsRepository.listNodeIdsWithVersions();
   }
 
   pruneVersions(nodeId: string) {
@@ -706,6 +721,7 @@ export class FileNodesRepository {
       ...(parentNodeId !== undefined ? { parentNodeId } : {}),
       ...(state === 'active' ? { archivedAt: null } : {}),
       ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
+      ...(input.starred !== undefined ? { starred: input.starred } : {}),
       ...(input.type
         ? input.type === 'other'
           ? {
@@ -762,8 +778,22 @@ export class FileNodesRepository {
       ...(query
         ? {
             OR: [
-              { name: { contains: query, mode: 'insensitive' } },
-              { ownerName: { contains: query, mode: 'insensitive' } },
+              {
+                name: {
+                  contains: query,
+                  ...(this.prisma.isSqlite()
+                    ? {}
+                    : { mode: 'insensitive' as const }),
+                },
+              },
+              {
+                ownerName: {
+                  contains: query,
+                  ...(this.prisma.isSqlite()
+                    ? {}
+                    : { mode: 'insensitive' as const }),
+                },
+              },
             ],
           }
         : {}),
@@ -805,6 +835,20 @@ export class FileNodesRepository {
 
   getWorkspaceQuota(workspaceId: string) {
     return this.storageUsageRepository.getWorkspaceQuota(workspaceId);
+  }
+
+  getReservedUploadBytes(
+    filter?: Parameters<
+      FileStorageUsageRepository['getReservedUploadBytes']
+    >[0],
+  ) {
+    return this.storageUsageRepository.getReservedUploadBytes(filter);
+  }
+
+  getGlobalStorageUsage(excludeUploadSessionId?: string) {
+    return this.storageUsageRepository.getGlobalStorageUsage(
+      excludeUploadSessionId,
+    );
   }
 
   updateWorkspaceQuota(
@@ -923,6 +967,10 @@ export class FileNodesRepository {
                   parentNodeId,
                   {
                     forbiddenAncestorId: existing.id,
+                    ownerUserId:
+                      existing.spaceScope === 'personal'
+                        ? existing.ownerUserId
+                        : undefined,
                     spaceScope: existing.spaceScope,
                     workspaceId: existing.workspaceId,
                   },

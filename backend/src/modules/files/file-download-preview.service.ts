@@ -4,7 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { DownloadResponsePayload } from '../../common/http/download-response';
+import type {
+  DownloadHeadPayload,
+  DownloadResponsePayload,
+} from '../../common/http/download-response';
 import { StorageService } from '../storage/storage.service';
 import {
   type BatchDownloadIntentResponse,
@@ -17,6 +20,7 @@ import {
 import { FileNodesRepository } from './file-nodes.repository';
 import {
   resolveFilePreviewCapability,
+  resolveSafePreviewContentType,
   type FilePreviewCapability,
 } from './file-preview-policy';
 
@@ -93,13 +97,65 @@ export class FileDownloadPreviewService {
     return result;
   }
 
+  async headFileNodeDownload(
+    nodeId: string,
+    downloadId: string,
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
+  ): Promise<DownloadHeadPayload> {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
+    const visitor = this.toDownloadVisitor(options.auditMetadata);
+    const availableIntent =
+      await this.fileNodesRepository.findAvailableDownloadIntent({
+        downloadId,
+        nodeId,
+        visitor,
+      });
+    if (!availableIntent) {
+      throw new NotFoundException('Download intent not found');
+    }
+    const node = await this.requireActiveNode(nodeId);
+    if (availableIntent.method === 'stream' && node.objectKey) {
+      const object = await this.storageService.headObject({
+        ifRange: options.ifRange,
+        objectKey: node.objectKey,
+        range: options.range,
+      });
+      return {
+        ...object,
+        contentType:
+          availableIntent.purpose === 'preview'
+            ? resolveSafePreviewContentType(node, object.contentType)
+            : node.mimeType || object.contentType,
+        filename: node.name,
+        method: 'stream' as const,
+        purpose: availableIntent.purpose,
+      };
+    }
+    return {
+      content: this.buildDownloadManifest(node),
+      contentType: 'text/plain; charset=utf-8',
+      filename: `${node.name}.txt`,
+      method: 'manifest' as const,
+      purpose: availableIntent.purpose,
+    };
+  }
+
   async downloadFileNode(
     nodeId: string,
     downloadId: string,
     options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
       range?: string;
     } = {},
   ) {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
     const visitor = this.toDownloadVisitor(options.auditMetadata);
     const availableIntent =
       await this.fileNodesRepository.findAvailableDownloadIntent({
@@ -126,12 +182,16 @@ export class FileDownloadPreviewService {
     try {
       if (intent.method === 'stream' && node.objectKey) {
         const object = await this.storageService.openObjectStream({
+          ifRange: options.ifRange,
           objectKey: node.objectKey,
           range: options.range,
         });
         preparedDownload = {
           ...object,
-          contentType: node.mimeType || object.contentType,
+          contentType:
+            intent.purpose === 'preview'
+              ? resolveSafePreviewContentType(node, object.contentType)
+              : node.mimeType || object.contentType,
           method: 'stream' as const,
           filename: node.name,
           purpose: intent.purpose,
@@ -230,12 +290,61 @@ export class FileDownloadPreviewService {
     } satisfies DownloadIntentResponse;
   }
 
+  async headFileVersionDownload(
+    nodeId: string,
+    versionId: string,
+    downloadId: string,
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
+  ): Promise<DownloadHeadPayload> {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
+    const visitor = this.toDownloadVisitor(options.auditMetadata);
+    const availableIntent =
+      await this.fileNodesRepository.findAvailableDownloadIntent({
+        downloadId,
+        nodeId,
+        versionId,
+        visitor,
+      });
+    if (!availableIntent || availableIntent.purpose !== 'download') {
+      throw new NotFoundException('Download intent not found');
+    }
+    await this.requireActiveNode(nodeId);
+    const version = await this.fileNodesRepository.findVersion(
+      nodeId,
+      versionId,
+    );
+    if (!version) throw new NotFoundException('File version not found');
+    const object = await this.storageService.headObject({
+      ifRange: options.ifRange,
+      objectKey: version.objectKey,
+      range: options.range,
+    });
+    return {
+      ...object,
+      contentType: version.mimeType || object.contentType,
+      filename: availableIntent.filename,
+      method: 'stream' as const,
+      purpose: 'download' as const,
+    };
+  }
+
   async downloadFileVersion(
     nodeId: string,
     versionId: string,
     downloadId: string,
-    options: Pick<FileAuditOptions, 'auditMetadata'> & { range?: string } = {},
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
   ) {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
     const visitor = this.toDownloadVisitor(options.auditMetadata);
     const availableIntent =
       await this.fileNodesRepository.findAvailableDownloadIntent({
@@ -271,6 +380,7 @@ export class FileDownloadPreviewService {
     > | null = null;
     try {
       const object = await this.storageService.openObjectStream({
+        ifRange: options.ifRange,
         objectKey: version.objectKey,
         range: options.range,
       });
@@ -353,6 +463,9 @@ export class FileDownloadPreviewService {
     previewId: string,
     access: FileAccessOptions = {},
   ) {
+    if (!previewId?.trim()) {
+      throw new BadRequestException('previewId is required');
+    }
     const intent =
       await this.fileNodesRepository.findPreviewArtifact(previewId);
     if (!intent || intent.nodeId !== nodeId) {
@@ -419,6 +532,7 @@ export class FileDownloadPreviewService {
       node.spaceScope !== 'personal' ||
       !access.actorUserId ||
       access.actorRole === 'admin' ||
+      access.actorRole === 'owner' ||
       node.ownerUserId === access.actorUserId
     ) {
       return;

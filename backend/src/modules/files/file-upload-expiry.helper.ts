@@ -19,6 +19,9 @@ export class FileUploadExpiryManager {
   constructor(
     private readonly uploadSessions: UploadSessionsRepository,
     private readonly storage: StorageService,
+    private readonly deleteUnreferencedObject?: (
+      objectKey: string,
+    ) => Promise<void>,
   ) {}
 
   async ensure(
@@ -82,16 +85,31 @@ export class FileUploadExpiryManager {
   }
 
   private cleanupStorage(session: UploadSession) {
-    if (session.storageFinalizedAt) return Promise.resolve();
+    if (session.storageFinalizedAt && session.nodeId) {
+      return Promise.resolve();
+    }
     const existing = this.cleanupTasks.get(session.id);
     if (existing) return existing;
 
-    const operation = session.multipartUploadId
-      ? this.storage.abortMultipartUpload({
-          objectKey: session.objectKey,
-          uploadId: session.multipartUploadId,
-        })
-      : this.storage.deleteUploadSessionParts(session.id);
+    const operation = session.storageFinalizedAt
+      ? (async () => {
+          if (this.deleteUnreferencedObject) {
+            await this.deleteUnreferencedObject(session.objectKey);
+          } else {
+            await this.storage.deleteObject(session.objectKey);
+          }
+          if (!session.multipartUploadId) {
+            await this.storage
+              .deleteUploadSessionParts(session.id)
+              .catch(() => undefined);
+          }
+        })()
+      : session.multipartUploadId
+        ? this.storage.abortMultipartUpload({
+            objectKey: session.objectKey,
+            uploadId: session.multipartUploadId,
+          })
+        : this.storage.deleteUploadSessionParts(session.id);
     const tracked = operation.finally(() => {
       if (this.cleanupTasks.get(session.id) === tracked) {
         this.cleanupTasks.delete(session.id);

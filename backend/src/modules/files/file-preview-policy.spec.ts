@@ -4,6 +4,7 @@ import {
   PREVIEW_TEXT_MAX_BYTES,
   isTextContentEditable,
   resolveFilePreviewCapability,
+  resolveSafePreviewContentType,
 } from './file-preview-policy';
 
 describe('file preview policy', () => {
@@ -55,6 +56,49 @@ describe('file preview policy', () => {
       renderMode: 'download-only',
       reason: 'html-disabled',
     });
+
+    for (const dangerousMime of [
+      'text/html; charset=utf-8',
+      'image/svg+xml; charset=utf-8',
+      'application/xhtml+xml; charset=utf-8',
+      'application/xml',
+      'text/xml',
+      'text/javascript',
+      'application/mathml+xml',
+    ]) {
+      expect(
+        resolveFilePreviewCapability({
+          kind: 'doc',
+          mimeType: dangerousMime,
+          name: 'disguised.pdf',
+          objectKey: 'objects/disguised.pdf',
+          sizeBytes: 1024,
+        }),
+      ).toMatchObject({
+        supported: false,
+        renderMode: 'download-only',
+        reason: 'html-disabled',
+      });
+    }
+
+    expect(
+      resolveSafePreviewContentType({
+        kind: 'doc',
+        mimeType: 'text/plain; charset=utf-8',
+        name: 'notes.txt',
+        objectKey: 'objects/notes.txt',
+        sizeBytes: 128,
+      }),
+    ).toBe('text/plain; charset=utf-8');
+    expect(
+      resolveSafePreviewContentType({
+        kind: 'doc',
+        mimeType: 'application/octet-stream',
+        name: 'guide.pdf',
+        objectKey: 'objects/guide.pdf',
+        sizeBytes: 128,
+      }),
+    ).toBe('application/pdf');
   });
 
   it('enforces preview size limits before text editing is allowed', () => {

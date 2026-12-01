@@ -66,7 +66,7 @@ export class CreateStorageIntegrityTaskDto {
   concurrency!: number;
 
   @IsInt()
-  @Min(1)
+  @Min(1_048_576)
   @Max(1_000_000_000)
   @IsOptional()
   bandwidthLimitBytesPerSecond?: number | null;

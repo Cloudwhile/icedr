@@ -11,6 +11,7 @@ import {
 } from './storage-settings.dto';
 import {
   StorageObjectService,
+  type ObjectHeadResult,
   type ObjectStreamResult,
 } from './storage-object.service';
 import { StorageReconcileRunner } from './storage-reconcile-runner.service';
@@ -18,6 +19,7 @@ import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 export {
   STORAGE_SIGNER,
+  type ObjectHeadResult,
   type ObjectStreamResult,
 } from './storage-object.service';
 
@@ -39,8 +41,9 @@ export class StorageService {
 
   updateSettings(
     dto: UpdateStorageSettingsDto,
+    actorUserId?: string,
   ): Promise<StorageSettingsResponse> {
-    return this.settingsUsage.updateSettings(dto);
+    return this.settingsUsage.updateSettings(dto, actorUserId);
   }
 
   validateSettings(dto: UpdateStorageSettingsDto) {
@@ -68,12 +71,12 @@ export class StorageService {
     return this.settingsUsage.getUsageBreakdown(workspaceId);
   }
 
-  updateWorkspaceQuota(dto: UpdateWorkspaceQuotaDto) {
-    return this.settingsUsage.updateWorkspaceQuota(dto);
+  updateWorkspaceQuota(dto: UpdateWorkspaceQuotaDto, actorUserId?: string) {
+    return this.settingsUsage.updateWorkspaceQuota(dto, actorUserId);
   }
 
-  updateUserStorageQuota(dto: UpdateUserStorageQuotaDto) {
-    return this.settingsUsage.updateUserStorageQuota(dto);
+  updateUserStorageQuota(dto: UpdateUserStorageQuotaDto, actorUserId?: string) {
+    return this.settingsUsage.updateUserStorageQuota(dto, actorUserId);
   }
 
   distributedStorageEnabled() {
@@ -82,6 +85,10 @@ export class StorageService {
 
   configured() {
     return this.settingsUsage.configured();
+  }
+
+  checkLocalWritable() {
+    return this.settingsUsage.checkLocalWritable();
   }
 
   createPresignedUpload(key: string, contentType = 'application/octet-stream') {
@@ -122,11 +129,21 @@ export class StorageService {
   }
 
   openObjectStream(input: {
+    ifRange?: string;
     objectKey: string;
     range?: string;
     signal?: AbortSignal;
   }): Promise<ObjectStreamResult> {
     return this.objectStorage.openObjectStream(input);
+  }
+
+  headObject(input: {
+    ifRange?: string;
+    objectKey: string;
+    range?: string;
+    signal?: AbortSignal;
+  }): Promise<ObjectHeadResult> {
+    return this.objectStorage.headObject(input);
   }
 
   assertObjectExists(key: string, expectedSize?: number) {

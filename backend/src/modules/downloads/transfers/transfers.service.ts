@@ -3,9 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { TransferTaskFailureCode } from '../../../common/transfers/transfer-task-state';
+import { StorageService } from '../../storage/storage.service';
 import { TransferStatus } from './transfers.dto';
 import {
   TransferStateConflictError,
@@ -20,9 +23,13 @@ type TransferAccess = {
 
 @Injectable()
 export class TransfersService {
+  private readonly logger = new Logger(TransfersService.name);
   private readonly staleRunningTransferMs = 5 * 60 * 1000;
 
-  constructor(private readonly transfersRepository: TransfersRepository) {}
+  constructor(
+    private readonly transfersRepository: TransfersRepository,
+    @Optional() private readonly storageService?: StorageService,
+  ) {}
 
   async listTransfers(
     filters: { workspaceId?: string; limit?: number } = {},
@@ -36,7 +43,13 @@ export class TransfersService {
         ownerUserId,
       );
     } catch (error) {
-      this.rethrowTransferStateConflict(error);
+      if (error instanceof TransferStateConflictError) {
+        this.logger.warn(
+          'Skipped stale transfer recovery due to concurrent upload session transition',
+        );
+      } else {
+        throw error;
+      }
     }
     return this.transfersRepository.list(
       filters.workspaceId,
@@ -113,7 +126,52 @@ export class TransfersService {
     if (!transfer) {
       return this.throwTransferUpdateFailure(id, this.getOwnerFilter(access));
     }
+    if (input.status === 'canceled' && transfer.status === 'canceled') {
+      await this.cleanupCanceledTransferStorage(id);
+    }
     return transfer;
+  }
+
+  private async cleanupCanceledTransferStorage(transferId: string) {
+    if (
+      !this.storageService ||
+      typeof this.transfersRepository.findUploadSessionByTransferId !==
+        'function'
+    ) {
+      return;
+    }
+    const session =
+      await this.transfersRepository.findUploadSessionByTransferId(transferId);
+    if (!session) return;
+    try {
+      if (session.storageFinalizedAt) {
+        if (!session.nodeId) {
+          const referenced =
+            typeof this.transfersRepository.isObjectKeyReferenced === 'function'
+              ? await this.transfersRepository.isObjectKeyReferenced(
+                  session.objectKey,
+                )
+              : false;
+          if (!referenced) {
+            await this.storageService.deleteObject(session.objectKey);
+          }
+        }
+        if (!session.multipartUploadId) {
+          await this.storageService.deleteUploadSessionParts(session.id);
+        }
+      } else if (session.multipartUploadId) {
+        await this.storageService.abortMultipartUpload({
+          objectKey: session.objectKey,
+          uploadId: session.multipartUploadId,
+        });
+      } else {
+        await this.storageService.deleteUploadSessionParts(session.id);
+      }
+    } catch {
+      this.logger.warn(
+        `Storage cleanup failed for canceled transfer ${transferId}; reconciliation will retry`,
+      );
+    }
   }
 
   async updateTransferInternal(

@@ -1,17 +1,21 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { StorageService } from '../../storage/storage.service';
 
 @Injectable()
 export class WorkerService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly storageService?: StorageService,
+  ) {}
 
-  getCapabilities() {
+  async getCapabilities() {
     const queueConfigured = Boolean(
       this.config.get<boolean>('redis.configured'),
     );
-    const storageConfigured = Boolean(
-      this.config.get<string>('storage.endpoint'),
-    );
+    const storageConfigured = this.storageService
+      ? await this.storageService.distributedStorageEnabled()
+      : Boolean(this.config.get<string>('storage.endpoint'));
 
     return {
       configured: queueConfigured && storageConfigured,

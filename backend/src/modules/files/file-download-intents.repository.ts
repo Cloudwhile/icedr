@@ -82,18 +82,27 @@ export class FileDownloadIntentsRepository {
     const now = new Date();
     const row = await this.findAvailableDownloadIntentRow(input, now);
     if (!row) return null;
+    const isPreview = row.purpose === 'preview';
     const claimToken = `fdlc_${randomBytes(18).toString('base64url')}`;
     const claimedRows =
       await this.prisma.fileDownloadIntent.updateManyAndReturn({
         where: {
           id: row.id,
-          claimToken: row.claimToken,
-          claimedAt: row.claimedAt,
+          ...(isPreview
+            ? {
+                useCount: {
+                  lt: this.getDownloadIntentUseLimit('preview'),
+                },
+              }
+            : {
+                claimToken: row.claimToken,
+                claimedAt: row.claimedAt,
+                failureCode: row.failureCode,
+                updatedAt: row.updatedAt,
+                useCount: row.useCount,
+              }),
           consumedAt: null,
           expiresAt: { gt: now },
-          failureCode: row.failureCode,
-          updatedAt: row.updatedAt,
-          useCount: row.useCount,
         },
         data: {
           claimedAt: now,
@@ -127,7 +136,9 @@ export class FileDownloadIntentsRepository {
         {
           where: {
             id: input.downloadId,
-            claimToken: input.claimToken,
+            ...(input.purpose === 'download'
+              ? { claimToken: input.claimToken }
+              : {}),
             consumedAt: null,
             expiresAt: { gt: now },
             purpose: input.purpose,
@@ -223,7 +234,7 @@ export class FileDownloadIntentsRepository {
       row.consumedAt !== null ||
       (purpose !== 'download' && purpose !== 'preview') ||
       row.useCount >= this.getDownloadIntentUseLimit(purpose) ||
-      hasActiveClaim ||
+      (purpose === 'download' && hasActiveClaim) ||
       !this.matchesVisitorFingerprint(row, input.visitor)
     ) {
       return null;

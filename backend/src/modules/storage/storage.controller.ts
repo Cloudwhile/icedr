@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -68,8 +69,12 @@ export class StorageController {
     @Body() dto: UpdateWorkspaceQuotaDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
-    return this.storageService.updateWorkspaceQuota(dto);
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.updateWorkspaceQuota(dto, session?.user?.id);
   }
 
   @Patch('usage/user-quota')
@@ -77,8 +82,12 @@ export class StorageController {
     @Body() dto: UpdateUserStorageQuotaDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
-    return this.storageService.updateUserStorageQuota(dto);
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.updateUserStorageQuota(dto, session?.user?.id);
   }
 
   @Get('reconcile/tasks')
@@ -87,9 +96,18 @@ export class StorageController {
     @Headers('authorization') authorization?: string,
   ) {
     await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
-    return this.storageService.listReconcileTasks(
-      limit ? Number(limit) : undefined,
-    );
+    let parsedLimit: number | undefined;
+    if (limit !== undefined && limit.trim() !== '') {
+      const normalized = limit.trim();
+      if (!/^\d+$/.test(normalized)) {
+        throw new BadRequestException('limit must be a positive integer');
+      }
+      parsedLimit = Number.parseInt(normalized, 10);
+      if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1) {
+        throw new BadRequestException('limit must be a positive integer');
+      }
+    }
+    return this.storageService.listReconcileTasks(parsedLimit);
   }
 
   @Post('reconcile')
@@ -110,8 +128,12 @@ export class StorageController {
     @Body() dto: UpdateStorageSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
-    return this.storageService.updateSettings(dto);
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.updateSettings(dto, session?.user?.id);
   }
 
   @Post('settings/test')

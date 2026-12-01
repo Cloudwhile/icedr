@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   Prisma,
@@ -148,12 +148,18 @@ export class FileNodeVersionsRepository {
               targetParentNodeId ?? null,
               {
                 forbiddenAncestorId: source.id,
+                ownerUserId:
+                  source.spaceScope === 'personal'
+                    ? source.ownerUserId
+                    : undefined,
                 spaceScope: source.spaceScope,
                 workspaceId: source.workspaceId,
               },
             );
             if (!validParent) {
-              throw new FileTreeChangedDuringWriteError();
+              throw new ConflictException(
+                'Target parent folder is unavailable or archived',
+              );
             }
             const targetName = await this.resolveRestoreName(
               {
@@ -434,12 +440,19 @@ export class FileNodeVersionsRepository {
   }
 
   async getPolicy(): Promise<FilePolicyResponse> {
-    const row = await this.prisma.filePolicySetting.upsert({
-      where: { settingKey: filePolicySettingsKey },
-      update: {},
-      create: { settingKey: filePolicySettingsKey },
-    });
-    return this.mapPolicyRow(row);
+    const row =
+      typeof this.prisma.filePolicySetting.findUnique === 'function'
+        ? await this.prisma.filePolicySetting.findUnique({
+            where: { settingKey: filePolicySettingsKey },
+          })
+        : null;
+    if (row) return this.mapPolicyRow(row);
+    return {
+      trashRetentionDays: 30,
+      versionRetentionCount: 20,
+      versionRetentionDays: 180,
+      updatedAt: new Date(0).toISOString(),
+    };
   }
 
   async updatePolicy(input: {
@@ -498,7 +511,9 @@ export class FileNodeVersionsRepository {
         this.prisma.$transaction(async (tx) => {
           await this.lockRestoreTarget(tx, nodeId, versionId);
           const node = await tx.fileNode.findUnique({ where: { id: nodeId } });
-          if (!node?.objectKey) return null;
+          if (!node?.objectKey || node.kind === 'folder' || node.archivedAt) {
+            return null;
+          }
           const version = await tx.fileVersion.findFirst({
             where: { id: versionId, nodeId },
           });
@@ -604,6 +619,14 @@ export class FileNodeVersionsRepository {
       _max: { versionNumber: true },
     });
     return (latest._max.versionNumber ?? 0) + 1;
+  }
+
+  async listNodeIdsWithVersions(): Promise<string[]> {
+    const rows = await this.prisma.fileVersion.findMany({
+      distinct: ['nodeId'],
+      select: { nodeId: true },
+    });
+    return rows.map((row) => row.nodeId);
   }
 
   async pruneVersions(nodeId: string) {

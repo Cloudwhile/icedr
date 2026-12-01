@@ -435,9 +435,10 @@ export class StorageReconcileRepository {
       new Date(now.getTime() - blobReconcileTaskStaleMs),
       now,
     );
+    const safeLimit = Number.isFinite(limit) ? Math.trunc(limit) : 50;
     const rows = await this.prisma.blobReconcileTask.findMany({
       orderBy: { startedAt: 'desc' },
-      take: Math.min(Math.max(Math.trunc(limit), 1), 200),
+      take: Math.min(Math.max(safeLimit, 1), 200),
     });
     return rows.map((row) => this.mapTaskRow(row));
   }

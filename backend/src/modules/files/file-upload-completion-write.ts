@@ -15,7 +15,10 @@ import type {
   FileNodeSpaceScope,
   UploadConflictStrategy,
 } from './file-nodes.dto';
-import { FileNodeVersionsRepository } from './file-node-versions.repository';
+import {
+  FileNodeVersionsRepository,
+  isSqliteBusyPrismaError,
+} from './file-node-versions.repository';
 import type { StorageIntegrityTaskService } from '../storage/storage-integrity-task.service';
 import { needsFileIntegrityVerification } from './file-integrity';
 import {
@@ -29,6 +32,7 @@ type CompleteUploadWriteDto = CompleteUploadDto & {
   conflictTargetObjectKey?: string;
   ownerUserId?: string;
   requestedFileName?: string;
+  verifiedChecksumSha256?: string;
 };
 
 type CompletionClaim = {
@@ -77,6 +81,10 @@ export async function completeFileNodeUploadWrite(
               parentNodeId,
               {
                 forbiddenAncestorId: dto.conflictTargetNodeId,
+                ownerUserId:
+                  spaceScope === 'personal'
+                    ? (dto.ownerUserId ?? null)
+                    : undefined,
                 spaceScope,
                 workspaceId: dto.workspaceId,
               },
@@ -159,12 +167,16 @@ export async function completeFileNodeUploadWrite(
                   mimeType: dto.mimeType ?? 'application/octet-stream',
                   name: requestedFileName,
                   objectKey: dto.objectKey,
-                  checksumAlgorithm: null,
-                  checksumValue: null,
-                  integrityStatus: 'pending',
+                  checksumAlgorithm: dto.verifiedChecksumSha256
+                    ? 'sha256'
+                    : null,
+                  checksumValue: dto.verifiedChecksumSha256 ?? null,
+                  integrityStatus: dto.verifiedChecksumSha256
+                    ? 'verified'
+                    : 'pending',
                   integrityAcknowledgedAt: null,
                   integrityAcknowledgedBy: null,
-                  lastVerifiedAt: null,
+                  lastVerifiedAt: dto.verifiedChecksumSha256 ? now : null,
                   verificationFailureCode: null,
                   ownerUserId,
                   ownerName: dto.owner ?? existing.ownerName,
@@ -206,12 +218,16 @@ export async function completeFileNodeUploadWrite(
                   mimeType: dto.mimeType ?? 'application/octet-stream',
                   sizeBytes: BigInt(dto.sizeBytes),
                   objectKey: dto.objectKey,
-                  checksumAlgorithm: null,
-                  checksumValue: null,
-                  integrityStatus: 'pending',
+                  checksumAlgorithm: dto.verifiedChecksumSha256
+                    ? 'sha256'
+                    : null,
+                  checksumValue: dto.verifiedChecksumSha256 ?? null,
+                  integrityStatus: dto.verifiedChecksumSha256
+                    ? 'verified'
+                    : 'pending',
                   integrityAcknowledgedAt: null,
                   integrityAcknowledgedBy: null,
-                  lastVerifiedAt: null,
+                  lastVerifiedAt: dto.verifiedChecksumSha256 ? now : null,
                   verificationFailureCode: null,
                   ownerUserId,
                   ownerName: dto.owner ?? '',
@@ -244,21 +260,24 @@ export async function completeFileNodeUploadWrite(
                 );
               }
             }
-            await integrityTasks.enqueueObjectVerification(
-              {
-                actorUserId: dto.ownerUserId ?? fileNode.ownerUserId,
-                nodeId: fileNode.id,
-                objectKey: dto.objectKey,
-                workspaceId: fileNode.workspaceId,
-              },
-              tx,
-            );
+            if (!dto.verifiedChecksumSha256) {
+              await integrityTasks.enqueueObjectVerification(
+                {
+                  actorUserId: dto.ownerUserId ?? fileNode.ownerUserId,
+                  nodeId: fileNode.id,
+                  objectKey: dto.objectKey,
+                  workspaceId: fileNode.workspaceId,
+                },
+                tx,
+              );
+            }
             return { displacedObjectKey, fileNode };
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         ),
       {
         isRetryableError: (error) =>
+          (prisma.isSqlite() && isSqliteBusyPrismaError(error)) ||
           (conflictStrategy === 'rename' &&
             isFileNodeNameConstraintError(error)) ||
           (conflictStrategy === 'version' &&

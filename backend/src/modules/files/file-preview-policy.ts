@@ -51,20 +51,84 @@ const rasterImageMimeTypes = new Set([
 ]);
 const videoExtensions = new Set(['mp4', 'webm', 'ogv']);
 const videoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/ogg']);
-const htmlLikeExtensions = new Set(['html', 'htm', 'xhtml', 'svg']);
+const htmlLikeExtensions = new Set([
+  'html',
+  'htm',
+  'xhtml',
+  'svg',
+  'svgz',
+  'mht',
+  'mhtml',
+]);
 const htmlLikeMimeTypes = new Set([
   'application/xhtml+xml',
+  'application/xml',
+  'application/javascript',
+  'application/x-javascript',
+  'application/ecmascript',
   'image/svg+xml',
+  'message/rfc822',
+  'multipart/related',
   'text/html',
+  'text/xml',
+  'text/javascript',
+  'text/ecmascript',
 ]);
 const docxMimeType =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const rasterImageMimeByExtension: Record<string, string> = {
+  gif: 'image/gif',
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+const videoMimeByExtension: Record<string, string> = {
+  mp4: 'video/mp4',
+  ogv: 'video/ogg',
+  webm: 'video/webm',
+};
+
+export function normalizeMimeTypeEssence(mimeType?: string | null) {
+  if (!mimeType || /[\r\n\0]/.test(mimeType)) return '';
+  return mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+}
+
+export function resolveSafePreviewContentType(
+  node: PreviewPolicyNode,
+  fallbackContentType?: string,
+) {
+  const capability = resolveFilePreviewCapability(node);
+  const mimeType = normalizeMimeTypeEssence(node.mimeType);
+  const extension = getPreviewExtension(node.name);
+  switch (capability.renderMode) {
+    case 'markdown':
+    case 'text':
+      return 'text/plain; charset=utf-8';
+    case 'pdf':
+      return 'application/pdf';
+    case 'docx':
+      return docxMimeType;
+    case 'image':
+      if (rasterImageMimeTypes.has(mimeType)) return mimeType;
+      return (
+        rasterImageMimeByExtension[extension] ?? 'application/octet-stream'
+      );
+    case 'video':
+      if (videoMimeTypes.has(mimeType)) return mimeType;
+      return videoMimeByExtension[extension] ?? 'application/octet-stream';
+    default: {
+      const normalizedFallback = normalizeMimeTypeEssence(fallbackContentType);
+      return normalizedFallback || 'application/octet-stream';
+    }
+  }
+}
 
 export function resolveFilePreviewCapability(
   node: PreviewPolicyNode,
 ): FilePreviewCapability {
   const extension = getPreviewExtension(node.name);
-  const mimeType = node.mimeType.toLowerCase();
+  const mimeType = normalizeMimeTypeEssence(node.mimeType);
   const sizeBytes = node.sizeBytes ?? 0;
 
   if (node.kind === 'folder') {
@@ -79,7 +143,11 @@ export function resolveFilePreviewCapability(
     return unsupported('archive', 'download-only', null);
   }
 
-  if (htmlLikeExtensions.has(extension) || htmlLikeMimeTypes.has(mimeType)) {
+  if (
+    htmlLikeExtensions.has(extension) ||
+    htmlLikeMimeTypes.has(mimeType) ||
+    mimeType.endsWith('+xml')
+  ) {
     return unsupported(
       'html-disabled',
       'download-only',

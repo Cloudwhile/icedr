@@ -387,7 +387,7 @@ describe('StorageIntegrityTaskRunner', () => {
     );
   });
 
-  it('fails the task instead of reporting completion when a snapshotted target disappears', async () => {
+  it('completes with reconciled progress when a snapshotted target disappears', async () => {
     const verifyObject = jest.fn();
     const { repository, runner } = setup(verifyObject);
     (repository.listTargetBatch as jest.Mock).mockReset().mockResolvedValue([]);
@@ -402,8 +402,11 @@ describe('StorageIntegrityTaskRunner', () => {
       'inttask-1',
       expect.any(String),
       expect.objectContaining({
-        failureCode: 'STORAGE_INTEGRITY_TASK_FAILED',
-        status: 'failed',
+        progress: expect.objectContaining({
+          processed: 0,
+          total: 0,
+        }) as unknown,
+        status: 'completed',
       }),
     );
     expect(verifyObject).not.toHaveBeenCalled();

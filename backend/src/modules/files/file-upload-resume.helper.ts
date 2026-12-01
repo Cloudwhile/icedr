@@ -12,6 +12,8 @@ import type {
 } from './upload-sessions.repository';
 
 const defaultUploadMimeType = 'application/octet-stream';
+const validMediaTypePattern =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 
 type ReusableUploadRequest = {
   conflictStrategy: UploadSession['conflictStrategy'];
@@ -22,7 +24,13 @@ type ReusableUploadRequest = {
 };
 
 export function normalizeUploadMimeType(value?: string) {
-  return value?.trim() || defaultUploadMimeType;
+  if (!value) return defaultUploadMimeType;
+  if (/[\r\n\0]/.test(value)) return defaultUploadMimeType;
+  const essence = value.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (!essence || !validMediaTypePattern.test(essence)) {
+    return defaultUploadMimeType;
+  }
+  return essence;
 }
 
 export function isPrismaUniqueConstraintError(error: unknown) {

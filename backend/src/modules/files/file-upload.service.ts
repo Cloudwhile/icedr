@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -66,6 +67,7 @@ export class FileUploadService {
     this.expiryManager = new FileUploadExpiryManager(
       uploadSessionsRepository,
       storageService,
+      (objectKey) => this.deleteStoredObjects([objectKey]),
     );
   }
 
@@ -119,7 +121,7 @@ export class FileUploadService {
     );
     const chunkSizeBytes = this.uploadPolicy.normalizeChunkSize(
       dto.chunkSizeBytes,
-      { distributedStorage },
+      { distributedStorage, fileSizeBytes: sizeBytes },
     );
     const resumeKey = dto.resumeKey?.trim() || undefined;
     if (resumeKey && resumeKey.length > uploadResumeKeyMaxLength) {
@@ -172,20 +174,23 @@ export class FileUploadService {
       distributedStorage,
     );
     const expiresAt = new Date(Date.now() + uploadSessionLifetimeMs);
-    const transfer = await this.transfersService.createUploadTransfer({
-      auditMetadata: options.auditMetadata,
-      workspaceId: dto.workspaceId,
-      ownerUserId: options.ownerUserId,
-      objectKey,
-      name: resolvedConflict.fileName,
-      expiresAt,
-    });
     let multipartUpload: { uploadId: string } | null = null;
+    let transfer: Awaited<
+      ReturnType<TransfersService['createUploadTransfer']>
+    > | null = null;
     let session: UploadSession | null = null;
     try {
       multipartUpload = distributedStorage
         ? await this.storageService.createMultipartUpload(objectKey, mimeType)
         : null;
+      transfer = await this.transfersService.createUploadTransfer({
+        auditMetadata: options.auditMetadata,
+        workspaceId: dto.workspaceId,
+        ownerUserId: options.ownerUserId,
+        objectKey,
+        name: resolvedConflict.fileName,
+        expiresAt,
+      });
       session = await this.uploadSessionsRepository.create({
         workspaceId: dto.workspaceId,
         ownerUserId: options.ownerUserId ?? null,
@@ -228,11 +233,13 @@ export class FileUploadService {
           })
           .catch(() => undefined);
       }
-      await this.markUploadFailure({
-        sessionId: session?.id,
-        transferId: transfer.id,
-        ownerUserId: options.ownerUserId ?? null,
-      });
+      if (transfer) {
+        await this.markUploadFailure({
+          sessionId: session?.id,
+          transferId: transfer.id,
+          ownerUserId: options.ownerUserId ?? null,
+        });
+      }
       if (resumeKey && !session && isPrismaUniqueConstraintError(error)) {
         return recoverConcurrentUploadIntent(this.uploadSessionsRepository, {
           conflict: resolvedConflict,
@@ -545,6 +552,31 @@ export class FileUploadService {
         uploadSession.id,
       );
       assertUploadSessionComplete(claimedSession, parts);
+      if (!claimedSession.nodeId) {
+        let completionIncomingBytes = claimedSession.sizeBytes;
+        if (
+          claimedSession.conflictStrategy === 'overwrite' &&
+          claimedSession.conflictTargetNodeId
+        ) {
+          const conflictTarget = await this.fileNodesRepository.findById(
+            claimedSession.conflictTargetNodeId,
+          );
+          if (conflictTarget?.sizeBytes) {
+            completionIncomingBytes = Math.max(
+              0,
+              claimedSession.sizeBytes - conflictTarget.sizeBytes,
+            );
+          }
+        }
+        await this.uploadPolicy.assertWithinWorkspaceQuota(
+          claimedSession.workspaceId,
+          completionIncomingBytes,
+          claimedSession.spaceScope,
+          claimedSession.ownerUserId ?? options.ownerUserId,
+          options.auditMetadata,
+          { excludeUploadSessionId: claimedSession.id },
+        );
+      }
       if (claimedSession.storageFinalizedAt) {
         await this.assertFinalizedUploadObject(
           claimedSession,
@@ -567,6 +599,13 @@ export class FileUploadService {
           ),
         );
       }
+      let verifiedChecksumSha256: string | undefined;
+      if (dto.checksumSha256) {
+        verifiedChecksumSha256 = await this.verifyUploadedObjectChecksum(
+          normalizedDto.objectKey,
+          dto.checksumSha256,
+        );
+      }
       if (claimedSession.nodeId) {
         node = await this.requirePersistedUploadNode(claimedSession);
       } else {
@@ -582,6 +621,7 @@ export class FileUploadService {
             owner: dto.owner?.trim() || undefined,
             ownerUserId: options.ownerUserId,
             spaceScope,
+            verifiedChecksumSha256,
           },
           {
             sessionId: uploadSession.id,
@@ -677,6 +717,22 @@ export class FileUploadService {
     return this.uploadPolicy.getStorageUsage(workspaceId, quotaBytes);
   }
 
+  assertWithinWorkspaceQuota(
+    workspaceId: string,
+    incomingBytes: number,
+    spaceScope: 'workspace' | 'personal',
+    ownerUserId?: string,
+    auditMetadata: AuditMetadata = {},
+  ) {
+    return this.uploadPolicy.assertWithinWorkspaceQuota(
+      workspaceId,
+      incomingBytes,
+      spaceScope,
+      ownerUserId,
+      auditMetadata,
+    );
+  }
+
   private async deleteStoredObjects(objectKeys: Array<string | null>) {
     const uniqueObjectKeys =
       await this.fileNodesRepository.filterUnreferencedObjectKeys(objectKeys);
@@ -763,6 +819,34 @@ export class FileUploadService {
     objectKey: string,
   ) {
     await this.storageService.assertObjectExists(objectKey, session.sizeBytes);
+  }
+
+  private async verifyUploadedObjectChecksum(
+    objectKey: string,
+    expectedChecksumHex: string,
+  ): Promise<string> {
+    const normalizedExpected = expectedChecksumHex.trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(normalizedExpected)) {
+      throw new BadRequestException('Upload checksum format is invalid');
+    }
+    const opened = await this.storageService.openObjectStream({ objectKey });
+    const hash = createHash('sha256');
+    try {
+      for await (const chunk of opened.stream) {
+        hash.update(
+          Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array),
+        );
+      }
+    } catch (error) {
+      opened.stream.destroy();
+      throw error;
+    }
+    const actual = hash.digest('hex');
+    if (actual !== normalizedExpected) {
+      await this.deleteStoredObjects([objectKey]).catch(() => undefined);
+      throw new BadRequestException('Uploaded file checksum does not match');
+    }
+    return actual;
   }
 
   private async resumeUploadTransfer(

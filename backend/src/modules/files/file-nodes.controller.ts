@@ -5,8 +5,6 @@ import {
   Get,
   Head,
   Headers,
-  HttpException,
-  HttpStatus,
   Param,
   Patch,
   Post,
@@ -20,6 +18,7 @@ import type { Request, Response } from 'express';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
 import {
   applyDownloadErrorHeaders,
+  writeDownloadHeadResponse,
   writeDownloadResponse,
 } from '../../common/http/download-response';
 import {
@@ -35,6 +34,7 @@ import {
   CreateDownloadIntentDto,
   CreateFolderDto,
   CreateUploadIntentDto,
+  ListFileNodesQueryDto,
   MoveFileNodeDto,
   RenameFileNodeDto,
   RestoreFileNodeDto,
@@ -72,10 +72,7 @@ export class FileNodesController {
   @Get()
   async listFileNodes(
     @Headers('authorization') authorization?: string,
-    @Query('workspaceId') workspaceId?: string,
-    @Query('parentNodeId') parentNodeId?: string,
-    @Query('state') state?: string,
-    @Query('spaceScope') spaceScope?: string,
+    @Query() query: ListFileNodesQueryDto = {},
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
@@ -83,12 +80,13 @@ export class FileNodesController {
       'read',
     );
     const nodes = await this.fileNodesService.listFileNodes(
-      workspaceId,
-      parentNodeId,
+      query.workspaceId,
+      query.parentNodeId,
       {
-        ownerUserId: spaceScope === 'personal' ? session.user.id : undefined,
-        spaceScope,
-        state,
+        ownerUserId:
+          query.spaceScope === 'personal' ? session.user.id : undefined,
+        spaceScope: query.spaceScope,
+        state: query.state,
       },
     );
     return nodes.map(toPublicFileNode);
@@ -126,13 +124,16 @@ export class FileNodesController {
   async updateTrashPolicy(
     @Body() dto: UpdateFilePolicyDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
-    await this.adminGuard.requirePermission(
+    const session = await this.adminGuard.requirePermission(
       authorization,
       'settings',
       'manage',
     );
-    return this.fileNodesService.updateFilePolicy(dto);
+    return this.fileNodesService.updateFilePolicy(dto, {
+      auditMetadata: createRequestAuditMetadata(session, request),
+    });
   }
 
   @Post('trash/cleanup')
@@ -536,7 +537,7 @@ export class FileNodesController {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'file',
-      'write',
+      'delete',
     );
     return this.fileNodesService.permanentlyDeleteFileNode(id, {
       ...this.getFileAccess(session),
@@ -567,6 +568,7 @@ export class FileNodesController {
     @Param('id') id: string,
     @Query('downloadId') downloadId: string,
     @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
     @Res({ passthrough: true }) response: Response,
     @Req() request: Request,
   ) {
@@ -576,6 +578,7 @@ export class FileNodesController {
         downloadId,
         {
           auditMetadata: createVisitorAuditMetadata(request),
+          ifRange,
           range,
         },
       );
@@ -587,12 +590,29 @@ export class FileNodesController {
   }
 
   @Head(':id/download')
-  rejectDownloadHead(@Res({ passthrough: true }) response: Response) {
-    response.setHeader('Allow', 'GET');
-    throw new HttpException(
-      'HEAD is not supported for download capabilities',
-      HttpStatus.METHOD_NOT_ALLOWED,
-    );
+  async headFileNodeDownload(
+    @Param('id') id: string,
+    @Query('downloadId') downloadId: string,
+    @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
+  ) {
+    try {
+      const head = await this.fileNodesService.headFileNodeDownload(
+        id,
+        downloadId,
+        {
+          auditMetadata: createVisitorAuditMetadata(request),
+          ifRange,
+          range,
+        },
+      );
+      writeDownloadHeadResponse(head, response);
+    } catch (error) {
+      applyDownloadErrorHeaders(error, response);
+      throw error;
+    }
   }
 
   @Post(':id/preview-intents')
@@ -670,6 +690,7 @@ export class FileNodesController {
     @Param('versionId') versionId: string,
     @Query('downloadId') downloadId: string,
     @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
@@ -680,6 +701,7 @@ export class FileNodesController {
         downloadId,
         {
           auditMetadata: createVisitorAuditMetadata(request),
+          ifRange,
           range,
         },
       );
@@ -691,12 +713,31 @@ export class FileNodesController {
   }
 
   @Head(':id/versions/:versionId/download')
-  rejectVersionDownloadHead(@Res({ passthrough: true }) response: Response) {
-    response.setHeader('Allow', 'GET');
-    throw new HttpException(
-      'HEAD is not supported for download capabilities',
-      HttpStatus.METHOD_NOT_ALLOWED,
-    );
+  async headFileVersionDownload(
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+    @Query('downloadId') downloadId: string,
+    @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    try {
+      const head = await this.fileNodesService.headFileVersionDownload(
+        id,
+        versionId,
+        downloadId,
+        {
+          auditMetadata: createVisitorAuditMetadata(request),
+          ifRange,
+          range,
+        },
+      );
+      writeDownloadHeadResponse(head, response);
+    } catch (error) {
+      applyDownloadErrorHeaders(error, response);
+      throw error;
+    }
   }
 
   @Post(':id/versions/:versionId/restore')

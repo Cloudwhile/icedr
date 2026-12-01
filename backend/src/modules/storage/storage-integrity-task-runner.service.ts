@@ -177,7 +177,11 @@ export class StorageIntegrityTaskRunner
       if (leaseLost) throw new LeaseLostError();
       progress = await this.repository.getProgressFromResults(task.id, total);
       if (progress.processed !== total) {
-        throw new Error('storage integrity target set changed');
+        const reconciled = await this.repository.getProgressFromResults(
+          task.id,
+          progress.processed,
+        );
+        progress = { ...reconciled, total: progress.processed };
       }
       const completed = await this.repository.completeTask(
         task.id,

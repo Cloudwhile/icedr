@@ -8,11 +8,12 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import type {
   TransferTaskLifecycle,
   TransferTaskStatus,
@@ -167,6 +168,11 @@ export class CompleteUploadDto {
   @IsIn(uploadConflictStrategies)
   @IsOptional()
   conflictStrategy?: UploadConflictStrategy;
+
+  @IsString()
+  @Matches(/^[0-9a-fA-F]{64}$/)
+  @IsOptional()
+  checksumSha256?: string;
 }
 
 export class UploadChunkParamsDto {
@@ -354,6 +360,13 @@ export class SearchFileNodesQueryDto {
   @IsOptional()
   shared?: 'shared' | 'unshared' | 'all';
 
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  @IsOptional()
+  starred?: boolean;
+
   @IsDateString()
   @IsOptional()
   createdFrom?: string;
@@ -372,12 +385,14 @@ export class SearchFileNodesQueryDto {
 
   @IsInt()
   @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   minSizeBytes?: number;
 
   @IsInt()
   @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   maxSizeBytes?: number;

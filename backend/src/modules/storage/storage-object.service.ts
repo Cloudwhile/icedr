@@ -21,7 +21,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   createReadStream,
   createWriteStream,
@@ -34,6 +34,7 @@ import { dirname, relative, resolve, sep } from 'path';
 import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import {
+  matchesIfRange,
   RangeNotSatisfiableException,
   resolveObjectByteRange,
 } from './object-byte-range';
@@ -61,6 +62,8 @@ export type ObjectStreamResult = {
   statusCode: 200 | 206;
   stream: Readable;
 };
+
+export type ObjectHeadResult = Omit<ObjectStreamResult, 'stream'>;
 
 @Injectable()
 export class StorageObjectService {
@@ -171,6 +174,7 @@ export class StorageObjectService {
       new ListPartsCommand({
         Bucket: this.getBucket(settings),
         Key: input.objectKey,
+        MaxParts: 1,
         PartNumberMarker: String(input.partIndex),
         UploadId: input.uploadId,
       }),
@@ -244,6 +248,7 @@ export class StorageObjectService {
   }
 
   async openObjectStream(input: {
+    ifRange?: string;
     objectKey: string;
     range?: string;
     signal?: AbortSignal;
@@ -274,9 +279,16 @@ export class StorageObjectService {
       }
       throw error;
     }
-    let range;
+    const etag = this.createLocalStrongEtag(fileStat);
+    const applyRange = matchesIfRange(input.ifRange, {
+      etag,
+      lastModified: fileStat.mtime,
+    });
+    let range = null;
     try {
-      range = resolveObjectByteRange(input.range, fileStat.size);
+      range = applyRange
+        ? resolveObjectByteRange(input.range, fileStat.size)
+        : null;
     } catch (error) {
       await fileHandle.close().catch(() => undefined);
       throw error;
@@ -289,13 +301,64 @@ export class StorageObjectService {
         ? `bytes ${range.start}-${range.end}/${fileStat.size}`
         : null,
       contentType: 'application/octet-stream',
-      etag: null,
+      etag,
       lastModified: fileStat.mtime,
       statusCode: range ? 206 : 200,
       stream: fileHandle.createReadStream({
         ...(range ?? {}),
         autoClose: true,
       }),
+    };
+  }
+
+  async headObject(input: {
+    ifRange?: string;
+    objectKey: string;
+    range?: string;
+    signal?: AbortSignal;
+  }): Promise<ObjectHeadResult> {
+    input.signal?.throwIfAborted();
+    if (
+      input.objectKey.startsWith('local/') &&
+      !this.isLocalObjectKey(input.objectKey)
+    ) {
+      throw new BadRequestException('Local object key is invalid');
+    }
+    if (!this.isLocalObjectKey(input.objectKey)) {
+      return this.headDistributedObject(input);
+    }
+
+    const filePath = this.resolveLocalObjectPath(input.objectKey);
+    let fileStat;
+    try {
+      fileStat = await stat(filePath);
+      if (!fileStat.isFile()) throw new Error('Not a file');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        throw new NotFoundException('Stored object not found');
+      }
+      throw error;
+    }
+    const etag = this.createLocalStrongEtag(fileStat);
+    const applyRange = matchesIfRange(input.ifRange, {
+      etag,
+      lastModified: fileStat.mtime,
+    });
+    const range = applyRange
+      ? resolveObjectByteRange(input.range, fileStat.size)
+      : null;
+
+    return {
+      acceptRanges: 'bytes',
+      contentLength: range?.length ?? fileStat.size,
+      contentRange: range
+        ? `bytes ${range.start}-${range.end}/${fileStat.size}`
+        : null,
+      contentType: 'application/octet-stream',
+      etag,
+      lastModified: fileStat.mtime,
+      statusCode: range ? 206 : 200,
     };
   }
 
@@ -579,7 +642,42 @@ export class StorageObjectService {
         Key: objectKey,
       }),
     );
-    const body = await response.Body?.transformToByteArray();
+    if (
+      typeof response.ContentLength === 'number' &&
+      response.ContentLength > maxBytes
+    ) {
+      const readable = response.Body as { destroy?: () => void } | undefined;
+      readable?.destroy?.();
+      throw new BadRequestException('File is too large to edit as text');
+    }
+    if (!response.Body) return '';
+    if (
+      response.Body instanceof Readable ||
+      (typeof response.Body === 'object' &&
+        Symbol.asyncIterator in response.Body)
+    ) {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      const stream = this.toNodeReadable(response.Body);
+      try {
+        for await (const chunk of stream) {
+          const buf = Buffer.isBuffer(chunk)
+            ? chunk
+            : Buffer.from(chunk as Uint8Array);
+          totalBytes += buf.byteLength;
+          if (totalBytes > maxBytes) {
+            stream.destroy();
+            throw new BadRequestException('File is too large to edit as text');
+          }
+          chunks.push(buf);
+        }
+      } catch (error) {
+        if (!stream.destroyed) stream.destroy();
+        throw error;
+      }
+      return Buffer.concat(chunks, totalBytes).toString('utf8');
+    }
+    const body = await response.Body.transformToByteArray();
     if (!body) return '';
     if (body.byteLength > maxBytes) {
       throw new BadRequestException('File is too large to edit as text');
@@ -615,6 +713,7 @@ export class StorageObjectService {
   }
 
   private async openDistributedObjectStream(input: {
+    ifRange?: string;
     objectKey: string;
     range?: string;
     signal?: AbortSignal;
@@ -635,7 +734,13 @@ export class StorageObjectService {
           { abortSignal: input.signal },
         );
         totalSize = this.normalizeObjectSize(head.ContentLength);
-        range = resolveObjectByteRange(input.range, totalSize);
+        const applyRange = matchesIfRange(input.ifRange, {
+          etag: head.ETag ?? null,
+          lastModified: head.LastModified ?? null,
+        });
+        range = applyRange
+          ? resolveObjectByteRange(input.range, totalSize)
+          : null;
       }
       const response = await client.send(
         new GetObjectCommand({
@@ -681,6 +786,76 @@ export class StorageObjectService {
       }
       throw new ServiceUnavailableException('Stored object could not be read');
     }
+  }
+
+  private async headDistributedObject(input: {
+    ifRange?: string;
+    objectKey: string;
+    range?: string;
+    signal?: AbortSignal;
+  }): Promise<ObjectHeadResult> {
+    if (!input.objectKey.trim() || hasControlCharacter(input.objectKey)) {
+      throw new BadRequestException('Object key is invalid');
+    }
+    const settings = await this.getResolvedSettings();
+    const client = this.createClient(settings);
+    const bucket = this.getBucket(settings);
+
+    try {
+      const head = await client.send(
+        new HeadObjectCommand({ Bucket: bucket, Key: input.objectKey }),
+        { abortSignal: input.signal },
+      );
+      const totalSize = this.normalizeObjectSize(head.ContentLength);
+      const etag = head.ETag ?? null;
+      const lastModified = head.LastModified ?? null;
+      const applyRange = matchesIfRange(input.ifRange, {
+        etag,
+        lastModified,
+      });
+      const range = applyRange
+        ? resolveObjectByteRange(input.range, totalSize)
+        : null;
+
+      return {
+        acceptRanges: 'bytes',
+        contentLength: range?.length ?? totalSize,
+        contentRange: range
+          ? `bytes ${range.start}-${range.end}/${totalSize}`
+          : null,
+        contentType: head.ContentType || 'application/octet-stream',
+        etag,
+        lastModified,
+        statusCode: range ? 206 : 200,
+      };
+    } catch (error) {
+      if (
+        input.signal?.aborted ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        throw error;
+      }
+      if (this.isNotFoundError(error)) {
+        throw new NotFoundException('Stored object not found');
+      }
+      if (
+        error instanceof BadRequestException ||
+        error instanceof RangeNotSatisfiableException
+      ) {
+        throw error;
+      }
+      throw new ServiceUnavailableException('Stored object could not be read');
+    }
+  }
+
+  private createLocalStrongEtag(fileStat: Stats) {
+    const hash = createHash('sha256')
+      .update(
+        `${fileStat.size}:${Math.trunc(fileStat.mtimeMs)}:${fileStat.ino}`,
+      )
+      .digest('hex')
+      .slice(0, 32);
+    return `"${hash}"`;
   }
 
   private normalizeObjectSize(value: number | undefined) {

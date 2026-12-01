@@ -51,6 +51,7 @@ describe('FileNodesRepository upload completion', () => {
             ...storedNode('folder-1'),
             kind: 'folder',
             objectKey: null,
+            ownerUserId: 'user-1',
             sizeBytes: null,
             spaceScope: 'personal',
           }),

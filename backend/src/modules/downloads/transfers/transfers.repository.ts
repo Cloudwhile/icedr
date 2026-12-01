@@ -133,6 +133,7 @@ export class TransfersRepository {
           input,
           ownerUserId,
           mutation,
+          { allowResumeWithoutExpectedStatus: true },
         );
         if (!updated) return null;
         if (mutation.changed) {
@@ -154,6 +155,7 @@ export class TransfersRepository {
     input: TransferUpdateInput,
     ownerUserId?: string,
     mutation?: { changed: boolean },
+    options?: { allowResumeWithoutExpectedStatus?: boolean },
   ): Promise<TransferResponse | null> {
     if (
       input.status &&
@@ -197,16 +199,36 @@ export class TransfersRepository {
       input.nodeId !== undefined;
     if (!hasUpdate) return this.findByIdWithClient(client, id, ownerUserId);
 
+    const diffConditions: Prisma.TransferTaskWhereInput[] = [];
+    if (input.status !== undefined) {
+      diffConditions.push({ status: { not: input.status } });
+      if (requestedFailureCode === null) {
+        diffConditions.push({ failureCode: { not: null } });
+      } else if (requestedFailureCode !== undefined) {
+        diffConditions.push(
+          { failureCode: null },
+          { failureCode: { not: requestedFailureCode } },
+        );
+      }
+    }
+    if (requestedProgress !== null) {
+      diffConditions.push({ progress: { not: requestedProgress } });
+    }
+    if (input.nodeId !== undefined) {
+      if (input.nodeId === null) {
+        diffConditions.push({ nodeId: { not: null } });
+      } else {
+        diffConditions.push(
+          { nodeId: null },
+          { nodeId: { not: input.nodeId } },
+        );
+      }
+    }
+
     const where: Prisma.TransferTaskWhereInput = {
       id,
       transferType: 'upload',
-      NOT: {
-        ...(input.status !== undefined
-          ? { status: input.status, failureCode: requestedFailureCode }
-          : {}),
-        ...(requestedProgress !== null ? { progress: requestedProgress } : {}),
-        ...(input.nodeId !== undefined ? { nodeId: input.nodeId } : {}),
-      },
+      ...(diffConditions.length > 0 ? { OR: diffConditions } : {}),
       ...(requestedProgress !== null
         ? { progress: { lte: requestedProgress } }
         : {}),
@@ -216,7 +238,9 @@ export class TransfersRepository {
           ? {
               in:
                 input.status === 'running'
-                  ? ['pending', 'running']
+                  ? options?.allowResumeWithoutExpectedStatus
+                    ? ['pending', 'running', 'paused', 'failed']
+                    : ['pending', 'running']
                   : getTransferTaskTransitionSources(input.status).filter(
                       (source) =>
                         source !== input.status ||
@@ -282,6 +306,7 @@ export class TransfersRepository {
             { ...input, progress: undefined },
             ownerUserId,
             mutation,
+            options,
           );
         }
       }
@@ -410,13 +435,57 @@ export class TransfersRepository {
         },
       });
       if (synchronizedSessions.count !== ids.length) {
-        throw new TransferStateConflictError(
-          'A stale transfer could not be synchronized with its upload session',
-        );
+        const relatedSessions = await tx.uploadSession.findMany({
+          where: { transferId: { in: ids } },
+          select: {
+            failureCode: true,
+            nodeId: true,
+            status: true,
+            transferId: true,
+          },
+        });
+        const terminalReconciled = new Map<string, TransferTask>();
+        for (const session of relatedSessions) {
+          const normalizedStatus = normalizeTransferTaskStatus(session.status);
+          if (normalizedStatus === 'failed') continue;
+          if (isTerminalTransferTaskStatus(normalizedStatus)) {
+            const reconciledRows = await tx.transferTask.updateManyAndReturn({
+              where: { id: session.transferId },
+              data: {
+                status: normalizedStatus,
+                failureCode:
+                  normalizedStatus === 'expired'
+                    ? (session.failureCode ?? 'TRANSFER_EXPIRED')
+                    : null,
+                ...(normalizedStatus === 'completed'
+                  ? {
+                      nodeId: session.nodeId,
+                      progress: this.toPrismaProgress(100),
+                    }
+                  : {}),
+                updatedAt: now,
+              },
+            });
+            if (reconciledRows[0]) {
+              terminalReconciled.set(session.transferId, reconciledRows[0]);
+            }
+            continue;
+          }
+          throw new TransferStateConflictError(
+            'A stale transfer could not be synchronized with its upload session',
+          );
+        }
+        if (terminalReconciled.size > 0) {
+          for (let index = 0; index < rows.length; index += 1) {
+            const reconciled = terminalReconciled.get(rows[index].id);
+            if (reconciled) rows[index] = reconciled;
+          }
+        }
       }
 
       const transfers = rows.map((row) => this.mapRow(row));
       for (const transfer of transfers) {
+        if (transfer.status !== 'failed') continue;
         await this.recordAudit(
           'transfer.failed',
           transfer,
@@ -431,6 +500,33 @@ export class TransfersRepository {
 
   async findById(id: string, ownerUserId?: string) {
     return this.findByIdWithClient(this.prisma, id, ownerUserId);
+  }
+
+  async findUploadSessionByTransferId(transferId: string) {
+    return this.prisma.uploadSession.findFirst({
+      where: { transferId },
+      select: {
+        id: true,
+        multipartUploadId: true,
+        nodeId: true,
+        objectKey: true,
+        storageFinalizedAt: true,
+      },
+    });
+  }
+
+  async isObjectKeyReferenced(objectKey: string) {
+    const [node, version] = await Promise.all([
+      this.prisma.fileNode.findFirst({
+        where: { objectKey },
+        select: { id: true },
+      }),
+      this.prisma.fileVersion.findFirst({
+        where: { objectKey },
+        select: { id: true },
+      }),
+    ]);
+    return Boolean(node || version);
   }
 
   private async findByIdWithClient(
@@ -457,6 +553,7 @@ export class TransfersRepository {
   }
 
   async list(workspaceId?: string, limit = 100, ownerUserId?: string) {
+    const safeLimit = Number.isFinite(limit) ? Math.trunc(limit) : 100;
     const rows = await this.prisma.transferTask.findMany({
       where: {
         transferType: 'upload',
@@ -464,7 +561,7 @@ export class TransfersRepository {
         ...(ownerUserId ? { ownerUserId } : {}),
       },
       orderBy: { createdAt: 'desc' },
-      take: Math.min(Math.max(Math.trunc(limit), 1), 500),
+      take: Math.min(Math.max(safeLimit, 1), 500),
     });
     return rows.map((row) => this.mapRow(row));
   }

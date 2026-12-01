@@ -31,6 +31,7 @@ export async function lockAndValidateActiveFileNodeParent(
   parentNodeId: string | null,
   expected: {
     forbiddenAncestorId?: string;
+    ownerUserId?: string | null;
     spaceScope: string;
     workspaceId: string;
   },
@@ -65,6 +66,13 @@ export async function lockAndValidateActiveFileNodeParent(
       if (ancestor.spaceScope !== expected.spaceScope) {
         throw new BadRequestException('Parent folder belongs to another space');
       }
+    }
+    if (
+      expected.spaceScope === 'personal' &&
+      expected.ownerUserId !== undefined &&
+      ancestor.ownerUserId !== expected.ownerUserId
+    ) {
+      throw new BadRequestException('Parent folder belongs to another user');
     }
     ancestorId = ancestor.parentNodeId;
   }
@@ -159,6 +167,12 @@ export async function lockAndValidateFileNodeMove(
       if (ancestor.spaceScope !== source.spaceScope) {
         throw new BadRequestException('Parent folder belongs to another space');
       }
+    }
+    if (
+      source.spaceScope === 'personal' &&
+      ancestor.ownerUserId !== source.ownerUserId
+    ) {
+      throw new BadRequestException('Parent folder belongs to another user');
     }
     ancestorId = ancestor.parentNodeId;
   }

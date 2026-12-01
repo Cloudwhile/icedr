@@ -5,11 +5,13 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Agent as HttpAgent } from 'node:http';
-import { Agent as HttpsAgent } from 'node:https';
-import { stat, statfs } from 'fs/promises';
+import { constants as fsConstants } from 'fs';
+import { access, mkdir, stat, statfs } from 'fs/promises';
 import { dirname, resolve } from 'path';
-import { createRestrictedLookup } from '../../common/security/outbound-http-policy';
+import {
+  createRestrictedHttpAgent,
+  createRestrictedHttpsAgent,
+} from '../../common/security/outbound-http-policy';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { createAuditEvent } from '../logs/audit-events';
@@ -56,13 +58,11 @@ type StoragePhysicalCapacity = {
 
 @Injectable()
 export class StorageSettingsUsageService {
-  private readonly httpAgent = new HttpAgent({
+  private readonly httpAgent = createRestrictedHttpAgent({
     keepAlive: true,
-    lookup: createRestrictedLookup(),
   });
-  private readonly httpsAgent = new HttpsAgent({
+  private readonly httpsAgent = createRestrictedHttpsAgent({
     keepAlive: true,
-    lookup: createRestrictedLookup(),
   });
 
   constructor(
@@ -119,10 +119,25 @@ export class StorageSettingsUsageService {
 
   async updateSettings(
     dto: UpdateStorageSettingsDto,
+    actorUserId?: string,
   ): Promise<StorageSettingsResponse> {
     const { nextDraft, physicalCapacity } =
       await this.prepareSettingsUpdate(dto);
     const next = await this.settingsRepository.update(nextDraft);
+    await this.recordAudit(
+      'system.storage_settings_updated',
+      'storage',
+      {
+        ...(actorUserId ? { actorUserId } : {}),
+        bucket: next.bucket,
+        distributedStorageEnabled: next.distributedStorageEnabled,
+        endpoint: next.endpoint,
+        forcePathStyle: next.forcePathStyle,
+        quotaBytes: next.quotaBytes,
+        region: next.region,
+      },
+      { workspaceId: null },
+    );
     return this.withProfileState(next, physicalCapacity);
   }
 
@@ -298,11 +313,12 @@ export class StorageSettingsUsageService {
     workspaceId: string,
   ): Promise<StorageUsageBreakdownResponse> {
     const since = new Date();
-    since.setDate(since.getDate() - 13);
-    since.setHours(0, 0, 0, 0);
+    since.setUTCDate(since.getUTCDate() - 13);
+    since.setUTCHours(0, 0, 0, 0);
     const activeFileWhere: Prisma.FileNodeWhereInput = {
       archivedAt: null,
       sizeBytes: { not: null },
+      spaceScope: 'workspace',
       workspaceId,
     };
     const [userRows, typeRows, directoryRows, trendRows] = await Promise.all([
@@ -346,7 +362,7 @@ export class StorageSettingsUsageService {
     const trend = new Map<string, { bytes: number; count: number }>();
     for (let offset = 0; offset < 14; offset += 1) {
       const date = new Date(since);
-      date.setDate(since.getDate() + offset);
+      date.setUTCDate(since.getUTCDate() + offset);
       trend.set(date.toISOString().slice(0, 10), { bytes: 0, count: 0 });
     }
 
@@ -399,7 +415,10 @@ export class StorageSettingsUsageService {
     };
   }
 
-  async updateWorkspaceQuota(dto: UpdateWorkspaceQuotaDto) {
+  async updateWorkspaceQuota(
+    dto: UpdateWorkspaceQuotaDto,
+    actorUserId?: string,
+  ) {
     await this.assertQuotaWithinPolicy(
       dto.quotaBytes,
       'Workspace quota exceeds the storage policy quota',
@@ -408,7 +427,7 @@ export class StorageSettingsUsageService {
       dto.defaultUserQuotaBytes,
       'Default user quota exceeds the storage policy quota',
     );
-    await this.prisma.workspace.update({
+    const updated = await this.prisma.workspace.update({
       where: { id: dto.workspaceId },
       data: {
         ...(dto.quotaBytes !== undefined
@@ -427,15 +446,27 @@ export class StorageSettingsUsageService {
           : {}),
         updatedAt: new Date(),
       },
+      select: { defaultUserQuotaBytes: true, quotaBytes: true },
     });
     await this.recordAudit('file.quota_updated', dto.workspaceId, {
-      defaultUserQuotaBytes: dto.defaultUserQuotaBytes ?? null,
-      quotaBytes: dto.quotaBytes ?? null,
+      ...(actorUserId ? { actorUserId } : {}),
+      defaultUserQuotaBytes:
+        updated?.defaultUserQuotaBytes !== null &&
+        updated?.defaultUserQuotaBytes !== undefined
+          ? Number(updated.defaultUserQuotaBytes)
+          : (dto.defaultUserQuotaBytes ?? null),
+      quotaBytes:
+        updated?.quotaBytes !== null && updated?.quotaBytes !== undefined
+          ? Number(updated.quotaBytes)
+          : (dto.quotaBytes ?? null),
     });
     return this.getUsage(dto.workspaceId);
   }
 
-  async updateUserStorageQuota(dto: UpdateUserStorageQuotaDto) {
+  async updateUserStorageQuota(
+    dto: UpdateUserStorageQuotaDto,
+    actorUserId?: string,
+  ) {
     const email = dto.email?.trim().toLowerCase();
     const userId = dto.userId?.trim();
     const workspaceId = dto.workspaceId?.trim() || 'workspace-default';
@@ -472,6 +503,7 @@ export class StorageSettingsUsageService {
       },
     });
     await this.recordAudit('file.user_quota_updated', workspaceId, {
+      ...(actorUserId ? { actorUserId } : {}),
       quotaBytes:
         user.storageQuotaBytes !== null && user.storageQuotaBytes !== undefined
           ? Number(user.storageQuotaBytes)
@@ -519,6 +551,12 @@ export class StorageSettingsUsageService {
 
   getLocalRoot() {
     return this.config.get<string>('storage.localRoot') ?? 'data/local-files';
+  }
+
+  async checkLocalWritable() {
+    const root = resolve(this.getLocalRoot());
+    await mkdir(root, { recursive: true });
+    await access(root, fsConstants.W_OK);
   }
 
   isConfigured(settings: ObjectStorageConnectionSettings) {
@@ -660,13 +698,26 @@ export class StorageSettingsUsageService {
 
   private async recordAudit(
     action: string,
-    workspaceId: string,
+    target: string,
     metadata: Record<string, unknown>,
+    options: { workspaceId?: string | null } = {},
   ) {
+    if (
+      !this.prisma?.auditEvent ||
+      typeof this.prisma.auditEvent.create !== 'function'
+    ) {
+      return;
+    }
+    const workspaceId =
+      options.workspaceId !== undefined ? options.workspaceId : target;
+    const actor =
+      typeof metadata.actorUserId === 'string' && metadata.actorUserId.trim()
+        ? 'account'
+        : 'workspace';
     const event = createAuditEvent({
       action,
-      actor: 'workspace',
-      target: workspaceId,
+      actor,
+      target,
       workspaceId,
       metadata,
     });
@@ -885,6 +936,7 @@ export class StorageSettingsUsageService {
           count(*) as count
         from file_nodes
         where workspace_id = ${workspaceId}
+          and space_scope = 'workspace'
           and archived_at is null
           and size_bytes is not null
           and created_at >= ${since}
@@ -896,15 +948,16 @@ export class StorageSettingsUsageService {
       Array<{ bytes: bigint | null; count: bigint; date: string }>
     >`
       select
-        to_char(created_at, 'YYYY-MM-DD') as date,
+        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') as date,
         coalesce(sum(size_bytes), 0)::bigint as bytes,
         count(*)::bigint as count
       from file_nodes
       where workspace_id = ${workspaceId}
+        and space_scope = 'workspace'
         and archived_at is null
         and size_bytes is not null
         and created_at >= ${since}
-      group by to_char(created_at, 'YYYY-MM-DD')
+      group by to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
     `;
   }
 

@@ -140,8 +140,26 @@ export class FileNodesService {
     return this.fileNodesRepository.getPolicy();
   }
 
-  updateFilePolicy(dto: UpdateFilePolicyDto): Promise<FilePolicyResponse> {
-    return this.fileNodesRepository.updatePolicy(dto);
+  async updateFilePolicy(
+    dto: UpdateFilePolicyDto,
+    options: Pick<FileAuditOptions, 'auditMetadata'> = {},
+  ): Promise<FilePolicyResponse> {
+    const policy = await this.fileNodesRepository.updatePolicy(dto);
+    await this.fileNodesRepository.recordAudit(
+      'file.policy_updated',
+      'file-policy',
+      {
+        metadata: {
+          ...options.auditMetadata,
+          trashRetentionDays: policy.trashRetentionDays,
+          versionRetentionCount: policy.versionRetentionCount,
+          versionRetentionDays: policy.versionRetentionDays,
+        },
+        nodeId: null,
+        workspaceId: null,
+      },
+    );
+    return policy;
   }
 
   createUploadIntent(
@@ -238,6 +256,7 @@ export class FileNodesService {
       spaceScope,
       undefined,
       dto,
+      spaceScope === 'personal' ? (dto.ownerUserId ?? null) : undefined,
     );
     await this.assertNoSiblingNameConflict({
       name,
@@ -296,6 +315,7 @@ export class FileNodesService {
       source.spaceScope,
       source.id,
       options,
+      source.spaceScope === 'personal' ? source.ownerUserId : undefined,
     );
     await this.assertNoSiblingNameConflict({
       excludeNodeId: source.id,
@@ -327,6 +347,7 @@ export class FileNodesService {
       source.spaceScope,
       source.id,
       options,
+      source.spaceScope === 'personal' ? source.ownerUserId : undefined,
     );
     let name: string;
     if (dto.name) {
@@ -347,6 +368,30 @@ export class FileNodesService {
         workspaceId: source.workspaceId,
       });
       name = this.createAvailableSiblingFileName(proposedName, siblings);
+    }
+    let copyIncomingBytes = source.sizeBytes ?? 0;
+    if (
+      source.kind === 'folder' &&
+      typeof this.fileNodesRepository.listTreeForDeletion === 'function'
+    ) {
+      const tree = await this.fileNodesRepository.listTreeForDeletion(
+        source.id,
+      );
+      copyIncomingBytes = tree.nodes
+        .filter((item) => !item.archivedAt)
+        .reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
+    }
+    if (
+      copyIncomingBytes > 0 &&
+      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
+    ) {
+      await this.fileUploadService.assertWithinWorkspaceQuota(
+        source.workspaceId,
+        copyIncomingBytes,
+        source.spaceScope,
+        source.ownerUserId ?? undefined,
+        options.auditMetadata,
+      );
     }
     const node = await this.fileNodesRepository.copyTree(source, {
       actorUserId: options.actorUserId,
@@ -392,6 +437,19 @@ export class FileNodesService {
     if (!node.objectKey) {
       throw new BadRequestException('Folder content cannot be edited');
     }
+    const contentByteLength = Buffer.byteLength(dto.content, 'utf8');
+    if (
+      contentByteLength > 0 &&
+      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
+    ) {
+      await this.fileUploadService.assertWithinWorkspaceQuota(
+        node.workspaceId,
+        contentByteLength,
+        node.spaceScope,
+        node.ownerUserId ?? undefined,
+        options.auditMetadata,
+      );
+    }
     const distributedStorage =
       await this.storageService.distributedStorageEnabled();
     const objectKey = createFileObjectKey({
@@ -410,7 +468,7 @@ export class FileNodesService {
       updated = await this.fileNodesRepository.replaceContentObject({
         id,
         objectKey,
-        sizeBytes: Buffer.byteLength(dto.content, 'utf8'),
+        sizeBytes: contentByteLength,
         mimeType: node.mimeType,
         uploadedBy: node.owner,
         actorUserId: options.actorUserId,
@@ -450,13 +508,19 @@ export class FileNodesService {
       throw new BadRequestException('No file node state change provided');
     }
     await this.requireNode(id, options);
-    const node =
+    let node =
       dto.archived === true
         ? await this.fileNodesRepository.archiveTree(id, options.actor)
         : dto.archived === false
           ? await this.fileNodesRepository.restoreTree(id)
           : await this.fileNodesRepository.updateState(id, dto);
     if (!node) throw new NotFoundException('File node not found');
+    if (dto.archived !== undefined && dto.starred !== undefined) {
+      const updatedStarred = await this.fileNodesRepository.updateState(id, {
+        starred: dto.starred,
+      });
+      if (updatedStarred) node = updatedStarred;
+    }
     if (dto.starred !== undefined) {
       await this.fileNodesRepository.recordAudit('file.starred_updated', id, {
         metadata: options.auditMetadata,
@@ -490,6 +554,7 @@ export class FileNodesService {
       source.spaceScope,
       id,
       options,
+      source.spaceScope === 'personal' ? source.ownerUserId : undefined,
     );
     const node = await this.fileNodesRepository.restoreTree(id, {
       name: dto.name ? this.normalizeNodeName(dto.name) : undefined,
@@ -528,6 +593,27 @@ export class FileNodesService {
       deleted: result.deleted,
       ok: true,
       trashRetentionDays: result.trashRetentionDays,
+    };
+  }
+
+  async runRetentionSweep() {
+    const trash = await this.cleanupExpiredTrash({ forceAudit: false });
+    let prunedObjects = 0;
+    if (
+      typeof this.fileNodesRepository.listNodeIdsWithVersions === 'function'
+    ) {
+      const nodeIds = await this.fileNodesRepository.listNodeIdsWithVersions();
+      for (const nodeId of nodeIds) {
+        const objectKeys = await this.fileNodesRepository.pruneVersions(nodeId);
+        if (objectKeys.length > 0) {
+          await this.deleteStoredObjects(objectKeys);
+          prunedObjects += objectKeys.length;
+        }
+      }
+    }
+    return {
+      deletedTrashNodes: trash.deleted,
+      prunedVersionObjects: prunedObjects,
     };
   }
 
@@ -618,9 +704,27 @@ export class FileNodesService {
   downloadFileNode(
     nodeId: string,
     downloadId: string,
-    options: Pick<FileAuditOptions, 'auditMetadata'> & { range?: string } = {},
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
   ) {
     return this.fileDownloadPreviewService.downloadFileNode(
+      nodeId,
+      downloadId,
+      options,
+    );
+  }
+
+  headFileNodeDownload(
+    nodeId: string,
+    downloadId: string,
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
+  ) {
+    return this.fileDownloadPreviewService.headFileNodeDownload(
       nodeId,
       downloadId,
       options,
@@ -656,9 +760,29 @@ export class FileNodesService {
     nodeId: string,
     versionId: string,
     downloadId: string,
-    options: Pick<FileAuditOptions, 'auditMetadata'> & { range?: string } = {},
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
   ) {
     return this.fileDownloadPreviewService.downloadFileVersion(
+      nodeId,
+      versionId,
+      downloadId,
+      options,
+    );
+  }
+
+  headFileVersionDownload(
+    nodeId: string,
+    versionId: string,
+    downloadId: string,
+    options: Pick<FileAuditOptions, 'auditMetadata'> & {
+      ifRange?: string;
+      range?: string;
+    } = {},
+  ) {
+    return this.fileDownloadPreviewService.headFileVersionDownload(
       nodeId,
       versionId,
       downloadId,
@@ -671,7 +795,35 @@ export class FileNodesService {
     versionId: string,
     options: FileAuditOptions = {},
   ) {
-    await this.requireActiveNode(nodeId, options);
+    const activeNode = await this.requireActiveNode(nodeId, options);
+    if (activeNode.kind === 'folder') {
+      throw new BadRequestException('Folders do not have file versions');
+    }
+    const targetVersion =
+      typeof this.fileNodesRepository.findVersion === 'function'
+        ? await this.fileNodesRepository.findVersion(nodeId, versionId)
+        : null;
+    if (
+      typeof this.fileNodesRepository.findVersion === 'function' &&
+      !targetVersion
+    ) {
+      throw new NotFoundException('File version not found');
+    }
+    const additionalQuotaBytes = targetVersion
+      ? Math.max(0, targetVersion.sizeBytes - (activeNode.sizeBytes ?? 0))
+      : 0;
+    if (
+      additionalQuotaBytes > 0 &&
+      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
+    ) {
+      await this.fileUploadService.assertWithinWorkspaceQuota(
+        activeNode.workspaceId,
+        additionalQuotaBytes,
+        activeNode.spaceScope,
+        activeNode.ownerUserId ?? undefined,
+        options.auditMetadata,
+      );
+    }
     const node = await this.fileNodesRepository.restoreVersion(
       nodeId,
       versionId,
@@ -915,6 +1067,7 @@ export class FileNodesService {
     spaceScope: FileNodeSpaceScope,
     sourceNodeId?: string,
     access: FileAccessOptions = {},
+    expectedOwnerUserId?: string | null,
   ) {
     if (!parentNodeId) return;
     if (parentNodeId === sourceNodeId) {
@@ -928,6 +1081,17 @@ export class FileNodesService {
     }
     if (parent.spaceScope !== spaceScope) {
       throw new BadRequestException('Parent folder belongs to another space');
+    }
+    const requiredOwnerId =
+      expectedOwnerUserId !== undefined
+        ? expectedOwnerUserId
+        : access.actorUserId;
+    if (
+      spaceScope === 'personal' &&
+      requiredOwnerId &&
+      parent.ownerUserId !== requiredOwnerId
+    ) {
+      throw new BadRequestException('Parent folder belongs to another user');
     }
     if (parent.kind !== 'folder') {
       throw new BadRequestException('Parent node must be a folder');
@@ -946,6 +1110,13 @@ export class FileNodesService {
       }
       visitedParentIds.add(parent.parentNodeId);
       parent = await this.requireActiveNode(parent.parentNodeId, access);
+      if (
+        spaceScope === 'personal' &&
+        requiredOwnerId &&
+        parent.ownerUserId !== requiredOwnerId
+      ) {
+        throw new BadRequestException('Parent folder belongs to another user');
+      }
     }
   }
 
@@ -972,6 +1143,7 @@ export class FileNodesService {
       node.spaceScope !== 'personal' ||
       !access.actorUserId ||
       access.actorRole === 'admin' ||
+      access.actorRole === 'owner' ||
       node.ownerUserId === access.actorUserId
     ) {
       return;

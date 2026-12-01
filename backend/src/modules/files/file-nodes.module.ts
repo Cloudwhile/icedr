@@ -8,6 +8,7 @@ import { FileDownloadPreviewService } from './file-download-preview.service';
 import { FileNodeVersionsRepository } from './file-node-versions.repository';
 import { FileNodesRepository } from './file-nodes.repository';
 import { FilePreviewArtifactsRepository } from './file-preview-artifacts.repository';
+import { FileRetentionSweeperService } from './file-retention-sweeper.service';
 import { FileNodesService } from './file-nodes.service';
 import { FileStorageUsageRepository } from './file-storage-usage.repository';
 import { FileUploadPolicyService } from './file-upload-policy.service';
@@ -28,6 +29,7 @@ import { UploadSessionsRepository } from './upload-sessions.repository';
     FileUploadService,
     FileDownloadPreviewService,
     FileNodesService,
+    FileRetentionSweeperService,
   ],
   exports: [FileNodesService],
 })

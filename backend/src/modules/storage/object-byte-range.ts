@@ -18,17 +18,65 @@ export class RangeNotSatisfiableException extends HttpException {
   }
 }
 
+export function matchesIfRange(
+  ifRangeHeader: string | undefined,
+  resource: {
+    etag: string | null;
+    lastModified: Date | null;
+  },
+) {
+  const value = ifRangeHeader?.trim();
+  if (!value) return true;
+  if (value.startsWith('W/') || value.startsWith('w/')) {
+    return false;
+  }
+  if (value.startsWith('"')) {
+    const resourceEtag = resource.etag?.trim();
+    if (
+      !resourceEtag ||
+      resourceEtag.startsWith('W/') ||
+      resourceEtag.startsWith('w/')
+    ) {
+      return false;
+    }
+    return resourceEtag === value;
+  }
+  const parsedDate = Date.parse(value);
+  if (!Number.isFinite(parsedDate) || !resource.lastModified) {
+    return false;
+  }
+  return (
+    Math.floor(resource.lastModified.getTime() / 1000) ===
+    Math.floor(parsedDate / 1000)
+  );
+}
+
 export function resolveObjectByteRange(
   rangeHeader: string | undefined,
   sizeBytes: number,
 ): ObjectByteRange | null {
-  if (!rangeHeader?.trim()) return null;
+  const trimmed = rangeHeader?.trim();
+  if (!trimmed) return null;
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
     throw new RangeNotSatisfiableException(Math.max(0, sizeBytes));
   }
 
-  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-  if (!match || rangeHeader.includes(',')) {
+  // RFC 9110 §14.1.2: unknown range units MUST be ignored (serve 200 OK).
+  const unitMatch = /^([a-z0-9!#$%&'*+.^_`|~-]+)=(.*)$/i.exec(trimmed);
+  if (!unitMatch) {
+    return null;
+  }
+  const [, unit, rangeSet] = unitMatch;
+  if (unit.toLowerCase() !== 'bytes') {
+    return null;
+  }
+  // RFC 9110 §14.2: server does not generate multipart/byteranges; ignore multi-range and serve full 200 OK.
+  if (rangeSet.includes(',')) {
+    return null;
+  }
+
+  const match = /^(\d*)-(\d*)$/.exec(rangeSet.trim());
+  if (!match) {
     throw new RangeNotSatisfiableException(sizeBytes);
   }
 
