@@ -5,7 +5,13 @@ import {
   HttpStatus,
   Injectable,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+} from '../../../common/security/secret-cipher';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
 import { retryPrismaSerializableTransaction } from '../../../common/database/serializable-transaction-retry';
@@ -58,7 +64,18 @@ export const defaultAuthSettings: AuthSettings = {
 @Injectable()
 export class AuthRepository implements OnModuleInit {
   private readonly mapper = new AuthRepositoryMapper();
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  private getSecretKey() {
+    return (
+      this.config?.get<string>('auth.securitySecret') ??
+      process.env.AUTH_SECURITY_SECRET ??
+      'icedr-dev-auth-security-secret'
+    );
+  }
 
   async onModuleInit() {
     await this.migrateLegacyAuthUsers();
@@ -894,20 +911,41 @@ export class AuthRepository implements OnModuleInit {
         userId: input.userId ?? null,
         sessionTokenHash: input.sessionTokenHash ?? null,
         purpose: input.purpose ?? null,
-        codeVerifier: input.codeVerifier,
+        codeVerifier: encryptSecretValue(
+          input.codeVerifier,
+          this.getSecretKey(),
+          'oauth.codeVerifier',
+        ),
         redirectUri: input.redirectUri,
         providerSnapshot: input.providerSnapshot,
         expiresAt: new Date(input.expiresAt),
       },
     });
-    return this.mapper.mapPrismaOAuthState(row);
+    const mapped = this.mapper.mapPrismaOAuthState(row);
+    return {
+      ...mapped,
+      codeVerifier: decryptSecretValue(
+        mapped.codeVerifier,
+        this.getSecretKey(),
+        'oauth.codeVerifier',
+      ),
+    };
   }
 
   async findOAuthState(state: string) {
     const row = await this.prisma.authOAuthState.findUnique({
       where: { state },
     });
-    return row ? this.mapper.mapPrismaOAuthState(row) : null;
+    if (!row) return null;
+    const mapped = this.mapper.mapPrismaOAuthState(row);
+    return {
+      ...mapped,
+      codeVerifier: decryptSecretValue(
+        mapped.codeVerifier,
+        this.getSecretKey(),
+        'oauth.codeVerifier',
+      ),
+    };
   }
 
   async markOAuthStateUsed(state: string) {

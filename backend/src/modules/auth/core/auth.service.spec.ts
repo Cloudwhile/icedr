@@ -2,7 +2,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { scryptSync } from 'crypto';
+import { createHash, scryptSync } from 'crypto';
 import { BootstrapStateService } from '../../admin/setup/bootstrap-state.service';
 import { AuthService } from './auth.service';
 import {
@@ -723,10 +723,15 @@ describe('AuthService', () => {
       buildAuthorizationUrl: jest.fn(),
       exchangeCode,
     });
+    const testFlowToken = 'f'.repeat(64);
+    const testBrowserHash = createHash('sha256')
+      .update(testFlowToken)
+      .digest('hex');
     repository.findOAuthState.mockResolvedValue({
       state: 'stored-state',
       flow: 'login',
       shareToken: null,
+      sessionTokenHash: testBrowserHash,
       codeVerifier: 'stored-verifier',
       redirectUri: 'https://app.example/callback',
       providerSnapshot,
@@ -739,6 +744,7 @@ describe('AuthService', () => {
 
     const result = await service.handleOAuthCallback(
       'https://app.example/callback?state=stored-state&code=oauth-code',
+      { flowToken: testFlowToken },
     );
 
     expect(settingsService.getOAuthSettings).toHaveBeenCalledTimes(1);
@@ -829,12 +835,16 @@ describe('AuthService', () => {
       updatedAt: new Date(0).toISOString(),
     });
     settingsService.oauthConfigured.mockReturnValue(true);
+    const testFlowToken = 'f'.repeat(64);
+    const testBrowserHash = createHash('sha256')
+      .update(testFlowToken)
+      .digest('hex');
     repository.findOAuthState.mockResolvedValue({
       state: 'stored-state',
       flow: 'login',
       shareToken: null,
       userId: null,
-      sessionTokenHash: null,
+      sessionTokenHash: testBrowserHash,
       purpose: null,
       codeVerifier: 'stored-verifier',
       redirectUri: 'https://app.example/callback',
@@ -854,6 +864,7 @@ describe('AuthService', () => {
     await expect(
       service.handleOAuthCallback(
         'https://app.example/callback?state=stored-state&code=oauth-code',
+        { flowToken: testFlowToken },
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
@@ -890,12 +901,16 @@ describe('AuthService', () => {
       updatedAt: new Date(0).toISOString(),
     });
     settingsService.oauthConfigured.mockReturnValue(true);
+    const testFlowToken = 'f'.repeat(64);
+    const testBrowserHash = createHash('sha256')
+      .update(testFlowToken)
+      .digest('hex');
     repository.findOAuthState.mockResolvedValue({
       state: 'stored-state',
       flow: 'login',
       shareToken: null,
       userId: null,
-      sessionTokenHash: null,
+      sessionTokenHash: testBrowserHash,
       purpose: null,
       codeVerifier: 'stored-verifier',
       redirectUri: 'https://app.example/callback',
@@ -908,6 +923,7 @@ describe('AuthService', () => {
     await expect(
       service.handleOAuthCallback(
         'https://evil.example/callback?state=stored-state&code=oauth-code',
+        { flowToken: testFlowToken },
       ),
     ).rejects.toMatchObject({ message: 'OAuth callback target is invalid' });
 
@@ -959,10 +975,15 @@ describe('AuthService', () => {
       buildAuthorizationUrl: jest.fn(),
       exchangeCode,
     });
+    const testFlowToken = 'f'.repeat(64);
+    const testBrowserHash = createHash('sha256')
+      .update(testFlowToken)
+      .digest('hex');
     repository.findOAuthState.mockResolvedValue({
       state: 'legacy-state',
       flow: 'login',
       shareToken: null,
+      sessionTokenHash: testBrowserHash,
       codeVerifier: 'legacy-verifier',
       redirectUri: 'https://app.example/callback',
       providerSnapshot: null,
@@ -975,6 +996,7 @@ describe('AuthService', () => {
 
     const result = await service.handleOAuthCallback(
       'https://app.example/callback?state=legacy-state&code=oauth-code',
+      { flowToken: testFlowToken },
     );
 
     expect(exchangeCode).toHaveBeenCalledWith(

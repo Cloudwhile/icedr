@@ -581,7 +581,7 @@ describe('PasskeyRepository security state', () => {
             {
               id: 'bound',
               enabled: true,
-              providerKey: 'oidc',
+              providerKey: 'google',
               providerProfile: 'oidc',
               issuerUrl: 'https://bound.example.com',
               clientId: 'client',
@@ -603,7 +603,7 @@ describe('PasskeyRepository security state', () => {
         {
           id: 'replacement',
           enabled: true,
-          providerKey: 'oidc',
+          providerKey: 'google',
           providerProfile: 'oidc',
           issuerUrl: 'https://replacement.example.com',
           clientId: 'new-client',

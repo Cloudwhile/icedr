@@ -533,8 +533,16 @@ export class AuthService {
   async startOAuthStepUp(
     providerId?: string,
     authorization?: string,
+    flowToken?: string,
+    request?: Request,
   ): Promise<OAuthStartResponse> {
     const session = await this.requireSession(authorization);
+    await this.assertAuthRateLimit({
+      action: 'auth-oauth-stepup-start',
+      scope: `${session.user.id}:${this.requestIp(request)}`,
+      limit: 20,
+      windowSeconds: 60,
+    });
     const settings = await this.authRepository.getSettings();
     if (!settings.oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
@@ -555,10 +563,14 @@ export class AuthService {
         code: 'AUTH_REAUTH_METHOD_UNAVAILABLE',
         message: 'No linked OIDC provider is available for reauthentication',
       });
+    const browserFlowHash = flowToken
+      ? this.hashToken(requireOAuthFlowToken(flowToken))
+      : undefined;
     return this.createOAuthStart(provider.id, {
       flow: 'step-up',
       userId: session.user.id,
       sessionTokenHash: session.tokenHash,
+      browserFlowHash,
       purpose: 'manage-authenticators',
     });
   }
@@ -566,8 +578,15 @@ export class AuthService {
   async handleOAuthCallback(
     currentUrl: string,
     browserFlow?: { flowToken?: string },
+    request?: Request,
   ) {
     await this.bootstrapState.requireCompleted();
+    await this.assertAuthRateLimit({
+      action: 'auth-oauth-callback',
+      scope: this.requestIp(request),
+      limit: 30,
+      windowSeconds: 60,
+    });
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
@@ -577,8 +596,14 @@ export class AuthService {
     } catch {
       throw new BadRequestException('OAuth callback URL is invalid');
     }
-    const state = url.searchParams.get('state');
-    if (!state) throw new UnauthorizedException('OAuth state is required');
+    const stateValues = url.searchParams.getAll('state');
+    if (stateValues.length !== 1 || !stateValues[0]) {
+      throw new UnauthorizedException('OAuth state is required');
+    }
+    if (url.searchParams.getAll('code').length > 1) {
+      throw new BadRequestException('OAuth callback contains duplicate code');
+    }
+    const state = stateValues[0];
     const storedState = await this.authRepository.findOAuthState(state);
     if (
       !storedState ||
@@ -590,15 +615,26 @@ export class AuthService {
     if (storedState.flow !== 'login' && storedState.flow !== 'step-up') {
       throw new UnauthorizedException('OAuth state flow is invalid');
     }
-    if (
-      browserFlow &&
-      storedState.flow === 'login' &&
-      !this.tokenHashesEqual(
-        this.hashToken(requireOAuthFlowToken(browserFlow.flowToken)),
-        storedState.sessionTokenHash ?? '',
-      )
-    ) {
-      throw new UnauthorizedException('OAuth browser flow does not match');
+    if (storedState.flow === 'login') {
+      if (
+        !browserFlow?.flowToken ||
+        !this.tokenHashesEqual(
+          this.hashToken(requireOAuthFlowToken(browserFlow.flowToken)),
+          storedState.sessionTokenHash ?? '',
+        )
+      ) {
+        throw new UnauthorizedException('OAuth browser flow does not match');
+      }
+    } else if (storedState.providerSnapshot?.browserFlowHash) {
+      if (
+        !browserFlow?.flowToken ||
+        !this.tokenHashesEqual(
+          this.hashToken(requireOAuthFlowToken(browserFlow.flowToken)),
+          storedState.providerSnapshot.browserFlowHash,
+        )
+      ) {
+        throw new UnauthorizedException('OAuth browser flow does not match');
+      }
     }
 
     const oauth = await this.resolveOAuthStateProvider(
@@ -665,12 +701,17 @@ export class AuthService {
             'An account already exists for this email and automatic linking is not allowed',
           );
         }
+        if (existingUser.role !== 'member') {
+          throw new ConflictException(
+            'Administrator accounts cannot be linked automatically by email',
+          );
+        }
         user = await this.authRepository.linkOAuthIdentity({
           userId: existingUser.id,
           provider: oauthUser.provider,
           subject: oauthUser.subject,
           emailSource: oauthUser.emailSource,
-          neutralizeUnverifiedLocal: true,
+          neutralizeUnverifiedLocal: false,
         });
       } else {
         if (oauth.allowSignup === false) {
@@ -712,10 +753,17 @@ export class AuthService {
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
+    const rawCode = dto.code?.trim();
+    if (!rawCode) {
+      throw new UnauthorizedException({
+        code: 'AUTH_REAUTH_FAILED',
+        message: 'OAuth reauthentication failed',
+      });
+    }
     const token = this.createToken('stepup');
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
     const consumed = await this.authRepository.consumeOAuthStepUpExchangeCode({
-      codeHash: this.hashToken(dto.code),
+      codeHash: this.hashToken(rawCode),
       userId: session.user.id,
       sessionTokenHash: session.tokenHash,
       stepUpTokenHash: this.hashToken(token),
@@ -750,7 +798,11 @@ export class AuthService {
     request?: Request,
     flowToken?: string,
   ): Promise<OAuthFrontendCallbackResponse> {
-    const result = await this.handleOAuthCallback(callbackUrl, { flowToken });
+    const result = await this.handleOAuthCallback(
+      callbackUrl,
+      { flowToken },
+      request,
+    );
     if (result.flow === 'step-up') {
       return { flow: result.flow, code: result.code };
     }
@@ -774,7 +826,11 @@ export class AuthService {
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
-    const codeHash = this.hashToken(dto.code);
+    const rawCode = dto.code?.trim();
+    if (!rawCode) {
+      throw new UnauthorizedException('OAuth exchange code is invalid');
+    }
+    const codeHash = this.hashToken(rawCode);
     const token = this.createToken('sess');
     const expiresAt = new Date(Date.now() + sessionTtlMs).toISOString();
     const code = await this.authRepository.consumeOAuthLoginExchangeCode(
@@ -796,21 +852,19 @@ export class AuthService {
     return session;
   }
 
-  buildOAuthFrontendCallbackUrl(
-    code: string,
-    flow: 'login' | 'step-up' = 'login',
-  ) {
+  buildOAuthFrontendCallbackUrl(flow: 'login' | 'step-up' = 'login') {
     const origin =
       this.config.get<string>('api.corsOrigin') ?? 'http://localhost:13000';
     const url = new URL(
       flow === 'step-up' ? '/settings' : '/login',
       origin.replace(/\/$/, ''),
     );
-    url.searchParams.set(
-      flow === 'step-up' ? 'oauthStepUpCode' : 'oauthCode',
-      code,
-    );
-    if (flow === 'step-up') url.searchParams.set('tab', 'security');
+    if (flow === 'step-up') {
+      url.searchParams.set('tab', 'security');
+      url.searchParams.set('oauthStepUp', '1');
+    } else {
+      url.searchParams.set('oauthCallback', '1');
+    }
     return url.toString();
   }
 
@@ -820,6 +874,7 @@ export class AuthService {
       flow: 'login' | 'step-up';
       userId: string | null;
       sessionTokenHash: string;
+      browserFlowHash?: string;
       purpose: string | null;
     },
   ): Promise<OAuthStartResponse> {
@@ -856,6 +911,9 @@ export class AuthService {
       providerSnapshot: {
         ...createOAuthProviderSnapshot(oauth, redirectUri),
         ...(nonce ? { nonce } : {}),
+        ...(binding?.browserFlowHash
+          ? { browserFlowHash: binding.browserFlowHash }
+          : {}),
       },
       expiresAt: new Date(Date.now() + oauthStateTtlMs).toISOString(),
     });

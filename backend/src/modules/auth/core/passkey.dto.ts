@@ -55,7 +55,8 @@ export class PasskeyStepUpVerificationDto extends PasskeyAuthenticationVerificat
 export class PasskeyOAuthStepUpExchangeDto {
   @IsString()
   @Length(16, 256)
-  code!: string;
+  @IsOptional()
+  code?: string;
 }
 
 export class PasskeyRecoveryCodeDto {

@@ -169,12 +169,14 @@ export class PasswordResetVerifyDto {
 export class OAuthExchangeDto {
   @IsString()
   @Length(16, 256)
-  code!: string;
+  @IsOptional()
+  code?: string;
 
   @IsString()
   @Length(32, 128)
   @Matches(/^[A-Za-z0-9_-]+$/)
-  flowToken!: string;
+  @IsOptional()
+  flowToken?: string;
 }
 
 export class OAuthCallbackDto {

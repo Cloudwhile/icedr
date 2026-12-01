@@ -226,6 +226,7 @@ describe('OAuth login and reauthentication boundaries', () => {
     await expect(
       service.handleOAuthCallback(
         'https://api.example.com/api/auth/oauth/callback?state=state&code=code',
+        { flowToken },
       ),
     ).resolves.toMatchObject({ flow: 'login' });
     expect(adapter.exchangeCode).toHaveBeenCalledWith(

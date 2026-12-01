@@ -85,13 +85,19 @@ export function assertOAuthUserPolicy(
     );
   }
   const allowedDomains = oauth.allowedEmailDomains ?? [];
-  if (
-    allowedDomains.length &&
-    !allowedDomains.includes(
-      user.email.split('@').pop()?.trim().toLowerCase() ?? '',
-    )
-  ) {
-    throw new ForbiddenException('OAuth email domain is not allowed');
+  if (allowedDomains.length > 0) {
+    if (user.emailSource !== 'provider' || !user.emailVerified) {
+      throw new ForbiddenException(
+        'OAuth provider did not return a verified email',
+      );
+    }
+    if (
+      !allowedDomains.includes(
+        user.email.split('@').pop()?.trim().toLowerCase() ?? '',
+      )
+    ) {
+      throw new ForbiddenException('OAuth email domain is not allowed');
+    }
   }
 }
 

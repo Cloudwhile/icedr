@@ -10,7 +10,10 @@ import {
 } from '../../admin/settings/settings-oauth.helpers';
 import { buildAuthenticationMethodStatus } from './authentication-method-status';
 
-export function readActiveOAuthIdentityProviders(value: Prisma.JsonValue) {
+export function readActiveOAuthIdentityProviders(
+  value: Prisma.JsonValue,
+  options: { oidcOnly?: boolean } = {},
+) {
   const store = record(value);
   const candidates = Array.isArray(store.providers) ? store.providers : [store];
   return candidates.flatMap((candidate) => {
@@ -23,6 +26,9 @@ export function readActiveOAuthIdentityProviders(value: Prisma.JsonValue) {
       text(provider.providerProfile) ||
         defaultOAuthProfileForProviderKey(providerKey),
     );
+    if (options.oidcOnly && providerProfile !== 'oidc') {
+      return [];
+    }
     const settings = {
       providerKey,
       providerProfile,
@@ -60,30 +66,43 @@ export async function readAuthenticationMethodStatus(
   const activeProviders = readActiveOAuthIdentityProviders(
     oauthStore?.value ?? {},
   );
-  const [passwordCount, oauthCount, passkeyCount, recoveryCodes] =
-    await Promise.all([
-      db.userIdentity.count({
-        where: {
-          userId,
-          provider: 'local',
-          passwordHash: { not: null, notIn: [''] },
-        },
-      }),
-      db.userIdentity.count({
-        where: { userId, provider: { in: activeProviders } },
-      }),
-      db.authPasskey.count({
-        where: {
-          userId,
-          ...(excludedPasskeyId ? { id: { not: excludedPasskeyId } } : {}),
-        },
-      }),
-      db.authRecoveryCode.count({ where: { userId, usedAt: null } }),
-    ]);
+  const activeOidcProviders = readActiveOAuthIdentityProviders(
+    oauthStore?.value ?? {},
+    { oidcOnly: true },
+  );
+  const [
+    passwordCount,
+    oauthCount,
+    oauthStepUpCount,
+    passkeyCount,
+    recoveryCodes,
+  ] = await Promise.all([
+    db.userIdentity.count({
+      where: {
+        userId,
+        provider: 'local',
+        passwordHash: { not: null, notIn: [''] },
+      },
+    }),
+    db.userIdentity.count({
+      where: { userId, provider: { in: activeProviders } },
+    }),
+    db.userIdentity.count({
+      where: { userId, provider: { in: activeOidcProviders } },
+    }),
+    db.authPasskey.count({
+      where: {
+        userId,
+        ...(excludedPasskeyId ? { id: { not: excludedPasskeyId } } : {}),
+      },
+    }),
+    db.authRecoveryCode.count({ where: { userId, usedAt: null } }),
+  ]);
   return buildAuthenticationMethodStatus(
     {
       password: (settings?.localEnabled ?? true) && passwordCount > 0,
       oauth: Boolean(settings?.oauthEnabled) && oauthCount > 0,
+      oauthStepUp: Boolean(settings?.oauthEnabled) && oauthStepUpCount > 0,
       passkey: Boolean(settings?.passkeyEnabled) && passkeyCount > 0,
       recoveryCodes,
     },

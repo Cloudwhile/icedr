@@ -1,6 +1,7 @@
 export type AuthenticationMethods = {
   password: boolean;
   oauth: boolean;
+  oauthStepUp?: boolean;
   passkey: boolean;
   recoveryCodes: number;
 };

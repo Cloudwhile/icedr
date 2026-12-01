@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
   Optional,
   Param,
   Patch,
@@ -123,50 +124,82 @@ export class AuthController {
   }
 
   @Post('oauth/start')
-  startOAuthPost(
+  @HttpCode(200)
+  async startOAuthPost(
     @Query('providerId') providerId?: string,
     @Headers('x-oauth-flow') flowToken?: string,
     @Req() request?: Request,
+    @Res({ passthrough: true }) response?: Response,
   ) {
-    return this.authService.startOAuthLogin(providerId, flowToken, request);
-  }
-
-  @Get('oauth/start')
-  startOAuth(
-    @Query('providerId') providerId?: string,
-    @Headers('x-oauth-flow') flowToken?: string,
-    @Req() request?: Request,
-  ) {
-    return this.authService.startOAuthLogin(providerId, flowToken, request);
+    const result = await this.authService.startOAuthLogin(
+      providerId,
+      flowToken,
+      request,
+    );
+    if (response && flowToken) {
+      setOAuthCookie(response, OAUTH_FLOW_COOKIE, flowToken, 600, request);
+    }
+    return result;
   }
 
   @Get('oauth/callback')
   async oauthCallback(@Req() request: Request, @Res() response: Response) {
+    const flowToken = readCookieValue(request, OAUTH_FLOW_COOKIE);
     const result = await this.authService.handleOAuthCallback(
       `${request.protocol}://${request.get('host')}${request.originalUrl}`,
+      { flowToken },
+      request,
     );
-    const target = this.authService.buildOAuthFrontendCallbackUrl(
-      result.code,
-      result.flow,
-    );
+    clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+    setOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, result.code, 60, request);
+    const target = this.authService.buildOAuthFrontendCallbackUrl(result.flow);
     response.redirect(302, target);
   }
 
   @Post('oauth/callback')
-  completeFrontendOAuthCallback(
+  @HttpCode(200)
+  async completeFrontendOAuthCallback(
     @Body() dto: OAuthCallbackDto,
     @Req() request: Request,
+    @Res({ passthrough: true }) response?: Response,
   ) {
-    return this.authService.completeFrontendOAuthCallback(
+    const flowToken =
+      dto.flowToken || readCookieValue(request, OAUTH_FLOW_COOKIE);
+    const result = await this.authService.completeFrontendOAuthCallback(
       dto.callbackUrl,
       request,
-      dto.flowToken,
+      flowToken,
     );
+    if (response) {
+      clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+      if ('flow' in result && result.flow === 'step-up') {
+        setOAuthCookie(
+          response,
+          OAUTH_EXCHANGE_COOKIE,
+          result.code,
+          60,
+          request,
+        );
+      }
+    }
+    return result;
   }
 
   @Post('oauth/exchange')
-  exchangeOAuth(@Body() dto: OAuthExchangeDto, @Req() request: Request) {
-    return this.authService.exchangeOAuthCode(dto, request);
+  @HttpCode(200)
+  async exchangeOAuth(
+    @Body() dto: OAuthExchangeDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    const code = dto.code || readCookieValue(request, OAUTH_EXCHANGE_COOKIE);
+    const flowToken =
+      dto.flowToken || readCookieValue(request, OAUTH_FLOW_COOKIE);
+    if (response) {
+      clearOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, request);
+      clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+    }
+    return this.authService.exchangeOAuthCode({ code, flowToken }, request);
   }
 
   @Post('passkeys/registration-options')
@@ -192,21 +225,41 @@ export class AuthController {
   }
 
   @Post('security/reauth/oauth-start')
-  startOAuthStepUp(
+  @HttpCode(200)
+  async startOAuthStepUp(
     @Query('providerId') providerId?: string,
     @Headers('authorization') authorization?: string,
+    @Headers('x-oauth-flow') flowToken?: string,
+    @Req() request?: Request,
+    @Res({ passthrough: true }) response?: Response,
   ) {
-    return this.authService.startOAuthStepUp(providerId, authorization);
+    const result = await this.authService.startOAuthStepUp(
+      providerId,
+      authorization,
+      flowToken,
+      request,
+    );
+    if (response && flowToken) {
+      setOAuthCookie(response, OAUTH_FLOW_COOKIE, flowToken, 600, request);
+    }
+    return result;
   }
 
   @Post('security/reauth/oauth-exchange')
-  exchangeOAuthStepUp(
+  @HttpCode(200)
+  async exchangeOAuthStepUp(
     @Body() dto: PasskeyOAuthStepUpExchangeDto,
     @Headers('authorization') authorization?: string,
     @Req() request?: Request,
+    @Res({ passthrough: true }) response?: Response,
   ) {
+    const code = dto.code || readCookieValue(request, OAUTH_EXCHANGE_COOKIE);
+    if (response) {
+      clearOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, request);
+      clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+    }
     return this.authService.exchangeOAuthStepUpCode(
-      dto,
+      { code },
       authorization,
       request,
     );
@@ -315,4 +368,68 @@ export class AuthController {
       request,
     );
   }
+}
+
+const OAUTH_FLOW_COOKIE = 'icedr_oauth_flow';
+const OAUTH_EXCHANGE_COOKIE = 'icedr_oauth_exchange';
+
+function isSecureCookieRequest(request?: Request) {
+  if (!request) return false;
+  if (request.secure) return true;
+  const forwardedProto = request.headers['x-forwarded-proto'];
+  if (typeof forwardedProto === 'string') {
+    return forwardedProto.split(',')[0]?.trim().toLowerCase() === 'https';
+  }
+  return false;
+}
+
+function readCookieValue(request: Request | undefined, name: string) {
+  const header = request?.headers?.cookie;
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(idx + 1).trim()) || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function setOAuthCookie(
+  response: Response,
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  request?: Request,
+) {
+  const attributes = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/api/auth',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isSecureCookieRequest(request)) {
+    attributes.push('Secure');
+  }
+  response.append('Set-Cookie', attributes.join('; '));
+}
+
+function clearOAuthCookie(response: Response, name: string, request?: Request) {
+  const attributes = [
+    `${name}=`,
+    'Path=/api/auth',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (isSecureCookieRequest(request)) {
+    attributes.push('Secure');
+  }
+  response.append('Set-Cookie', attributes.join('; '));
 }

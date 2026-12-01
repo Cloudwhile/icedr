@@ -43,6 +43,7 @@ export type OAuthProviderSnapshot = Pick<
 > & {
   id?: string;
   nonce?: string;
+  browserFlowHash?: string;
 };
 
 export type MappedOAuthUser = {
@@ -146,11 +147,13 @@ export async function testOAuthProviderConnection(
   let checks: OAuthConnectionCheck[];
   if (oauth.providerProfile === 'oidc') {
     try {
-      await new OidcOAuthAdapter(options).buildAuthorizationUrl({
+      const adapter = new OidcOAuthAdapter(options);
+      await adapter.verifyDiscovery(oauth);
+      await adapter.buildAuthorizationUrl({
         oauth,
         redirectUri: oauth.redirectUri,
         state: 'connection-test',
-        freshDiscovery: true,
+        freshDiscovery: false,
         codeChallenge: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
       });
       checks = [{ key: 'discovery', ok: true }];
@@ -267,8 +270,6 @@ export function mapOAuth2UserProfile(
       'user_id',
       'userId',
       'account_id',
-      'login',
-      'username',
     ]) || firstStringField(tokenResponse, ['sub', 'user_id', 'userId']);
   const email = firstStringField(userInfo, ['email', 'mail', 'user_email']);
   const emailVerified = firstBooleanField(userInfo, [
@@ -381,12 +382,24 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
     throwOAuthCallbackError(input.url);
     try {
       const client = await this.createClient(input.oauth, input.redirectUri);
+      const metadata =
+        typeof client.serverMetadata === 'function'
+          ? client.serverMetadata()
+          : undefined;
+      assertOAuthIssuerCallbackParam(
+        input.url,
+        metadata?.issuer ?? input.oauth.issuerUrl,
+        Boolean(metadata?.authorization_response_iss_parameter_supported),
+      );
       const tokens = await oidc.authorizationCodeGrant(client, input.url, {
         expectedState: input.state,
         pkceCodeVerifier: input.codeVerifier,
         ...(input.nonce ? { expectedNonce: input.nonce } : {}),
         ...(input.reauthenticate ? { maxAge: 0 } : {}),
       });
+      if (typeof tokens.id_token === 'string' && tokens.id_token) {
+        assertIdTokenSignatureAlgSafe(tokens.id_token);
+      }
       const claims = (tokens.claims() ?? {}) as Record<string, unknown>;
       const subject = readStringField(claims, 'sub');
       if (!subject) throw new UnauthorizedException('OIDC subject is missing');
@@ -399,37 +412,36 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
 
       const needsUserInfo =
         !email || !displayName || claims.email_verified === undefined;
-      const metadata =
-        typeof client.serverMetadata === 'function'
-          ? client.serverMetadata()
-          : undefined;
       const hasUserInfoEndpoint =
         metadata === undefined || Boolean(metadata.userinfo_endpoint);
 
       if (needsUserInfo && accessToken && hasUserInfoEndpoint) {
-        const userInfo = (await oidc.fetchUserInfo(
-          client,
-          accessToken,
-          subject,
-        )) as Record<string, unknown>;
-        if (!email) {
-          email = readStringField(userInfo, 'email');
-          emailVerified = readBooleanValue(userInfo.email_verified);
-        } else if (claims.email_verified === undefined) {
-          const userInfoEmail = readStringField(userInfo, 'email');
-          if (
-            !userInfoEmail ||
-            userInfoEmail.trim().toLowerCase() === email.trim().toLowerCase()
-          ) {
-            emailVerified = readBooleanValue(userInfo.email_verified);
-          }
+        let userInfo: Record<string, unknown> | null = null;
+        try {
+          userInfo = await oidc.fetchUserInfo(client, accessToken, subject);
+        } catch (error) {
+          if (!email) throw error;
         }
-        if (!displayName) {
-          displayName = firstStringField(userInfo, [
-            'name',
-            'preferred_username',
-            'nickname',
-          ]);
+        if (userInfo) {
+          if (!email) {
+            email = readStringField(userInfo, 'email');
+            emailVerified = readBooleanValue(userInfo.email_verified);
+          } else if (claims.email_verified === undefined) {
+            const userInfoEmail = readStringField(userInfo, 'email');
+            if (
+              !userInfoEmail ||
+              userInfoEmail.trim().toLowerCase() === email.trim().toLowerCase()
+            ) {
+              emailVerified = readBooleanValue(userInfo.email_verified);
+            }
+          }
+          if (!displayName) {
+            displayName = firstStringField(userInfo, [
+              'name',
+              'preferred_username',
+              'nickname',
+            ]);
+          }
         }
       }
 
@@ -454,6 +466,24 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
     }
   }
 
+  async verifyDiscovery(oauth: OAuthSettings) {
+    const client = await this.createClient(oauth, oauth.redirectUri, true);
+    const metadata =
+      typeof client.serverMetadata === 'function'
+        ? client.serverMetadata()
+        : undefined;
+    if (
+      metadata &&
+      (!metadata.authorization_endpoint ||
+        !metadata.token_endpoint ||
+        !metadata.jwks_uri)
+    ) {
+      throw new ServiceUnavailableException(
+        'OIDC discovery metadata is missing required endpoints (authorization_endpoint, token_endpoint, or jwks_uri)',
+      );
+    }
+  }
+
   private async createClient(
     oauth: OAuthSettings,
     redirectUri: string,
@@ -472,12 +502,17 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
         cached && cached.expiresAt > now ? cached.promise : undefined;
       if (!clientPromise) {
         OidcOAuthAdapter.pruneDiscoveryCache(now);
+        const execute: Array<(config: oidc.Configuration) => void> = [];
+        if (typeof oidc.enableNonRepudiationChecks === 'function') {
+          execute.push(oidc.enableNonRepudiationChecks);
+        }
+        if (issuer.protocol === 'http:' && !this.options.production) {
+          execute.push(oidc.allowInsecureRequests);
+        }
         const discoveryOptions: oidc.DiscoveryRequestOptions = {
           [oidc.customFetch]: createOAuthCustomFetch(this.options),
           timeout: oauthProviderRequestTimeoutMs / 1000,
-          ...(issuer.protocol === 'http:' && !this.options.production
-            ? { execute: [oidc.allowInsecureRequests] }
-            : {}),
+          ...(execute.length ? { execute } : {}),
         };
         const clientAuth = oauth.clientSecret
           ? createPreferredOidcClientAuth(oauth.clientSecret)
@@ -596,19 +631,27 @@ class OAuth2OAuthAdapter implements OAuthProviderAdapter {
     );
     assertOAuthIssuerTransport(tokenUrl, this.options, 'OAuth2');
     assertOAuthIssuerTransport(userinfoUrl, this.options, 'OAuth2');
+    const tokenHeaders: Record<string, string> = {};
+    const tokenFields: Record<string, string> = {
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: input.redirectUri,
+      code_verifier: input.codeVerifier,
+    };
+    if (input.oauth.clientSecret) {
+      const credentials = Buffer.from(
+        `${encodeURIComponent(input.oauth.clientId)}:${encodeURIComponent(input.oauth.clientSecret)}`,
+        'utf8',
+      ).toString('base64');
+      tokenHeaders.Authorization = `Basic ${credentials}`;
+    } else {
+      tokenFields.client_id = input.oauth.clientId;
+    }
     const tokenResponse = await postOAuthForm(
       tokenUrl.toString(),
-      {
-        grant_type: 'authorization_code',
-        code,
-        client_id: input.oauth.clientId,
-        ...(input.oauth.clientSecret
-          ? { client_secret: input.oauth.clientSecret }
-          : {}),
-        redirect_uri: input.redirectUri,
-        code_verifier: input.codeVerifier,
-      },
+      tokenFields,
       this.options,
+      tokenHeaders,
     );
     const accessToken = readStringField(tokenResponse, 'access_token');
     if (!accessToken) {
@@ -619,7 +662,13 @@ class OAuth2OAuthAdapter implements OAuthProviderAdapter {
       { Authorization: `Bearer ${accessToken}` },
       this.options,
     );
-    return mapOAuth2UserProfile(userInfo, tokenResponse, input.oauth);
+    const enrichedUserInfo = await enrichGitHubVerifiedEmail(
+      userInfo,
+      input.oauth,
+      accessToken,
+      this.options,
+    );
+    return mapOAuth2UserProfile(enrichedUserInfo, tokenResponse, input.oauth);
   }
 }
 
@@ -639,6 +688,9 @@ class IcetowneBlogOAuthAdapter implements OAuthProviderAdapter {
           client_secret: input.oauth.clientSecret ?? '',
           scope: input.oauth.scopes || 'basic',
           state: input.state,
+          redirect_uri: input.redirectUri,
+          code_challenge: input.codeChallenge,
+          code_challenge_method: 'S256',
         },
         this.options,
       );
@@ -648,10 +700,17 @@ class IcetowneBlogOAuthAdapter implements OAuthProviderAdapter {
           'ICETOWNE BLOG OAuth did not return an authorization URL',
         );
       }
-      return validateOAuthHttpUrl(authUrl, {
+      const validatedUrl = validateOAuthHttpUrl(authUrl, {
         label: 'ICETOWNE BLOG authorization URL',
         production: this.options.production,
       });
+      const returnedState = validatedUrl.searchParams.get('state');
+      if (returnedState && returnedState !== input.state) {
+        throw new UnauthorizedException(
+          'ICETOWNE BLOG OAuth returned a mismatched state parameter',
+        );
+      }
+      return validatedUrl;
     } catch (error) {
       rethrowKnownOAuthException(error);
       throw toOAuthServiceUnavailableException(
@@ -674,6 +733,7 @@ class IcetowneBlogOAuthAdapter implements OAuthProviderAdapter {
         client_id: input.oauth.clientId,
         client_secret: input.oauth.clientSecret ?? '',
         redirect_uri: input.redirectUri,
+        code_verifier: input.codeVerifier,
       },
       this.options,
     );
@@ -777,11 +837,13 @@ async function postOAuthForm(
   targetUrl: string,
   fields: Record<string, string>,
   options: OAuthAdapterOptions,
+  extraHeaders: Record<string, string> = {},
 ) {
   return fetchOAuthJson(
     targetUrl,
     {
       'Content-Type': 'application/x-www-form-urlencoded',
+      ...extraHeaders,
     },
     options,
     new URLSearchParams(fields),
@@ -959,11 +1021,121 @@ function readStringField(source: Record<string, unknown>, key: string) {
 }
 
 function firstBooleanField(source: Record<string, unknown>, keys: string[]) {
-  return keys.some((key) => readBooleanValue(source[key]));
+  for (const key of keys) {
+    if (
+      Object.prototype.hasOwnProperty.call(source, key) &&
+      source[key] !== undefined &&
+      source[key] !== null
+    ) {
+      return readBooleanValue(source[key]);
+    }
+  }
+  return false;
 }
 
 function readBooleanValue(value: unknown) {
-  return value === true || value === 1 || value === '1' || value === 'true';
+  return value === true;
+}
+
+function assertOAuthIssuerCallbackParam(
+  url: URL,
+  expectedIssuer: string,
+  required: boolean,
+) {
+  const issValues = url.searchParams.getAll('iss');
+  if (issValues.length > 1) {
+    throw new UnauthorizedException('OAuth callback contains duplicate iss');
+  }
+  const returnedIss = issValues[0]?.trim();
+  if (!returnedIss) {
+    if (required) {
+      throw new UnauthorizedException('OAuth callback issuer is missing');
+    }
+    return;
+  }
+  const normalizeIssuer = (value: string) => value.trim().replace(/\/+$/, '');
+  if (normalizeIssuer(returnedIss) !== normalizeIssuer(expectedIssuer)) {
+    throw new UnauthorizedException('OAuth callback issuer does not match');
+  }
+}
+
+function assertIdTokenSignatureAlgSafe(idToken: string) {
+  const headerSegment = idToken.split('.')[0];
+  if (!headerSegment) return;
+  try {
+    const header = JSON.parse(
+      Buffer.from(headerSegment, 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    const alg = typeof header.alg === 'string' ? header.alg.trim() : '';
+    if (
+      !alg ||
+      alg.toLowerCase() === 'none' ||
+      alg.toUpperCase().startsWith('HS')
+    ) {
+      throw new UnauthorizedException(
+        'OIDC ID Token uses an unsupported or insecure signing algorithm',
+      );
+    }
+  } catch (error) {
+    if (error instanceof UnauthorizedException) throw error;
+  }
+}
+
+async function enrichGitHubVerifiedEmail(
+  userInfo: Record<string, unknown>,
+  oauth: Pick<OAuthSettings, 'providerKey' | 'userinfoUrl'>,
+  accessToken: string,
+  options: OAuthAdapterOptions,
+): Promise<Record<string, unknown>> {
+  const isGitHub =
+    oauth.providerKey === 'github' ||
+    oauth.userinfoUrl.toLowerCase().includes('api.github.com/user');
+  if (!isGitHub) return userInfo;
+  if (
+    readStringField(userInfo, 'email') &&
+    typeof userInfo.email_verified === 'boolean'
+  ) {
+    return userInfo;
+  }
+  try {
+    const response = await fetchOAuthResponse(
+      'https://api.github.com/user/emails',
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(oauthProviderRequestTimeoutMs),
+      },
+      options,
+    );
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return userInfo;
+    }
+    const emails = (await response.json()) as unknown;
+    if (!Array.isArray(emails)) return userInfo;
+    const verified = emails.filter(
+      (item): item is { email: string; primary?: boolean; verified: boolean } =>
+        Boolean(
+          item &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).email === 'string' &&
+          (item as Record<string, unknown>).verified === true,
+        ),
+    );
+    const chosen = verified.find((item) => item.primary) ?? verified[0];
+    if (!chosen) return userInfo;
+    return {
+      ...userInfo,
+      email: chosen.email,
+      email_verified: true,
+    };
+  } catch {
+    return userInfo;
+  }
 }
 
 function readStringValue(value: unknown) {

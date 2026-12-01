@@ -204,6 +204,9 @@ export class AuthRepositoryMapper {
         this.readStringSnapshotField(parsed, 'scopes') ||
         'openid email profile',
       redirectUri: this.readStringSnapshotField(parsed, 'redirectUri'),
+      nonce: this.readStringSnapshotField(parsed, 'nonce') || undefined,
+      browserFlowHash:
+        this.readStringSnapshotField(parsed, 'browserFlowHash') || undefined,
     };
   }
 

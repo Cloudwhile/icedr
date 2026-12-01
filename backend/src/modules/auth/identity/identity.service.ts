@@ -29,6 +29,22 @@ export class IdentityService {
 
   async getPublicOAuthConfig() {
     await this.bootstrapState.requireCompleted();
+    const oauthLoginEnabled =
+      typeof this.settingsService.isOAuthLoginEnabled === 'function'
+        ? await this.settingsService.isOAuthLoginEnabled()
+        : true;
+    if (!oauthLoginEnabled) {
+      return {
+        provider: 'ICA',
+        protocol: 'OAuth2',
+        configured: false,
+        issuerUrl: '',
+        clientId: '',
+        audience: '',
+        tokenType: 'Bearer',
+        providers: [],
+      };
+    }
     const settings = await this.settingsService.getOAuthSettings();
     const providerList = await this.settingsService.listOAuthProviders();
     const providers = providerList.providers
