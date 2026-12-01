@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  entities@7.0.1:
-    hash: b05dc98ae0c016b6fadde2ac855022f585a4fcf35ec95cfaf049e194b9851c12
-    path: patches/entities@7.0.1.patch
-
 importers:
 
   .:
@@ -103,6 +98,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
+      tldts:
+        specifier: ^7.6.4
+        version: 7.6.4
       undici:
         specifier: ^7.27.0
         version: 7.27.0
@@ -224,6 +222,9 @@ importers:
       reicon-react:
         specifier: 1.2.5
         version: 1.2.5(react@19.2.4)
+      tldts:
+        specifier: ^7.6.4
+        version: 7.6.4
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.1
@@ -5738,11 +5739,11 @@ packages:
     resolution: {integrity: sha512-Bf+ILmBgretUrdJxzXM0SgXLZ3XfiaUuOj/IKQHuTXip+05Xn+uyEYdVg0kYDipTBcLrCVyUzAPz7QmArb0mmw==}
     engines: {node: '>=14.0.0'}
 
-  tldts-core@7.4.2:
-    resolution: {integrity: sha512-nwEyF4vl4RSJjwSjBUmOSxc3BFPoIFdlRthJ6e+5v9P3bHNsoD06UjuqMUspqp7vsEZ1beaHi1km+optiE17yA==}
+  tldts-core@7.6.4:
+    resolution: {integrity: sha512-QywQ9lgQyZMuc3NVlqmuxHOhlwirSdvgD/vDLvX8dZYcYgy1cdri5rY/TXDHcF4J3VBSdJLcJNIJI6zGJ7jE+w==}
 
-  tldts@7.4.2:
-    resolution: {integrity: sha512-kCwffuaH8ntKtygnWe1b4BJKWiCUH30n5KfoTr6IchcXOwR7chAOFJxFrH3vjANafUYrIA4a7SDL+nn7SiR4Sw==}
+  tldts@7.6.4:
+    resolution: {integrity: sha512-wp+ZdvQyov404xynNcjbXoJyeGM28W/aCwMmry/rJ+Y0SsObukJYkWwuxWGbNpIjeqMaEbNUtXPNtPPfI5cTFA==}
     hasBin: true
 
   tmpl@1.0.5:
@@ -9081,7 +9082,7 @@ snapshots:
     dependencies:
       '@babel/parser': 7.29.7
       '@vue/shared': 3.5.38
-      entities: 7.0.1(patch_hash=b05dc98ae0c016b6fadde2ac855022f585a4fcf35ec95cfaf049e194b9851c12)
+      entities: 7.0.1
       estree-walker: 2.0.2
       source-map-js: 1.2.1
 
@@ -9901,7 +9902,7 @@ snapshots:
       graceful-fs: 4.2.11
       tapable: 2.3.3
 
-  entities@7.0.1(patch_hash=b05dc98ae0c016b6fadde2ac855022f585a4fcf35ec95cfaf049e194b9851c12): {}
+  entities@7.0.1: {}
 
   entities@8.0.0: {}
 
@@ -12220,11 +12221,11 @@ snapshots:
 
   tinyrainbow@3.1.0: {}
 
-  tldts-core@7.4.2: {}
+  tldts-core@7.6.4: {}
 
-  tldts@7.4.2:
+  tldts@7.6.4:
     dependencies:
-      tldts-core: 7.4.2
+      tldts-core: 7.6.4
 
   tmpl@1.0.5: {}
 
@@ -12242,7 +12243,7 @@ snapshots:
 
   tough-cookie@6.0.1:
     dependencies:
-      tldts: 7.4.2
+      tldts: 7.6.4
 
   tr46@6.0.0:
     dependencies:
