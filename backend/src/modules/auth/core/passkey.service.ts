@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -128,11 +129,11 @@ export class PasskeyService {
       rpName: passkey.rpName,
       rpID: passkey.rpId,
       userID: Buffer.from(session.user.id),
-      userName: session.user.id,
+      userName: session.user.email || session.user.id,
       userDisplayName: session.user.displayName,
       excludeCredentials: existing.map((credential) => ({
         id: credential.credentialId,
-        transports: credential.transports as never,
+        transports: this.readTransports(credential.transports) as never,
       })),
       authenticatorSelection: {
         residentKey: 'required',
@@ -163,6 +164,7 @@ export class PasskeyService {
     passkeyId: string,
     dto: PasskeyRenameDto,
     authorization?: string,
+    request?: Request,
   ) {
     const session = await this.adminGuard.requireSession(authorization);
     const name = dto.name.trim();
@@ -173,7 +175,7 @@ export class PasskeyService {
       name,
     );
     if (!renamed) {
-      throw new BadRequestException({
+      throw new NotFoundException({
         code: 'PASSKEY_NOT_FOUND',
         message: 'Passkey was not found',
       });
@@ -181,7 +183,7 @@ export class PasskeyService {
     await this.auditService.recordSuccess(
       'auth.passkey_renamed',
       session.user,
-      { method: 'passkey' },
+      { method: 'passkey', request },
     );
     const passkeys = await this.passkeyRepository.listPasskeysForUser(
       session.user.id,
@@ -207,7 +209,7 @@ export class PasskeyService {
         stepUpTokenHash: tokenHash,
       });
       if (!deleted) {
-        throw new BadRequestException({
+        throw new NotFoundException({
           code: 'PASSKEY_NOT_FOUND',
           message: 'Passkey was not found',
         });
@@ -264,6 +266,12 @@ export class PasskeyService {
     await this.passkeyRepository.assertRateLimit({
       action: 'password-step-up-verification',
       scopeHash: this.requestScopeHash(request, session.user.id),
+      limit: 5,
+      windowSeconds: 300,
+    });
+    await this.passkeyRepository.assertRateLimit({
+      action: 'password-step-up-verification-user',
+      scopeHash: this.userScopeHash(session.user.id),
       limit: 5,
       windowSeconds: 300,
     });
@@ -389,14 +397,15 @@ export class PasskeyService {
         requireUserVerification: true,
       });
     } catch (error) {
+      const isCounterRegression = this.isCounterRegressionError(error);
       this.logger.warn(
-        `Passkey step-up verification failed: ${this.errorName(error)}`,
+        `Passkey step-up verification failed: ${this.errorName(error)}${isCounterRegression ? ' (possible cloned authenticator)' : ''}`,
       );
       await this.failStepUpCeremony(
         ceremony,
         session.user,
         request,
-        'assertion',
+        isCounterRegression ? 'sign-count-regression' : 'assertion',
       );
     }
     if (
@@ -410,6 +419,31 @@ export class PasskeyService {
         'user-verification',
       );
     }
+    if (
+      credential!.deviceType &&
+      verification!.authenticationInfo.credentialDeviceType &&
+      credential!.deviceType !==
+        verification!.authenticationInfo.credentialDeviceType
+    ) {
+      await this.failStepUpCeremony(
+        ceremony,
+        session.user,
+        request,
+        'device-type-mismatch',
+      );
+    }
+    if (
+      credential!.counter > 0n &&
+      verification!.authenticationInfo.newCounter > 0 &&
+      verification!.authenticationInfo.newCounter <= Number(credential!.counter)
+    ) {
+      await this.failStepUpCeremony(
+        ceremony,
+        session.user,
+        request,
+        'sign-count-regression',
+      );
+    }
 
     const responseToken = this.createStepUpToken();
     try {
@@ -419,6 +453,7 @@ export class PasskeyService {
         credentialId: credential!.credentialId,
         counter: verification!.authenticationInfo.newCounter,
         expectedCounter: credential!.counter,
+        backedUp: verification!.authenticationInfo.credentialBackedUp,
         userId: session.user.id,
         tokenHash: this.passkeyRepository.hashOpaqueToken(responseToken.token),
         sessionTokenHash: session.tokenHash,
@@ -450,6 +485,12 @@ export class PasskeyService {
     await this.passkeyRepository.assertRateLimit({
       action: 'recovery-code-step-up-verification',
       scopeHash: this.requestScopeHash(request, session.user.id),
+      limit: 5,
+      windowSeconds: 300,
+    });
+    await this.passkeyRepository.assertRateLimit({
+      action: 'recovery-code-step-up-verification-user',
+      scopeHash: this.userScopeHash(session.user.id),
       limit: 5,
       windowSeconds: 300,
     });
@@ -577,14 +618,15 @@ export class PasskeyService {
         requireUserVerification: true,
       });
     } catch (error) {
+      const isCounterRegression = this.isCounterRegressionError(error);
       this.logger.warn(
-        `Passkey authentication verification failed: ${this.errorName(error)}`,
+        `Passkey authentication verification failed: ${this.errorName(error)}${isCounterRegression ? ' (possible cloned authenticator)' : ''}`,
       );
       await this.failClaimedCeremony(
         ceremony,
         credential!.userId,
         request,
-        'assertion',
+        isCounterRegression ? 'sign-count-regression' : 'assertion',
       );
     }
     if (
@@ -598,6 +640,31 @@ export class PasskeyService {
         'user-verification',
       );
     }
+    if (
+      credential!.deviceType &&
+      verification!.authenticationInfo.credentialDeviceType &&
+      credential!.deviceType !==
+        verification!.authenticationInfo.credentialDeviceType
+    ) {
+      await this.failClaimedCeremony(
+        ceremony,
+        credential!.userId,
+        request,
+        'device-type-mismatch',
+      );
+    }
+    if (
+      credential!.counter > 0n &&
+      verification!.authenticationInfo.newCounter > 0 &&
+      verification!.authenticationInfo.newCounter <= Number(credential!.counter)
+    ) {
+      await this.failClaimedCeremony(
+        ceremony,
+        credential!.userId,
+        request,
+        'sign-count-regression',
+      );
+    }
 
     const token = this.createToken('sess');
     const expiresAt = new Date(Date.now() + sessionTtlMs).toISOString();
@@ -608,6 +675,7 @@ export class PasskeyService {
         credentialId: credential!.credentialId,
         counter: verification!.authenticationInfo.newCounter,
         expectedCounter: credential!.counter,
+        backedUp: verification!.authenticationInfo.credentialBackedUp,
         sessionTokenHash: this.passkeyRepository.hashOpaqueToken(token),
         sessionExpiresAt: expiresAt,
         lastUsedIpHash: this.requestIpHash(request),
@@ -765,14 +833,14 @@ export class PasskeyService {
       .digest('hex');
   }
 
+  private userScopeHash(userId: string) {
+    return createHmac('sha256', this.securitySecret)
+      .update(`user:${userId}`)
+      .digest('hex');
+  }
+
   private requestIp(request?: Request) {
-    return (
-      request?.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request?.get('x-real-ip') ||
-      request?.ip ||
-      request?.socket.remoteAddress ||
-      'unknown'
-    );
+    return request?.ip || request?.socket?.remoteAddress || 'unknown';
   }
 
   private requestIpHash(request?: Request) {
@@ -982,6 +1050,10 @@ export class PasskeyService {
         `Security notification delivery failed: ${this.errorName(error)}`,
       );
     }
+  }
+
+  private isCounterRegressionError(error: unknown) {
+    return error instanceof Error && /counter/i.test(error.message);
   }
 
   private errorName(error: unknown) {

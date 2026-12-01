@@ -2,7 +2,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import * as oidc from 'openid-client';
 import {
   Agent,
@@ -42,6 +42,7 @@ export type OAuthProviderSnapshot = Pick<
   | 'redirectUri'
 > & {
   id?: string;
+  nonce?: string;
 };
 
 export type MappedOAuthUser = {
@@ -57,6 +58,7 @@ export type MappedOAuthUser = {
 export type OAuthRequestState = {
   codeChallenge: string;
   codeVerifier: string;
+  nonce: string;
   state: string;
 };
 
@@ -65,6 +67,7 @@ type OAuthAuthorizationInput = {
   redirectUri: string;
   state: string;
   codeChallenge: string;
+  nonce?: string;
   reauthenticate?: boolean;
   freshDiscovery?: boolean;
 };
@@ -75,6 +78,7 @@ type OAuthCodeExchangeInput = {
   url: URL;
   state: string;
   codeVerifier: string;
+  nonce?: string;
   reauthenticate?: boolean;
 };
 
@@ -106,9 +110,14 @@ type OAuthProviderAdapterInput =
 
 export async function createOAuthRequestState(): Promise<OAuthRequestState> {
   const codeVerifier = oidc.randomPKCECodeVerifier();
+  const nonce =
+    typeof oidc.randomNonce === 'function'
+      ? oidc.randomNonce()
+      : randomBytes(24).toString('base64url');
   return {
     codeVerifier,
     codeChallenge: await oidc.calculatePKCECodeChallenge(codeVerifier),
+    nonce,
     state: oidc.randomState(),
   };
 }
@@ -261,12 +270,7 @@ export function mapOAuth2UserProfile(
       'login',
       'username',
     ]) || firstStringField(tokenResponse, ['sub', 'user_id', 'userId']);
-  const email = firstStringField(userInfo, [
-    'email',
-    'mail',
-    'user_email',
-    'preferred_username',
-  ]);
+  const email = firstStringField(userInfo, ['email', 'mail', 'user_email']);
   const emailVerified = firstBooleanField(userInfo, [
     'email_verified',
     'verified',
@@ -326,10 +330,16 @@ export function createDerivedOAuthEmail(
   return `${prefix}-${scopeDigest}+${digest}@identity.local`;
 }
 
+const oidcDiscoveryCacheTtlMs = 10 * 60 * 1000;
+const oidcDiscoveryCacheMaxEntries = 50;
+
 class OidcOAuthAdapter implements OAuthProviderAdapter {
   private static readonly discoveryCache = new Map<
     string,
-    ReturnType<typeof oidc.discovery>
+    {
+      expiresAt: number;
+      promise: ReturnType<typeof oidc.discovery>;
+    }
   >();
 
   readonly providerKey = 'oauth';
@@ -350,6 +360,7 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
         code_challenge: input.codeChallenge,
         code_challenge_method: 'S256',
         state: input.state,
+        ...(input.nonce ? { nonce: input.nonce } : {}),
         ...(input.reauthenticate ? { prompt: 'login', max_age: '0' } : {}),
         ...(input.oauth.audience ? { audience: input.oauth.audience } : {}),
       });
@@ -373,6 +384,7 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
       const tokens = await oidc.authorizationCodeGrant(client, input.url, {
         expectedState: input.state,
         pkceCodeVerifier: input.codeVerifier,
+        ...(input.nonce ? { expectedNonce: input.nonce } : {}),
         ...(input.reauthenticate ? { maxAge: 0 } : {}),
       });
       const claims = (tokens.claims() ?? {}) as Record<string, unknown>;
@@ -385,7 +397,16 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
         firstStringField(claims, ['name', 'preferred_username', 'nickname']) ||
         email;
 
-      if ((!email || !displayName) && accessToken) {
+      const needsUserInfo =
+        !email || !displayName || claims.email_verified === undefined;
+      const metadata =
+        typeof client.serverMetadata === 'function'
+          ? client.serverMetadata()
+          : undefined;
+      const hasUserInfoEndpoint =
+        metadata === undefined || Boolean(metadata.userinfo_endpoint);
+
+      if (needsUserInfo && accessToken && hasUserInfoEndpoint) {
         const userInfo = (await oidc.fetchUserInfo(
           client,
           accessToken,
@@ -394,6 +415,14 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
         if (!email) {
           email = readStringField(userInfo, 'email');
           emailVerified = readBooleanValue(userInfo.email_verified);
+        } else if (claims.email_verified === undefined) {
+          const userInfoEmail = readStringField(userInfo, 'email');
+          if (
+            !userInfoEmail ||
+            userInfoEmail.trim().toLowerCase() === email.trim().toLowerCase()
+          ) {
+            emailVerified = readBooleanValue(userInfo.email_verified);
+          }
         }
         if (!displayName) {
           displayName = firstStringField(userInfo, [
@@ -434,9 +463,15 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
       const issuer = parseOAuthIssuer(oauth.issuerUrl, 'OIDC issuer URL');
       assertOAuthIssuerTransport(issuer, this.options, 'OIDC OAuth');
       const cacheKey = createOidcDiscoveryCacheKey(issuer, oauth, redirectUri);
-      if (freshDiscovery) OidcOAuthAdapter.discoveryCache.delete(cacheKey);
-      let clientPromise = OidcOAuthAdapter.discoveryCache.get(cacheKey);
+      const now = Date.now();
+      if (freshDiscovery) {
+        OidcOAuthAdapter.discoveryCache.delete(cacheKey);
+      }
+      const cached = OidcOAuthAdapter.discoveryCache.get(cacheKey);
+      let clientPromise =
+        cached && cached.expiresAt > now ? cached.promise : undefined;
       if (!clientPromise) {
+        OidcOAuthAdapter.pruneDiscoveryCache(now);
         const discoveryOptions: oidc.DiscoveryRequestOptions = {
           [oidc.customFetch]: createOAuthCustomFetch(this.options),
           timeout: oauthProviderRequestTimeoutMs / 1000,
@@ -444,6 +479,9 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
             ? { execute: [oidc.allowInsecureRequests] }
             : {}),
         };
+        const clientAuth = oauth.clientSecret
+          ? createPreferredOidcClientAuth(oauth.clientSecret)
+          : oidc.None();
         clientPromise = oidc
           .discovery(
             issuer,
@@ -452,20 +490,22 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
               redirect_uris: [redirectUri],
               response_types: ['code'],
             },
-            oauth.clientSecret
-              ? oidc.ClientSecretPost(oauth.clientSecret)
-              : oidc.None(),
+            clientAuth,
             discoveryOptions,
           )
           .catch((error: unknown) => {
             if (
-              OidcOAuthAdapter.discoveryCache.get(cacheKey) === clientPromise
+              OidcOAuthAdapter.discoveryCache.get(cacheKey)?.promise ===
+              clientPromise
             ) {
               OidcOAuthAdapter.discoveryCache.delete(cacheKey);
             }
             throw error;
           });
-        OidcOAuthAdapter.discoveryCache.set(cacheKey, clientPromise);
+        OidcOAuthAdapter.discoveryCache.set(cacheKey, {
+          expiresAt: now + oidcDiscoveryCacheTtlMs,
+          promise: clientPromise,
+        });
       }
       return await clientPromise;
     } catch (error) {
@@ -473,6 +513,38 @@ class OidcOAuthAdapter implements OAuthProviderAdapter {
       throw toOAuthServiceUnavailableException('OIDC discovery failed', error);
     }
   }
+
+  private static pruneDiscoveryCache(now: number) {
+    for (const [key, entry] of OidcOAuthAdapter.discoveryCache.entries()) {
+      if (entry.expiresAt <= now) {
+        OidcOAuthAdapter.discoveryCache.delete(key);
+      }
+    }
+    while (
+      OidcOAuthAdapter.discoveryCache.size >= oidcDiscoveryCacheMaxEntries
+    ) {
+      const firstEntry = OidcOAuthAdapter.discoveryCache.keys().next();
+      if (firstEntry.done) break;
+      OidcOAuthAdapter.discoveryCache.delete(firstEntry.value);
+    }
+  }
+}
+
+function createPreferredOidcClientAuth(secret: string): oidc.ClientAuth {
+  const basic =
+    typeof oidc.ClientSecretBasic === 'function'
+      ? oidc.ClientSecretBasic(secret)
+      : null;
+  const post = oidc.ClientSecretPost(secret);
+  if (!basic) return post;
+  return (as, client, body, headers) => {
+    const supported = as.token_endpoint_auth_methods_supported;
+    const preferPost =
+      Array.isArray(supported) &&
+      !supported.includes('client_secret_basic') &&
+      supported.includes('client_secret_post');
+    return (preferPost ? post : basic)(as, client, body, headers);
+  };
 }
 
 class OAuth2OAuthAdapter implements OAuthProviderAdapter {

@@ -57,7 +57,7 @@ describe('PasskeyRepository security state', () => {
     expect(claims.filter(Boolean)).toHaveLength(1);
   });
 
-  it('locks a ceremony after five failed verification attempts', async () => {
+  it('invalidates a ceremony immediately after the first failed verification attempt', async () => {
     const ceremony = await repository.createChallenge({
       challenge: 'challenge',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -65,16 +65,14 @@ describe('PasskeyRepository security state', () => {
       userId: null,
     });
 
-    for (let attempt = 1; attempt <= 5; attempt += 1) {
-      const claim = await repository.claimChallenge({
-        ceremonyId: ceremony.id,
-        flow: 'passkey-authentication',
-      });
-      expect(claim).not.toBeNull();
-      await expect(
-        repository.recordChallengeFailure(ceremony.id, claim!.claimToken),
-      ).resolves.toBe(attempt);
-    }
+    const claim = await repository.claimChallenge({
+      ceremonyId: ceremony.id,
+      flow: 'passkey-authentication',
+    });
+    expect(claim).not.toBeNull();
+    await expect(
+      repository.recordChallengeFailure(ceremony.id, claim!.claimToken),
+    ).resolves.toBe(1);
 
     await expect(
       repository.claimChallenge({
@@ -85,7 +83,7 @@ describe('PasskeyRepository security state', () => {
     const stored = await client.authChallenge.findUnique({
       where: { id: ceremony.id },
     });
-    expect(stored).toMatchObject({ attemptCount: 5 });
+    expect(stored).toMatchObject({ attemptCount: 1 });
     expect(stored?.usedAt).toBeInstanceOf(Date);
   });
 

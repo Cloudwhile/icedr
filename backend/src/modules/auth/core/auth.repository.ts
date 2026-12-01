@@ -1,5 +1,11 @@
 import { randomBytes } from 'crypto';
-import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  OnModuleInit,
+} from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
 import { retryPrismaSerializableTransaction } from '../../../common/database/serializable-transaction-retry';
@@ -143,6 +149,103 @@ export class AuthRepository implements OnModuleInit {
     return state.kind === 'local' ? state.user : null;
   }
 
+  async findAnyUserByEmail(email: string): Promise<AuthUserResponse | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { meta: true },
+    });
+    return user ? this.mapper.mapPrismaUser(user) : null;
+  }
+
+  async assertRateLimit(input: {
+    action: string;
+    scopeHash: string;
+    limit: number;
+    windowSeconds: number;
+  }) {
+    if (input.limit <= 0) return;
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - input.windowSeconds * 1000);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const incremented = await this.prisma.authRateLimit.updateMany({
+        where: {
+          action: input.action,
+          scopeHash: input.scopeHash,
+          windowStartedAt: { gte: cutoff },
+          count: { lt: input.limit },
+        },
+        data: { count: { increment: 1 }, updatedAt: now },
+      });
+      if (incremented.count === 1) return;
+
+      const current = await this.prisma.authRateLimit.findUnique({
+        where: {
+          action_scopeHash: {
+            action: input.action,
+            scopeHash: input.scopeHash,
+          },
+        },
+      });
+      if (current && current.windowStartedAt >= cutoff) {
+        const retryAfter = Math.max(
+          1,
+          Math.ceil(
+            (current.windowStartedAt.getTime() +
+              input.windowSeconds * 1000 -
+              now.getTime()) /
+              1000,
+          ),
+        );
+        throw new HttpException(
+          {
+            code: 'AUTH_RATE_LIMITED',
+            message: 'Authentication request rate limit exceeded',
+            retryAfter,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      if (current) {
+        const reset = await this.prisma.authRateLimit.updateMany({
+          where: {
+            id: current.id,
+            windowStartedAt: current.windowStartedAt,
+          },
+          data: { count: 1, windowStartedAt: now, updatedAt: now },
+        });
+        if (reset.count === 1) return;
+        continue;
+      }
+
+      try {
+        await this.prisma.authRateLimit.create({
+          data: {
+            id: `rate_${randomBytes(12).toString('base64url')}`,
+            action: input.action,
+            scopeHash: input.scopeHash,
+            count: 1,
+            windowStartedAt: now,
+            updatedAt: now,
+          },
+        });
+        return;
+      } catch (error) {
+        if (!this.isUniqueConflict(error)) throw error;
+      }
+    }
+
+    throw new HttpException(
+      {
+        code: 'AUTH_RATE_LIMITED',
+        message: 'Authentication request rate limit exceeded',
+        retryAfter: Math.max(1, input.windowSeconds),
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
   async getSetupAdminEmailState(email: string): Promise<SetupAdminEmailState> {
     const user = await this.prisma.user.findUnique({
       where: { email },
@@ -177,40 +280,48 @@ export class AuthRepository implements OnModuleInit {
   }): Promise<StoredAuthUser> {
     const id = `user_${randomBytes(12).toString('base64url')}`;
     const now = new Date();
-    const user = await this.prisma.$transaction(async (tx) => {
-      await tx.user.create({
-        data: {
-          id,
-          email: input.email,
-          displayName: input.displayName,
-          role: input.role ?? 'member',
-          createdAt: now,
-          updatedAt: now,
-        },
+    let user;
+    try {
+      user = await this.prisma.$transaction(async (tx) => {
+        await tx.user.create({
+          data: {
+            id,
+            email: input.email,
+            displayName: input.displayName,
+            role: input.role ?? 'member',
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userMeta.create({
+          data: {
+            userId: id,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userIdentity.create({
+          data: {
+            id: `identity_${randomBytes(12).toString('base64url')}`,
+            userId: id,
+            provider: localIdentityProvider,
+            providerSubject: input.email,
+            passwordHash: input.passwordHash,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        return tx.user.findUnique({
+          where: { id },
+          include: { meta: true },
+        });
       });
-      await tx.userMeta.create({
-        data: {
-          userId: id,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      await tx.userIdentity.create({
-        data: {
-          id: `identity_${randomBytes(12).toString('base64url')}`,
-          userId: id,
-          provider: localIdentityProvider,
-          providerSubject: input.email,
-          passwordHash: input.passwordHash,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      return tx.user.findUnique({
-        where: { id },
-        include: { meta: true },
-      });
-    });
+    } catch (error) {
+      if (this.isUniqueConflict(error)) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
     if (!user) throw new Error('Created user is unavailable');
     return this.mapper.mapPrismaUserWithPassword(user, input.passwordHash);
   }
@@ -375,25 +486,63 @@ export class AuthRepository implements OnModuleInit {
     provider: string;
     subject: string;
     emailSource: OAuthEmailSource;
+    neutralizeUnverifiedLocal?: boolean;
   }): Promise<StoredOAuthUser> {
     const now = new Date();
-    const identity = await this.prisma.userIdentity.upsert({
-      where: {
-        provider_providerSubject: {
+    const identity = await this.prisma.$transaction(async (tx) => {
+      const upserted = await tx.userIdentity.upsert({
+        where: {
+          provider_providerSubject: {
+            provider: input.provider,
+            providerSubject: input.subject,
+          },
+        },
+        update: {},
+        create: {
+          id: `identity_${randomBytes(12).toString('base64url')}`,
+          userId: input.userId,
           provider: input.provider,
           providerSubject: input.subject,
+          emailSource: input.emailSource,
+          createdAt: now,
+          updatedAt: now,
         },
-      },
-      update: {},
-      create: {
-        id: `identity_${randomBytes(12).toString('base64url')}`,
-        userId: input.userId,
-        provider: input.provider,
-        providerSubject: input.subject,
-        emailSource: input.emailSource,
-        createdAt: now,
-        updatedAt: now,
-      },
+      });
+      if (upserted.userId !== input.userId) {
+        throw new ConflictException(
+          'OAuth identity is already linked to another account',
+        );
+      }
+      if (input.neutralizeUnverifiedLocal) {
+        const targetUser = await tx.user.findUnique({
+          where: { id: input.userId },
+          select: { role: true },
+        });
+        const existingIdentities = await tx.userIdentity.findMany({
+          where: { userId: input.userId },
+          select: { id: true, provider: true },
+        });
+        const hasOtherVerifiedOAuth = existingIdentities.some(
+          (row) =>
+            row.provider !== localIdentityProvider && row.id !== upserted.id,
+        );
+        const passkeyCount = await tx.authPasskey.count({
+          where: { userId: input.userId },
+        });
+        if (
+          targetUser?.role === 'member' &&
+          !hasOtherVerifiedOAuth &&
+          passkeyCount === 0
+        ) {
+          await tx.userIdentity.deleteMany({
+            where: { userId: input.userId, provider: localIdentityProvider },
+          });
+          await tx.authSession.deleteMany({
+            where: { userId: input.userId },
+          });
+        }
+      }
+      return upserted;
     });
     if (identity.userId !== input.userId) {
       throw new ConflictException(
@@ -413,42 +562,50 @@ export class AuthRepository implements OnModuleInit {
   }): Promise<StoredOAuthUser> {
     const id = `user_${randomBytes(12).toString('base64url')}`;
     const now = new Date();
-    const user = await this.prisma.$transaction(async (tx) => {
-      const createdUser = await tx.user.create({
-        data: {
-          id,
-          email: input.email,
-          displayName: input.displayName,
-          role: 'member',
-          createdAt: now,
-          updatedAt: now,
-        },
+    let user;
+    try {
+      user = await this.prisma.$transaction(async (tx) => {
+        const createdUser = await tx.user.create({
+          data: {
+            id,
+            email: input.email,
+            displayName: input.displayName,
+            role: 'member',
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userMeta.upsert({
+          where: { userId: createdUser.id },
+          update: {},
+          create: {
+            userId: createdUser.id,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        await tx.userIdentity.create({
+          data: {
+            id: `identity_${randomBytes(12).toString('base64url')}`,
+            userId: createdUser.id,
+            provider: input.provider,
+            providerSubject: input.subject,
+            emailSource: input.emailSource,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        return tx.user.findUnique({
+          where: { id: createdUser.id },
+          include: { meta: true },
+        });
       });
-      await tx.userMeta.upsert({
-        where: { userId: createdUser.id },
-        update: {},
-        create: {
-          userId: createdUser.id,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      await tx.userIdentity.create({
-        data: {
-          id: `identity_${randomBytes(12).toString('base64url')}`,
-          userId: createdUser.id,
-          provider: input.provider,
-          providerSubject: input.subject,
-          emailSource: input.emailSource,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      return tx.user.findUnique({
-        where: { id: createdUser.id },
-        include: { meta: true },
-      });
-    });
+    } catch (error) {
+      if (this.isUniqueConflict(error)) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw error;
+    }
     if (!user) throw new Error('OAuth user is unavailable');
     return {
       ...this.mapper.mapPrismaUser(user),
@@ -512,6 +669,19 @@ export class AuthRepository implements OnModuleInit {
 
   async deleteSessionsForUser(userId: string) {
     await this.query('delete from auth_sessions where user_id = $1', [userId]);
+  }
+
+  async revokeShareAccessSessionsForEmail(email: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return;
+    if (typeof this.prisma.shareAccessSession?.deleteMany === 'function') {
+      await this.prisma.shareAccessSession.deleteMany({
+        where: {
+          identityType: 'ica',
+          email: normalizedEmail,
+        },
+      });
+    }
   }
 
   async createPasswordReset(input: {
@@ -610,19 +780,36 @@ export class AuthRepository implements OnModuleInit {
       : null;
   }
 
-  async incrementPasswordResetAttempts(tokenHash: string) {
+  async incrementPasswordResetAttempts(tokenHash: string, maxAttempts = 5) {
     const result = await this.query<{
       attempt_count: number | string;
     }>(
       `
         update auth_password_resets
-        set attempt_count = attempt_count + 1
-        where token_hash = $1 and used_at is null
+        set attempt_count = attempt_count + 1,
+            used_at = case when attempt_count + 1 >= $2 then coalesce(used_at, now()) else used_at end
+        where token_hash = $1 and used_at is null and attempt_count < $2
         returning attempt_count
       `,
-      [tokenHash],
+      [tokenHash, maxAttempts],
     );
     return Number(result.rows[0]?.attempt_count ?? 0);
+  }
+
+  async consumePasswordReset(tokenHash: string, maxAttempts = 5) {
+    const result = await this.query<{ token_hash: string }>(
+      `
+        update auth_password_resets
+        set used_at = now()
+        where token_hash = $1
+          and used_at is null
+          and expires_at > now()
+          and attempt_count < $2
+        returning token_hash
+      `,
+      [tokenHash, maxAttempts],
+    );
+    return result.rows.length === 1;
   }
 
   async markPasswordResetUsed(tokenHash: string) {
@@ -931,5 +1118,14 @@ export class AuthRepository implements OnModuleInit {
 
   private isSqlite() {
     return typeof this.prisma.isSqlite === 'function' && this.prisma.isSqlite();
+  }
+
+  private isUniqueConflict(error: unknown) {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: string }).code === 'P2002'
+    );
   }
 }

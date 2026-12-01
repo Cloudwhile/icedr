@@ -251,7 +251,7 @@ describe('PasskeyService ceremony options', () => {
         },
         userDisplayName: 'User',
         userID: Buffer.from('user_1'),
-        userName: 'user_1',
+        userName: 'user@example.com',
       }),
     );
     expect(passkeyRepository.createChallenge).toHaveBeenCalledWith(

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { AdminGuardService } from '../../../common/security/admin-guard.service';
 import {
   LoginDto,
   OAuthCallbackDto,
@@ -45,6 +47,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passkeyService: PasskeyService,
+    @Optional() private readonly adminGuard?: AdminGuardService,
   ) {}
 
   @Get('settings')
@@ -53,10 +56,17 @@ export class AuthController {
   }
 
   @Patch('settings')
-  updateSettings(
+  async updateSettings(
     @Body() dto: UpdateAuthSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
+    if (this.adminGuard) {
+      await this.adminGuard.requirePermission(
+        authorization,
+        'settings',
+        'manage',
+      );
+    }
     return this.authService.updateSettings(dto, authorization);
   }
 
@@ -89,13 +99,19 @@ export class AuthController {
   }
 
   @Post('password-reset/request')
-  requestPasswordReset(@Body() dto: PasswordResetRequestDto) {
-    return this.authService.requestPasswordReset(dto);
+  requestPasswordReset(
+    @Body() dto: PasswordResetRequestDto,
+    @Req() request: Request,
+  ) {
+    return this.authService.requestPasswordReset(dto, request);
   }
 
   @Post('password-reset/verify')
-  verifyPasswordReset(@Body() dto: PasswordResetVerifyDto) {
-    return this.authService.verifyPasswordReset(dto);
+  verifyPasswordReset(
+    @Body() dto: PasswordResetVerifyDto,
+    @Req() request: Request,
+  ) {
+    return this.authService.verifyPasswordReset(dto, request);
   }
 
   @Post('password-reset/confirm')
@@ -106,12 +122,22 @@ export class AuthController {
     return this.authService.confirmPasswordReset(dto, request);
   }
 
+  @Post('oauth/start')
+  startOAuthPost(
+    @Query('providerId') providerId?: string,
+    @Headers('x-oauth-flow') flowToken?: string,
+    @Req() request?: Request,
+  ) {
+    return this.authService.startOAuthLogin(providerId, flowToken, request);
+  }
+
   @Get('oauth/start')
   startOAuth(
     @Query('providerId') providerId?: string,
     @Headers('x-oauth-flow') flowToken?: string,
+    @Req() request?: Request,
   ) {
-    return this.authService.startOAuthLogin(providerId, flowToken);
+    return this.authService.startOAuthLogin(providerId, flowToken, request);
   }
 
   @Get('oauth/callback')
@@ -209,8 +235,9 @@ export class AuthController {
     @Param('id') id: string,
     @Body() dto: PasskeyRenameDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
-    return this.passkeyService.renamePasskey(id, dto, authorization);
+    return this.passkeyService.renamePasskey(id, dto, authorization, request);
   }
 
   @Delete('passkeys/:id')

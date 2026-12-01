@@ -1,4 +1,9 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
@@ -14,7 +19,7 @@ export type PasskeyStepUpPurpose = 'manage-authenticators';
 export type PasskeyStepUpMethod = 'password' | 'passkey' | 'oauth' | 'recovery';
 
 const challengeLeaseMs = 30_000;
-const challengeMaxAttempts = 5;
+const challengeMaxAttempts = 1;
 
 export class PasskeyStateConflictError extends Error {
   constructor(message: string) {
@@ -284,6 +289,7 @@ export class PasskeyRepository {
     credentialId: string;
     counter: number;
     expectedCounter: bigint;
+    backedUp?: boolean;
     sessionTokenHash: string;
     sessionExpiresAt: string;
     lastUsedIpHash: string;
@@ -302,6 +308,9 @@ export class PasskeyRepository {
         where: { id: credential.id, counter: input.expectedCounter },
         data: {
           counter: BigInt(input.counter),
+          ...(typeof input.backedUp === 'boolean'
+            ? { backedUp: input.backedUp }
+            : {}),
           lastUsedAt: new Date(),
           lastUsedIpHash: input.lastUsedIpHash,
           lastUsedUserAgent: input.lastUsedUserAgent,
@@ -327,6 +336,7 @@ export class PasskeyRepository {
     credentialId: string;
     counter: number;
     expectedCounter: bigint;
+    backedUp?: boolean;
     userId: string;
     tokenHash: string;
     sessionTokenHash: string;
@@ -346,6 +356,9 @@ export class PasskeyRepository {
         },
         data: {
           counter: BigInt(input.counter),
+          ...(typeof input.backedUp === 'boolean'
+            ? { backedUp: input.backedUp }
+            : {}),
           lastUsedAt: new Date(),
           lastUsedIpHash: input.lastUsedIpHash,
           lastUsedUserAgent: input.lastUsedUserAgent,
@@ -401,22 +414,32 @@ export class PasskeyRepository {
         sessionTokenHash: input.sessionTokenHash,
         purpose: 'manage-authenticators',
       });
-      return tx.authPasskey.create({
-        data: {
-          id: `passkey_${randomBytes(12).toString('base64url')}`,
-          userId: input.userId,
-          credentialId: input.credentialId,
-          publicKey: input.publicKey,
-          counter: BigInt(input.counter),
-          transports: input.transports,
-          deviceType: input.deviceType,
-          backedUp: input.backedUp,
-          name: input.name,
-          aaguid: input.aaguid,
-          createdIpHash: input.createdIpHash,
-          createdUserAgent: input.createdUserAgent,
-        },
-      });
+      try {
+        return await tx.authPasskey.create({
+          data: {
+            id: `passkey_${randomBytes(12).toString('base64url')}`,
+            userId: input.userId,
+            credentialId: input.credentialId,
+            publicKey: input.publicKey,
+            counter: BigInt(input.counter),
+            transports: input.transports,
+            deviceType: input.deviceType,
+            backedUp: input.backedUp,
+            name: input.name,
+            aaguid: input.aaguid,
+            createdIpHash: input.createdIpHash,
+            createdUserAgent: input.createdUserAgent,
+          },
+        });
+      } catch (error) {
+        if (this.isUniqueConflict(error)) {
+          throw new ConflictException({
+            code: 'PASSKEY_ALREADY_REGISTERED',
+            message: 'This Passkey is already registered',
+          });
+        }
+        throw error;
+      }
     });
   }
 
@@ -440,16 +463,16 @@ export class PasskeyRepository {
         where: { id: input.userId },
         data: { updatedAt: new Date() },
       });
+      const target = await tx.authPasskey.findFirst({
+        where: { id: input.passkeyId, userId: input.userId },
+      });
+      if (!target) return false;
       await this.consumeStepUpToken(tx, {
         tokenHash: input.stepUpTokenHash,
         userId: input.userId,
         sessionTokenHash: input.sessionTokenHash,
         purpose: 'manage-authenticators',
       });
-      const target = await tx.authPasskey.findFirst({
-        where: { id: input.passkeyId, userId: input.userId },
-      });
-      if (!target) return false;
       const before = await readAuthenticationMethodStatus(tx, input.userId);
       const after = await readAuthenticationMethodStatus(
         tx,

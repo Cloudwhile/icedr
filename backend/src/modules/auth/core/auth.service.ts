@@ -8,7 +8,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from 'crypto';
 import type { Request } from 'express';
 import { MailService } from '../../admin/mail/mail.service';
 import { BootstrapStateService } from '../../admin/setup/bootstrap-state.service';
@@ -48,7 +54,11 @@ import {
   type OAuthProviderSnapshot,
 } from '../../../extensions/oauth/oauth-provider-adapters';
 import { AuthAuditService, type AuthAuditMethod } from './auth-audit.service';
-import { hashPassword, verifyPasswordHash } from './password-security';
+import {
+  hashPassword,
+  needsPasswordRehash,
+  verifyPasswordHash,
+} from './password-security';
 import { PasskeyOAuthStepUpExchangeDto } from './passkey.dto';
 import { getOAuthIdentityProvider } from '../../../extensions/oauth/oauth-provider-identity';
 import { validateAuthMethodConfiguration } from './auth-settings-policy';
@@ -175,11 +185,17 @@ export class AuthService {
     request?: Request,
   ): Promise<AuthSessionResponse> {
     await this.assertLocalAuthEnabled();
+    await this.assertAuthRateLimit({
+      action: 'auth-register',
+      scope: this.requestIp(request),
+      limit: 10,
+      windowSeconds: 300,
+    });
     const email = this.normalizeEmail(dto.email);
     const displayName = dto.displayName.trim();
     if (!displayName) throw new BadRequestException('Display name is required');
 
-    const existing = await this.authRepository.findUserByEmail(email);
+    const existing = await this.findAnyUserByEmail(email);
     if (existing) throw new ConflictException('Email is already registered');
 
     const user = await this.authRepository.createUser({
@@ -241,9 +257,20 @@ export class AuthService {
 
   async login(dto: LoginDto, request?: Request): Promise<AuthSessionResponse> {
     await this.assertLocalAuthEnabled();
-    const user = await this.authRepository.findUserByEmail(
-      this.normalizeEmail(dto.email),
-    );
+    const email = this.normalizeEmail(dto.email);
+    await this.assertAuthRateLimit({
+      action: 'auth-login-ip',
+      scope: this.requestIp(request),
+      limit: 20,
+      windowSeconds: 60,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-login-email',
+      scope: email,
+      limit: 10,
+      windowSeconds: 300,
+    });
+    const user = await this.authRepository.findUserByEmail(email);
 
     if (!user) {
       await this.verifyPassword(dto.password, invalidCredentialsPasswordHash);
@@ -266,6 +293,20 @@ export class AuthService {
       throw this.invalidCredentialsException();
     }
 
+    if (
+      needsPasswordRehash(user.passwordHash) &&
+      typeof this.authRepository.updateUserPassword === 'function'
+    ) {
+      try {
+        const upgradedHash = await this.hashPassword(dto.password);
+        await this.authRepository.updateUserPassword(user.id, upgradedHash);
+      } catch (error) {
+        this.logger.warn(
+          `Password hash upgrade skipped: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
+    }
+
     const session = await this.createSession(user);
     await this.recordAuthAudit('auth.login', session.user, {
       method: 'local',
@@ -278,7 +319,27 @@ export class AuthService {
   async logout(authorization?: string) {
     const token = this.extractBearerToken(authorization);
     if (token) {
-      await this.authRepository.deleteSessionByTokenHash(this.hashToken(token));
+      const tokenHash = this.hashToken(token);
+      let sessionEmail: string | null = null;
+      if (typeof this.authRepository.findSessionByTokenHash === 'function') {
+        try {
+          const existing =
+            await this.authRepository.findSessionByTokenHash(tokenHash);
+          sessionEmail = existing?.user.email ?? null;
+        } catch {
+          sessionEmail = null;
+        }
+      }
+      await this.authRepository.deleteSessionByTokenHash(tokenHash);
+      if (
+        sessionEmail &&
+        typeof this.authRepository.revokeShareAccessSessionsForEmail ===
+          'function'
+      ) {
+        await this.authRepository
+          .revokeShareAccessSessionsForEmail(sessionEmail)
+          .catch(() => undefined);
+      }
     }
     return { ok: true };
   }
@@ -301,9 +362,7 @@ export class AuthService {
       avatarUrl:
         dto.avatarUrl === undefined
           ? undefined
-          : dto.avatarUrl?.trim()
-            ? dto.avatarUrl.trim()
-            : null,
+          : this.validateAvatarUrl(dto.avatarUrl),
       displayName,
       locale: this.normalizeNullableString(dto.locale),
       theme: this.normalizeNullableString(dto.theme),
@@ -321,9 +380,22 @@ export class AuthService {
 
   async requestPasswordReset(
     dto: PasswordResetRequestDto,
+    request?: Request,
   ): Promise<PasswordResetRequestResponse> {
     await this.assertLocalAuthEnabled();
     const email = this.normalizeEmail(dto.email);
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-request-ip',
+      scope: this.requestIp(request),
+      limit: 10,
+      windowSeconds: 300,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-request-email',
+      scope: email,
+      limit: 5,
+      windowSeconds: 300,
+    });
     const expiresAt = new Date(Date.now() + resetTtlMs).toISOString();
     const user = await this.authRepository.findUserByEmail(email);
 
@@ -334,19 +406,19 @@ export class AuthService {
         userId: user.id,
         expiresAt,
       });
-      try {
-        await this.mailService.sendPasswordReset({
+      void Promise.resolve(
+        this.mailService.sendPasswordReset({
           email,
           code,
           expiresAt,
           expiresInMinutes: resetTtlMinutes,
           locale: this.resolvePasswordResetLocale(user.locale, dto.locale),
-        });
-      } catch (error) {
+        }),
+      ).catch((error: unknown) => {
         this.logger.warn(
           `Password reset mail failed: ${error instanceof Error ? error.message : 'unknown error'}`,
         );
-      }
+      });
     }
 
     return {
@@ -361,26 +433,72 @@ export class AuthService {
     request?: Request,
   ): Promise<PasswordResetConfirmResponse> {
     await this.assertLocalAuthEnabled();
+    const email = this.normalizeEmail(dto.email);
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-verify-ip',
+      scope: this.requestIp(request),
+      limit: 15,
+      windowSeconds: 300,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-verify-email',
+      scope: email,
+      limit: 10,
+      windowSeconds: 300,
+    });
     const reset = await this.validatePasswordResetCode(dto);
+    if (typeof this.authRepository.consumePasswordReset === 'function') {
+      const consumed = await this.authRepository.consumePasswordReset(
+        reset.tokenHash,
+        resetCodeMaxAttempts,
+      );
+      if (!consumed) {
+        throw this.invalidPasswordResetCodeException();
+      }
+    } else {
+      await this.authRepository.markPasswordResetUsed(reset.tokenHash);
+    }
 
     const updatedUser = await this.authRepository.updateUserPassword(
       reset.user.id,
       await this.hashPassword(dto.password),
     );
-    await this.authRepository.markPasswordResetUsed(reset.tokenHash);
     await this.authRepository.deleteSessionsForUser(updatedUser.id);
+    if (
+      typeof this.authRepository.revokeShareAccessSessionsForEmail ===
+      'function'
+    ) {
+      await this.authRepository
+        .revokeShareAccessSessionsForEmail(updatedUser.email)
+        .catch(() => undefined);
+    }
     const session = await this.createSession(updatedUser);
     await this.recordAuthAudit('auth.password_reset_completed', session.user, {
       method: 'local',
       request,
     });
+    await this.notifySecurityEvent(session.user, 'password-changed', request);
     return session;
   }
 
   async verifyPasswordReset(
     dto: PasswordResetVerifyDto,
+    request?: Request,
   ): Promise<PasswordResetVerifyResponse> {
     await this.assertLocalAuthEnabled();
+    const email = this.normalizeEmail(dto.email);
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-verify-ip',
+      scope: this.requestIp(request),
+      limit: 15,
+      windowSeconds: 300,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-password-reset-verify-email',
+      scope: email,
+      limit: 10,
+      windowSeconds: 300,
+    });
     const reset = await this.validatePasswordResetCode(dto);
     return {
       verified: true,
@@ -391,8 +509,15 @@ export class AuthService {
   async startOAuthLogin(
     providerId?: string,
     flowToken?: string,
+    request?: Request,
   ): Promise<OAuthStartResponse> {
     await this.bootstrapState.requireCompleted();
+    await this.assertAuthRateLimit({
+      action: 'auth-oauth-start',
+      scope: this.requestIp(request),
+      limit: 30,
+      windowSeconds: 60,
+    });
     const settings = await this.authRepository.getSettings();
     if (!settings.oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
@@ -421,13 +546,14 @@ export class AuthService {
     const provider = providers.find(
       (item) =>
         (!providerId || item.id === providerId) &&
+        item.providerProfile === 'oidc' &&
         this.settingsService.oauthConfigured(item) &&
         linked.includes(getOAuthIdentityProvider(item)),
     );
     if (!provider)
       throw new ForbiddenException({
         code: 'AUTH_REAUTH_METHOD_UNAVAILABLE',
-        message: 'No linked OAuth provider is available for reauthentication',
+        message: 'No linked OIDC provider is available for reauthentication',
       });
     return this.createOAuthStart(provider.id, {
       flow: 'step-up',
@@ -445,7 +571,12 @@ export class AuthService {
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
-    const url = new URL(currentUrl);
+    let url: URL;
+    try {
+      url = new URL(currentUrl);
+    } catch {
+      throw new BadRequestException('OAuth callback URL is invalid');
+    }
     const state = url.searchParams.get('state');
     if (!state) throw new UnauthorizedException('OAuth state is required');
     const storedState = await this.authRepository.findOAuthState(state);
@@ -462,8 +593,10 @@ export class AuthService {
     if (
       browserFlow &&
       storedState.flow === 'login' &&
-      this.hashToken(requireOAuthFlowToken(browserFlow.flowToken)) !==
-        storedState.sessionTokenHash
+      !this.tokenHashesEqual(
+        this.hashToken(requireOAuthFlowToken(browserFlow.flowToken)),
+        storedState.sessionTokenHash ?? '',
+      )
     ) {
       throw new UnauthorizedException('OAuth browser flow does not match');
     }
@@ -472,6 +605,12 @@ export class AuthService {
       storedState.providerSnapshot,
       storedState.redirectUri,
     );
+    if (storedState.flow === 'step-up' && oauth.providerProfile !== 'oidc') {
+      throw new ForbiddenException({
+        code: 'AUTH_REAUTH_METHOD_UNAVAILABLE',
+        message: 'OAuth reauthentication requires an OIDC provider',
+      });
+    }
     assertOAuthCallbackTarget(url, storedState.redirectUri);
     const claimed = await this.authRepository.markOAuthStateUsed(state);
     if (!claimed) {
@@ -484,6 +623,7 @@ export class AuthService {
       url,
       state,
       codeVerifier: storedState.codeVerifier,
+      nonce: storedState.providerSnapshot?.nonce,
       reauthenticate: storedState.flow === 'step-up',
     });
 
@@ -517,7 +657,7 @@ export class AuthService {
       const normalizedEmail = this.normalizeEmail(oauthUser.email);
       const existingUser =
         oauthUser.emailSource === 'provider'
-          ? await this.authRepository.findUserByEmail(normalizedEmail)
+          ? await this.findAnyUserByEmail(normalizedEmail)
           : null;
       if (existingUser) {
         if (!oauth.linkByVerifiedEmail || !oauthUser.emailVerified) {
@@ -530,6 +670,7 @@ export class AuthService {
           provider: oauthUser.provider,
           subject: oauthUser.subject,
           emailSource: oauthUser.emailSource,
+          neutralizeUnverifiedLocal: true,
         });
       } else {
         if (oauth.allowSignup === false) {
@@ -624,6 +765,12 @@ export class AuthService {
     request?: Request,
   ): Promise<OAuthExchangeResponse> {
     await this.bootstrapState.requireCompleted();
+    await this.assertAuthRateLimit({
+      action: 'auth-oauth-exchange',
+      scope: this.requestIp(request),
+      limit: 20,
+      windowSeconds: 60,
+    });
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
@@ -684,7 +831,7 @@ export class AuthService {
     if (!this.settingsService.oauthConfigured(oauth)) {
       throw new ServiceUnavailableException('OAuth is not configured');
     }
-    const { codeChallenge, codeVerifier, state } =
+    const { codeChallenge, codeVerifier, nonce, state } =
       await createOAuthRequestState();
     const redirectUri = this.resolveOAuthRedirectUri(oauth);
     const authorizationUrl = await this.createOAuthProviderAdapter(
@@ -694,6 +841,7 @@ export class AuthService {
       redirectUri,
       state,
       codeChallenge,
+      nonce,
       reauthenticate: binding?.flow === 'step-up',
     });
     await this.authRepository.createOAuthState({
@@ -705,7 +853,10 @@ export class AuthService {
       purpose: binding?.purpose ?? null,
       codeVerifier,
       redirectUri,
-      providerSnapshot: createOAuthProviderSnapshot(oauth, redirectUri),
+      providerSnapshot: {
+        ...createOAuthProviderSnapshot(oauth, redirectUri),
+        ...(nonce ? { nonce } : {}),
+      },
       expiresAt: new Date(Date.now() + oauthStateTtlMs).toISOString(),
     });
     return { authorizationUrl: authorizationUrl.toString() };
@@ -902,25 +1053,63 @@ export class AuthService {
   }
 
   private async notifyLogin(user: AuthUserResponse, request?: Request) {
+    await this.notifySecurityEvent(user, 'login', request);
+  }
+
+  private async notifySecurityEvent(
+    user: AuthUserResponse,
+    event: 'login' | 'password-changed',
+    request?: Request,
+  ) {
+    if (typeof this.mailService?.sendSecurityNotification !== 'function') {
+      return;
+    }
     try {
       await this.mailService.sendSecurityNotification({
         email: user.email,
-        event: 'login',
+        event,
         locale: user.locale === 'zh' ? 'zh' : 'en',
         occurredAt: new Date().toISOString(),
         deviceName: request?.get('user-agent')?.trim() || 'Unknown device',
-        ipAddress:
-          request?.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-          request?.get('x-real-ip') ||
-          request?.ip ||
-          request?.socket.remoteAddress ||
-          'unknown',
+        ipAddress: this.requestIp(request),
       });
     } catch (error) {
       this.logger.warn(
-        `Login security notification failed: ${error instanceof Error ? error.name : 'unknown'}`,
+        `Security notification (${event}) failed: ${error instanceof Error ? error.name : 'unknown'}`,
       );
     }
+  }
+
+  private requestIp(request?: Request) {
+    return request?.ip || request?.socket?.remoteAddress || 'unknown';
+  }
+
+  private async findAnyUserByEmail(email: string) {
+    if (typeof this.authRepository.findAnyUserByEmail === 'function') {
+      return this.authRepository.findAnyUserByEmail(email);
+    }
+    return this.authRepository.findUserByEmail(email);
+  }
+
+  private async assertAuthRateLimit(input: {
+    action: string;
+    scope: string;
+    limit: number;
+    windowSeconds: number;
+  }) {
+    if (typeof this.authRepository.assertRateLimit !== 'function') return;
+    const secret =
+      this.config.get<string>('auth.securitySecret') ||
+      'icedr-dev-auth-security-secret';
+    const scopeHash = createHmac('sha256', secret)
+      .update(`${input.action}:${input.scope}`)
+      .digest('hex');
+    await this.authRepository.assertRateLimit({
+      action: input.action,
+      scopeHash,
+      limit: input.limit,
+      windowSeconds: input.windowSeconds,
+    });
   }
 
   private async withConfigState(
@@ -997,8 +1186,45 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
+  private validateAvatarUrl(value: string | null | undefined) {
+    if (!value) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (
+      /^data:image\/(?:png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(trimmed)
+    ) {
+      const payload = trimmed.slice(trimmed.indexOf(',') + 1);
+      if (Math.floor((payload.length * 3) / 4) > 256 * 1024) {
+        throw new BadRequestException('Avatar image must be 256KB or smaller');
+      }
+      return trimmed;
+    }
+    if (trimmed.length > 2048) {
+      throw new BadRequestException('Avatar URL is too long');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new BadRequestException(
+        'Avatar URL must be an HTTPS URL or raster data image',
+      );
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      throw new BadRequestException(
+        'Avatar URL must use HTTPS without embedded credentials',
+      );
+    }
+    return parsed.toString();
+  }
+
   private hashPasswordResetCode(userId: string, code: string) {
-    return this.hashToken(`password-reset:${userId}:${code}`);
+    const secret =
+      this.config.get<string>('auth.securitySecret') ||
+      'icedr-dev-auth-security-secret';
+    return createHmac('sha256', secret)
+      .update(`password-reset:${userId}:${code}`)
+      .digest('hex');
   }
 
   private tokenHashesEqual(left: string, right: string) {
