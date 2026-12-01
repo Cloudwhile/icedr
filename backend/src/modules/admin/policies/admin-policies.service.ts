@@ -49,72 +49,77 @@ export class AdminPoliciesService {
       });
     }
 
-    await this.prisma.$transaction(
-      async (transaction) => {
-        const [storageSettings, workspace] = await Promise.all([
-          transaction.storageSetting.findUnique({
-            where: { settingKey: storageSettingsKey },
-            select: { quotaBytes: true },
-          }),
-          transaction.workspace.findUnique({
-            where: { id: workspaceId },
-            select: { id: true, defaultUserQuotaBytes: true },
-          }),
-        ]);
-        if (!storageSettings) {
-          throw new BadRequestException('Storage settings were not found');
-        }
-        if (!workspace) {
-          throw new BadRequestException('Workspace was not found');
-        }
-        const quotaBytes = this.resolveQuota(
-          dto.quotaBytes,
-          storageSettings.quotaBytes,
-        );
-        const defaultUserQuotaBytes = this.resolveQuota(
-          dto.defaultUserQuotaBytes,
-          workspace.defaultUserQuotaBytes,
-        );
-        if (
-          quotaBytes !== null &&
-          quotaBytes > 0n &&
-          defaultUserQuotaBytes !== null &&
-          defaultUserQuotaBytes > quotaBytes
-        ) {
-          throw new BadRequestException(
-            'Default user quota exceeds the storage policy quota',
+    await retryPrismaSerializableTransaction(() =>
+      this.prisma.$transaction(
+        async (transaction) => {
+          const [storageSettings, workspace] = await Promise.all([
+            transaction.storageSetting.findUnique({
+              where: { settingKey: storageSettingsKey },
+              select: { quotaBytes: true },
+            }),
+            transaction.workspace.findUnique({
+              where: { id: workspaceId },
+              select: { id: true, defaultUserQuotaBytes: true },
+            }),
+          ]);
+          if (!storageSettings) {
+            throw new BadRequestException('Storage settings were not found');
+          }
+          if (!workspace) {
+            throw new BadRequestException('Workspace was not found');
+          }
+          const quotaBytes = this.resolveQuota(
+            dto.quotaBytes,
+            storageSettings.quotaBytes,
           );
-        }
+          const defaultUserQuotaBytes = this.resolveQuota(
+            dto.defaultUserQuotaBytes,
+            workspace.defaultUserQuotaBytes,
+          );
+          if (
+            quotaBytes !== null &&
+            quotaBytes > 0n &&
+            defaultUserQuotaBytes !== null &&
+            defaultUserQuotaBytes > quotaBytes
+          ) {
+            throw new BadRequestException(
+              'Default user quota exceeds the storage policy quota',
+            );
+          }
 
-        if (dto.quotaBytes !== undefined) {
-          await transaction.storageSetting.update({
-            where: { settingKey: storageSettingsKey },
-            data: { quotaBytes, updatedAt: new Date() },
-          });
-        }
-        if (dto.defaultUserQuotaBytes !== undefined) {
-          await transaction.workspace.update({
-            where: { id: workspaceId },
-            data: { defaultUserQuotaBytes, updatedAt: new Date() },
-          });
-        }
-        await transaction.auditEvent.create({
-          data: {
-            id: this.createAuditId(),
-            action: 'file.quota_updated',
-            actor: 'account',
-            target: workspaceId,
-            workspaceId,
-            metadata: {
-              actorUserId,
-              defaultUserQuotaBytes: dto.defaultUserQuotaBytes ?? null,
-              quotaBytes: dto.quotaBytes ?? null,
-              result: 'success',
+          if (dto.quotaBytes !== undefined) {
+            await transaction.storageSetting.update({
+              where: { settingKey: storageSettingsKey },
+              data: { quotaBytes, updatedAt: new Date() },
+            });
+          }
+          if (dto.defaultUserQuotaBytes !== undefined) {
+            await transaction.workspace.update({
+              where: { id: workspaceId },
+              data: { defaultUserQuotaBytes, updatedAt: new Date() },
+            });
+          }
+          await transaction.auditEvent.create({
+            data: {
+              id: this.createAuditId(),
+              action: 'file.quota_updated',
+              actor: 'account',
+              target: workspaceId,
+              workspaceId,
+              metadata: {
+                actorUserId,
+                defaultUserQuotaBytes:
+                  defaultUserQuotaBytes !== null
+                    ? Number(defaultUserQuotaBytes)
+                    : null,
+                quotaBytes: quotaBytes !== null ? Number(quotaBytes) : null,
+                result: 'success',
+              },
             },
-          },
-        });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
     );
 
     const [settings, usage] = await Promise.all([

@@ -48,7 +48,7 @@ export class SharePolicyDto {
   speedUnit!: ShareSpeedUnit;
 
   @IsInt()
-  @Min(1)
+  @Min(0)
   expiresValue!: number;
 
   @IsIn(['hours', 'days'])
@@ -164,7 +164,7 @@ export class CreateShareDto {
   allowPreview!: boolean;
 
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(365)
   expiresDays!: number;
 

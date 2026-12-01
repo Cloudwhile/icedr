@@ -1,6 +1,8 @@
 import { assertOAuthStoreUnchanged } from './settings-oauth-write-policy';
+import { randomBytes } from 'crypto';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -73,8 +75,7 @@ type BootstrapSetting = {
 
 const maxLogoBytes = 256 * 1024;
 const maxTranslationBytes = 1024 * 1024;
-const logoPattern =
-  /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[a-z0-9+/=]+$/i;
+const logoPattern = /^data:image\/(?:png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i;
 
 @Injectable()
 export class SettingsService {
@@ -209,17 +210,56 @@ export class SettingsService {
     };
   }
 
-  async updateSiteSettings(dto: UpdateSiteSettingsDto) {
-    const next = await this.previewSiteSettings(dto);
-    return this.repository.set(settingsParentMeta, siteMeta, next);
+  async updateSiteSettings(dto: UpdateSiteSettingsDto, actorUserId?: string) {
+    const current = await this.getPublicSiteSettings();
+    const next = await this.previewSiteSettings(dto, current);
+    const saved = await this.repository.set(
+      settingsParentMeta,
+      siteMeta,
+      next,
+      (_tx, previous) => {
+        if (previous === null) return;
+        const stored = parseSettingsRecord(previous);
+        const storedName = this.normalizeSiteName(
+          typeof stored.siteName === 'string'
+            ? stored.siteName
+            : this.defaultSiteSettings().siteName,
+        );
+        const storedLogo =
+          typeof stored.authLogoDataUrl === 'string'
+            ? stored.authLogoDataUrl
+            : null;
+        if (
+          storedName !== current.siteName ||
+          storedLogo !== current.authLogoDataUrl
+        ) {
+          throw new ConflictException(
+            'Site settings changed concurrently; reload and retry',
+          );
+        }
+      },
+    );
+    await this.recordAdminSettingsAudit(
+      'system.site_settings_updated',
+      'site',
+      {
+        actorUserId,
+        hasLogo: Boolean(saved.authLogoDataUrl),
+        siteName: saved.siteName,
+      },
+    );
+    return saved;
   }
 
   async validateSiteSettings(dto: UpdateSiteSettingsDto) {
     await this.previewSiteSettings(dto);
   }
 
-  private async previewSiteSettings(dto: UpdateSiteSettingsDto) {
-    const current = await this.getPublicSiteSettings();
+  private async previewSiteSettings(
+    dto: UpdateSiteSettingsDto,
+    base?: PublicSiteSettings,
+  ) {
+    const current = base ?? (await this.getPublicSiteSettings());
     const next: PublicSiteSettings = {
       siteName: this.normalizeSiteName(dto.siteName ?? current.siteName),
       authLogoDataUrl:
@@ -241,7 +281,10 @@ export class SettingsService {
     };
   }
 
-  async upsertTranslationBundle(dto: UpsertTranslationBundleDto) {
+  async upsertTranslationBundle(
+    dto: UpsertTranslationBundleDto,
+    actorUserId?: string,
+  ) {
     const code = this.normalizeTranslationCode(dto.code);
     const content = this.validateTslnContent(dto.content);
     const language = this.extractTslnLanguage(content);
@@ -258,7 +301,28 @@ export class SettingsService {
         ...current.bundles.filter((bundle) => bundle.code !== code),
       ].sort((left, right) => left.code.localeCompare(right.code)),
     };
-    await this.repository.set(settingsParentMeta, translationsMeta, next);
+    await this.repository.set(
+      settingsParentMeta,
+      translationsMeta,
+      next,
+      (_tx, previous) => {
+        if (previous === null) return;
+        const stored = parseSettingsRecord(previous);
+        const storedBundles = Array.isArray(stored.bundles)
+          ? stored.bundles
+          : [];
+        if (JSON.stringify(storedBundles) !== JSON.stringify(current.bundles)) {
+          throw new ConflictException(
+            'Translation bundles changed concurrently; reload and retry',
+          );
+        }
+      },
+    );
+    await this.recordAdminSettingsAudit('system.translation_updated', code, {
+      actorUserId,
+      code,
+      language,
+    });
     return nextBundle;
   }
 
@@ -363,6 +427,16 @@ export class SettingsService {
       provider.enabled ? provider.id : undefined,
     );
     await this.saveOAuthProviders(nextProviders, providers, actorUserId);
+    await this.recordAdminSettingsAudit(
+      'system.oauth_provider_created',
+      provider.id,
+      {
+        actorUserId,
+        enabled: provider.enabled,
+        providerKey: provider.providerKey,
+        providerProfile: provider.providerProfile,
+      },
+    );
     return this.toOAuthResponse(provider);
   }
 
@@ -387,6 +461,16 @@ export class SettingsService {
     );
     await this.assertOAuthProviderRemovalSafe(providers, nextProviders);
     await this.saveOAuthProviders(nextProviders, providers, actorUserId);
+    await this.recordAdminSettingsAudit(
+      'system.oauth_provider_updated',
+      next.id,
+      {
+        actorUserId,
+        enabled: next.enabled,
+        providerKey: next.providerKey,
+        providerProfile: next.providerProfile,
+      },
+    );
     return this.toOAuthResponse(next);
   }
 
@@ -403,6 +487,11 @@ export class SettingsService {
     }
     await this.assertOAuthProviderRemovalSafe(providers, nextProviders);
     await this.saveOAuthProviders(nextProviders, providers, actorUserId);
+    await this.recordAdminSettingsAudit(
+      'system.oauth_provider_deleted',
+      providerId,
+      { actorUserId },
+    );
     return { ok: true };
   }
 
@@ -410,6 +499,16 @@ export class SettingsService {
     const { next, nextProviders, providers } =
       await this.prepareOAuthSettingsUpdate(dto);
     await this.saveOAuthProviders(nextProviders, providers, actorUserId);
+    await this.recordAdminSettingsAudit(
+      'system.oauth_provider_updated',
+      next.id,
+      {
+        actorUserId,
+        enabled: next.enabled,
+        providerKey: next.providerKey,
+        providerProfile: next.providerProfile,
+      },
+    );
     return this.toOAuthResponse(next);
   }
 
@@ -454,10 +553,13 @@ export class SettingsService {
     };
   }
 
-  async updatePasskeySettings(dto: UpdatePasskeySettingsDto) {
+  async updatePasskeySettings(
+    dto: UpdatePasskeySettingsDto,
+    actorUserId?: string,
+  ) {
     const current = await this.getPasskeySettings();
     const next = await this.previewPasskeySettings(dto);
-    return this.repository.set(
+    const saved = await this.repository.set(
       settingsParentMeta,
       passkeyMeta,
       next,
@@ -468,6 +570,17 @@ export class SettingsService {
           next.rpId,
         ),
     );
+    await this.recordAdminSettingsAudit(
+      'system.passkey_settings_updated',
+      'passkey',
+      {
+        actorUserId,
+        origin: saved.origin,
+        rpId: saved.rpId,
+        rpName: saved.rpName,
+      },
+    );
+    return saved;
   }
 
   async validatePasskeySettings(dto: UpdatePasskeySettingsDto) {
@@ -511,14 +624,51 @@ export class SettingsService {
     };
   }
 
-  async updateMailSettings(dto: UpdateMailSettingsDto) {
-    const next = await this.previewMailSettings(dto);
-    const saved = await this.repository.set(settingsParentMeta, mailMeta, next);
+  async updateMailSettings(dto: UpdateMailSettingsDto, actorUserId?: string) {
+    const current = await this.getMailSettings();
+    const next = await this.previewMailSettings(dto, current);
+    const saved = await this.repository.set(
+      settingsParentMeta,
+      mailMeta,
+      next,
+      (_tx, previous) => {
+        if (previous === null) return;
+        const stored = this.normalizeStoredMailSettings(
+          parseSettingsRecord(previous),
+        );
+        if (this.mailTransportChanged(stored, current)) {
+          throw new ConflictException(
+            'Mail settings changed concurrently; reload and retry',
+          );
+        }
+      },
+    );
+    await this.recordAdminSettingsAudit(
+      'system.mail_settings_updated',
+      'mail',
+      {
+        actorUserId,
+        enabled: saved.enabled,
+        fromEmail: saved.fromEmail,
+        host: saved.host,
+        port: saved.port,
+        secure: saved.secure,
+      },
+    );
     return this.toMailResponse(saved);
   }
 
-  async previewMailSettings(dto: UpdateMailSettingsDto = {}) {
-    const current = await this.getMailSettings();
+  async previewMailSettings(
+    dto: UpdateMailSettingsDto = {},
+    base?: MailSettings,
+  ) {
+    const current = base ?? (await this.getMailSettings());
+    const nextReplyTo =
+      dto.replyTo === undefined
+        ? current.replyTo
+        : dto.replyTo === null
+          ? ''
+          : dto.replyTo.trim().toLowerCase();
     const next: MailSettings = {
       ...current,
       ...dto,
@@ -528,10 +678,12 @@ export class SettingsService {
       secure: dto.secure ?? current.secure,
       username: (dto.username ?? current.username).trim(),
       password:
-        dto.password === undefined ? current.password : dto.password.trim(),
+        dto.password === undefined || dto.password.trim() === ''
+          ? current.password
+          : dto.password.trim(),
       fromName: (dto.fromName ?? current.fromName).trim() || 'ICEDR',
       fromEmail: (dto.fromEmail ?? current.fromEmail).trim().toLowerCase(),
-      replyTo: (dto.replyTo ?? current.replyTo).trim().toLowerCase(),
+      replyTo: nextReplyTo,
       verifiedAt: current.verifiedAt,
     };
 
@@ -542,14 +694,33 @@ export class SettingsService {
     return next;
   }
 
-  async markMailVerified() {
-    const current = await this.getMailSettings();
+  async markMailVerified(expected?: MailSettings) {
+    const current = expected ?? (await this.getMailSettings());
     this.assertMailSettingsValid(current);
-    const next = {
+    const next: MailSettings = {
       ...current,
       verifiedAt: new Date().toISOString(),
     };
-    const saved = await this.repository.set(settingsParentMeta, mailMeta, next);
+    const saved = await this.repository.set(
+      settingsParentMeta,
+      mailMeta,
+      next,
+      (_tx, previous) => {
+        if (!expected || previous === null) return;
+        const stored = this.normalizeStoredMailSettings(
+          parseSettingsRecord(previous),
+        );
+        if (
+          this.mailTransportChanged(stored, expected) ||
+          stored.enabled !== expected.enabled ||
+          stored.fromEmail !== expected.fromEmail
+        ) {
+          throw new ConflictException(
+            'Mail settings changed during verification; please test again',
+          );
+        }
+      },
+    );
     return this.toMailResponse(saved);
   }
 
@@ -858,7 +1029,7 @@ export class SettingsService {
     const normalized = value.trim();
     if (!logoPattern.test(normalized)) {
       throw new BadRequestException(
-        'Logo must be a PNG, JPEG, WebP, or SVG data URL',
+        'Logo must be a PNG, JPEG, or WebP data URL',
       );
     }
     const commaIndex = normalized.indexOf(',');
@@ -948,15 +1119,20 @@ export class SettingsService {
       .toLowerCase()
       .replace(/^\[|\]$/g, '')
       .replace(/\.$/, '');
+    const isIpHost =
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.includes(':');
+    const matchesDomain =
+      hostname === rpId ||
+      (!isIpHost && rpId.includes('.') && hostname.endsWith(`.${rpId}`));
     if (
       !rpId ||
       /\s/.test(rpId) ||
       rpId.includes('/') ||
       (rpId.includes(':') && !local) ||
-      hostname !== rpId
+      !matchesDomain
     ) {
       throw new BadRequestException(
-        'Passkey RP ID must exactly match the origin hostname',
+        'Passkey RP ID must match the origin hostname or a valid parent domain',
       );
     }
   }
@@ -991,4 +1167,77 @@ export class SettingsService {
       current.replyTo !== next.replyTo
     );
   }
+
+  private normalizeStoredMailSettings(stored: JsonRecord): MailSettings {
+    const defaults = this.defaultMailSettings();
+    const readString = (value: unknown, fallback = '') =>
+      typeof value === 'string' ? value : fallback;
+    return {
+      ...defaults,
+      enabled: Boolean(stored.enabled),
+      host: readString(stored.host).trim(),
+      port: Number(stored.port ?? defaults.port),
+      secure: Boolean(stored.secure),
+      username: readString(stored.username).trim(),
+      password: readString(stored.password),
+      fromName:
+        readString(stored.fromName, defaults.fromName).trim() || 'ICEDR',
+      fromEmail: readString(stored.fromEmail).trim(),
+      replyTo: readString(stored.replyTo).trim(),
+      verifiedAt:
+        typeof stored.verifiedAt === 'string' ? stored.verifiedAt : null,
+    };
+  }
+
+  private async recordAdminSettingsAudit(
+    action: string,
+    target: string,
+    metadata: Record<string, unknown>,
+  ) {
+    if (
+      !this.prisma?.auditEvent ||
+      typeof this.prisma.auditEvent.create !== 'function'
+    ) {
+      return;
+    }
+    const actorUserId =
+      typeof metadata.actorUserId === 'string' && metadata.actorUserId.trim()
+        ? metadata.actorUserId.trim()
+        : undefined;
+    try {
+      await this.prisma.auditEvent.create({
+        data: {
+          id: `audit_${randomBytes(12).toString('base64url')}`,
+          action,
+          actor: actorUserId ? 'account' : 'system',
+          target,
+          workspaceId: null,
+          metadata: {
+            ...metadata,
+            ...(actorUserId ? { actorUserId } : {}),
+            result: 'success',
+          },
+        },
+      });
+    } catch {
+      return;
+    }
+  }
+}
+
+function parseSettingsRecord(value: unknown): JsonRecord {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as JsonRecord;
+  }
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as JsonRecord;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }

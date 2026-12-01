@@ -55,7 +55,7 @@ export class SettingsRepository implements OnModuleInit {
     validate?: (
       tx: Prisma.TransactionClient,
       previousValue: Prisma.JsonValue | null,
-    ) => Promise<void>,
+    ) => Promise<void> | void,
   ): Promise<T> {
     const save = async (db: Pick<Prisma.TransactionClient, 'setting'>) =>
       db.setting.upsert({

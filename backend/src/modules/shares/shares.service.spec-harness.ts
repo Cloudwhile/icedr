@@ -402,7 +402,12 @@ export class SharesRepositorySpecDouble {
     if (!intent) {
       return Promise.resolve({ status: 'intent-unavailable' as const });
     }
-    if (intent.purpose === 'download') {
+    const shouldCountTransfer =
+      intent.purpose === 'download' ||
+      (Boolean(input.countPreviewTowardQuota) &&
+        intent.purpose === 'preview' &&
+        intent.useCount === 0);
+    if (shouldCountTransfer) {
       const downloadCount = this.auditEvents.filter(
         (event) =>
           event.target === input.shareToken &&
@@ -418,7 +423,9 @@ export class SharesRepositorySpecDouble {
         target: input.shareToken,
         metadata,
       });
-      intent.consumedAt = new Date().toISOString();
+      if (intent.purpose === 'download') {
+        intent.consumedAt = new Date().toISOString();
+      }
     }
     intent.useCount += 1;
     intent.claimToken = null;

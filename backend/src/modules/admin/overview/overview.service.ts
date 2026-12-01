@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { parseRfc3339Date } from '../../../common/http/rfc3339-date';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
 import type { AuditScope } from '../../logs/audit-events';
@@ -81,9 +82,9 @@ export class OverviewService {
   }
 
   private resolveWindow(query: OverviewQuery) {
-    const to = this.parseDate(query.to, 'to') ?? new Date();
+    const to = this.parseDate(query.to, 'to', true) ?? new Date();
     const from =
-      this.parseDate(query.from, 'from') ??
+      this.parseDate(query.from, 'from', false) ??
       new Date(
         Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate() - 6),
       );
@@ -120,13 +121,12 @@ export class OverviewService {
     }
   }
 
-  private parseDate(value: string | undefined, field: string) {
-    if (!value) return undefined;
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException(`${field} must be a valid date`);
-    }
-    return date;
+  private parseDate(
+    value: string | undefined,
+    field: string,
+    endOfDay = false,
+  ) {
+    return parseRfc3339Date(value, field, { endOfDay });
   }
 
   private countWorkspaces(scope: AuditScope) {
@@ -149,12 +149,12 @@ export class OverviewService {
       scope.kind === 'workspace' ? { workspaceId: scope.workspaceId } : {};
     const activeFileWhere: Prisma.FileNodeWhereInput = {
       ...workspaceWhere,
-      kind: 'file',
+      kind: { not: 'folder' },
       archivedAt: null,
     };
     const trashFileWhere: Prisma.FileNodeWhereInput = {
       ...workspaceWhere,
-      kind: 'file',
+      kind: { not: 'folder' },
       archivedAt: { not: null },
     };
     const versionWhere: Prisma.FileVersionWhereInput =

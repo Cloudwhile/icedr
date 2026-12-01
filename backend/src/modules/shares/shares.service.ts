@@ -42,6 +42,10 @@ import {
   readSharePreviewCapability,
 } from './share-preview-capability';
 import {
+  assertValidShareAccessPolicy,
+  getPolicyWaitSeconds,
+  isShareExpired,
+  MAX_SHARE_WAIT_SECONDS,
   normalizePolicyDomain,
   normalizePolicyEmailAllowlist,
   resolveShareDownloadDecision,
@@ -96,10 +100,14 @@ export class SharesService {
     auditMetadata: AuditMetadata = {},
     access: ShareCreatorAccess = {},
   ) {
-    const policyDto = await this.applyWorkspaceSharePolicy(dto);
-    const scope = await this.shareContent.resolveCreateScope(policyDto, access);
+    const scope = await this.shareContent.resolveCreateScope(dto, access);
+    const policyDto = await this.applyWorkspaceSharePolicy(scope.dto);
     const share = await this.sharesRepository.create(
-      scope.dto,
+      {
+        ...scope.dto,
+        expiresDays: policyDto.expiresDays,
+        policy: policyDto.policy,
+      },
       access.actorUserId,
       scope.members,
     );
@@ -121,6 +129,12 @@ export class SharesService {
     const share = await this.requireActiveShare(token, visitor);
     const rateLimitProfile = this.getShareRateLimitProfile(share);
     const auditMetadata = this.getEmailAccessAuditMetadata(dto.email, visitor);
+    await this.abuseProtection.assertEmailVerificationNotLocked({
+      metadata: auditMetadata,
+      profileName: rateLimitProfile.name,
+      rule: rateLimitProfile.emailVerify,
+      shareToken: share.token,
+    });
     await this.abuseProtection.consume({
       metadata: auditMetadata,
       profileName: rateLimitProfile.name,
@@ -256,6 +270,44 @@ export class SharesService {
     return session;
   }
 
+  async createAnonymousAccessSession(
+    token: string,
+    visitor: VisitorAuditMetadata = {},
+  ) {
+    await this.bootstrapState.requireCompleted();
+    const share = await this.requireActiveShare(token, visitor);
+    if (share.downloadPolicy.requiresEmailVerification) {
+      throw new ForbiddenException(
+        'Email verification is required for this share',
+      );
+    }
+    const rateLimitProfile = this.getShareRateLimitProfile(share);
+    await this.abuseProtection.consume({
+      metadata: visitor,
+      profileName: rateLimitProfile.name,
+      rule: rateLimitProfile.view,
+      scope: 'access-session',
+      shareToken: share.token,
+    });
+    const session = await this.createAccessSession(
+      share,
+      'anonymous',
+      undefined,
+      visitor,
+    );
+    await this.sharesRepository.recordAudit(
+      'share.access_session_created',
+      token,
+      {
+        identityType: 'anonymous',
+        policyDecision: toSharePolicyAuditMetadata(session.policyDecision),
+        ...visitor,
+      },
+      { actor: 'visitor' },
+    );
+    return session;
+  }
+
   async listShares(
     workspaceId: string | undefined,
     access: ShareCreatorAccess,
@@ -313,13 +365,19 @@ export class SharesService {
       visitor,
     );
     if (!hasContentAccess) {
-      const content = await this.shareContent.withContent({
+      return this.toExternalShare({
         ...share,
         rootItemIds: [],
         allowedItemIds: [],
         dynamicRootId: null,
+        contentSummary: {
+          fileCount: 0,
+          folderCount: 0,
+          totalSizeBytes: 0,
+          unavailableCount: 0,
+          changedCount: 0,
+        },
       });
-      return this.toExternalShare(content);
     }
     const viewRecord = await this.sharesRepository.recordShareViewed(
       token,
@@ -368,7 +426,21 @@ export class SharesService {
     }
   }
 
-  async revokeShare(token: string, auditMetadata: AuditMetadata = {}) {
+  async revokeShare(
+    token: string,
+    auditMetadata: AuditMetadata = {},
+    access?: ShareCreatorAccess,
+  ) {
+    if (
+      access &&
+      access.actorRole !== 'admin' &&
+      access.actorRole !== 'owner'
+    ) {
+      const existing = await this.sharesRepository.findByToken(token);
+      if (!existing || existing.creatorUserId !== access.actorUserId) {
+        throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
+      }
+    }
     const share = await this.sharesRepository.revoke(token);
     if (!share) throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
 
@@ -400,12 +472,29 @@ export class SharesService {
     );
   }
 
+  async headSharedNode(
+    token: string,
+    nodeId: string,
+    downloadId: string,
+    visitor: VisitorAuditMetadata = {},
+    options: { ifRange?: string; range?: string } = {},
+  ) {
+    await this.bootstrapState.requireCompleted();
+    return this.shareDownloads.headSharedNode(
+      token,
+      nodeId,
+      downloadId,
+      visitor,
+      options,
+    );
+  }
+
   async downloadSharedNode(
     token: string,
     nodeId: string,
     downloadId: string,
     visitor: VisitorAuditMetadata = {},
-    options: { range?: string } = {},
+    options: { ifRange?: string; range?: string } = {},
   ) {
     await this.bootstrapState.requireCompleted();
     return this.shareDownloads.downloadSharedNode(
@@ -630,10 +719,7 @@ export class SharesService {
   }
 
   private isExpiredShare(share: ShareResponse) {
-    return (
-      new Date(share.createdAt).getTime() + share.expiresDays * 86400000 <=
-      Date.now()
-    );
+    return isShareExpired(share);
   }
 
   private toPublicShare<T extends ShareResponse>(share: T): ShareResponse {
@@ -822,11 +908,38 @@ export class SharesService {
     const settings = await this.workspacesService.getShareSettings(
       dto.workspaceId ?? 'workspace-default',
     );
-    if (dto.expiresDays > settings.maxExpiresDays) {
+    assertValidShareAccessPolicy(dto.policy);
+
+    const isPermanent = dto.expiresDays === 0;
+    if (isPermanent && !settings.allowPermanent) {
+      throw new BadRequestException('Permanent share links are not allowed');
+    }
+    if (!isPermanent && dto.expiresDays > settings.maxExpiresDays) {
       throw new BadRequestException('Share expiry exceeds workspace maximum');
     }
     if (!settings.allowPermanent && dto.expiresDays >= 365) {
       throw new BadRequestException('Permanent share links are not allowed');
+    }
+
+    let resolvedExpiresDays = isPermanent
+      ? 0
+      : dto.expiresDays || settings.defaultExpiresDays;
+    let resolvedExpiresValue = dto.policy.expiresValue;
+    let resolvedExpiresUnit = dto.policy.expiresUnit;
+
+    if (isPermanent) {
+      resolvedExpiresValue = 0;
+      resolvedExpiresUnit = 'days';
+    } else if (dto.policy.expiresUnit === 'hours') {
+      const hours = Math.max(1, Math.trunc(dto.policy.expiresValue || 1));
+      if (hours > settings.maxExpiresDays * 24) {
+        throw new BadRequestException('Share expiry exceeds workspace maximum');
+      }
+      resolvedExpiresValue = hours;
+      resolvedExpiresDays = Math.max(1, Math.ceil(hours / 24));
+    } else {
+      resolvedExpiresValue = resolvedExpiresDays;
+      resolvedExpiresUnit = 'days';
     }
 
     const policy: SharePolicyDto = {
@@ -834,10 +947,29 @@ export class SharesService {
       allowedDomain: normalizePolicyDomain(dto.policy.allowedDomain),
       downloadLimit: dto.policy.downloadLimit?.trim() ?? '',
       emailAllowlist: normalizePolicyEmailAllowlist(dto.policy.emailAllowlist),
+      expiresUnit: resolvedExpiresUnit,
+      expiresValue: resolvedExpiresValue,
       maxDownloads: Math.max(0, Math.trunc(dto.policy.maxDownloads ?? 0)),
       maxViews: Math.max(0, Math.trunc(dto.policy.maxViews ?? 0)),
       rateLimitProfile: dto.policy.rateLimitProfile?.trim() ?? '',
     };
+    const waitSeconds = getPolicyWaitSeconds(policy);
+    if (waitSeconds > MAX_SHARE_WAIT_SECONDS) {
+      throw new BadRequestException(
+        `Share wait duration cannot exceed ${MAX_SHARE_WAIT_SECONDS} seconds`,
+      );
+    }
+    if (!isPermanent) {
+      const shareDurationSeconds =
+        resolvedExpiresUnit === 'hours'
+          ? resolvedExpiresValue * 3600
+          : resolvedExpiresDays * 86400;
+      if (waitSeconds >= shareDurationSeconds) {
+        throw new BadRequestException(
+          'Share wait duration must be shorter than share expiry',
+        );
+      }
+    }
     if (settings.emailRule === 'domains') {
       const requestedDomain = policy.allowedDomain;
       if (!requestedDomain) {
@@ -866,7 +998,7 @@ export class SharesService {
 
     return {
       ...dto,
-      expiresDays: dto.expiresDays || settings.defaultExpiresDays,
+      expiresDays: resolvedExpiresDays,
       policy,
     };
   }

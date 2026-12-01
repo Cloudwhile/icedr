@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { parseRfc3339Date } from '../../common/http/rfc3339-date';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma, type AuditEvent } from '../../generated/prisma/client';
 import {
@@ -49,6 +50,53 @@ export class AuditService {
 
     const where = this.buildWhere(filters, scope, actionFilter, snapshotAt);
     const orderBy = this.resolveOrderBy(filters);
+    const canUseSqlPagination =
+      !filters.query?.trim() &&
+      !filters.ipAddress?.trim() &&
+      !filters.result &&
+      filters.resourceType !== 'system' &&
+      typeof this.prisma.auditEvent.count === 'function' &&
+      typeof this.prisma.auditEvent.groupBy === 'function' &&
+      typeof this.prisma.$queryRaw === 'function' &&
+      typeof this.prisma.isSqlite === 'function';
+
+    if (canUseSqlPagination) {
+      const [total, pageRows, actorGroups, actionGroups, summary] =
+        await Promise.all([
+          this.prisma.auditEvent.count({ where }),
+          this.prisma.auditEvent.findMany({
+            where,
+            orderBy,
+            skip: offset,
+            take: limit,
+          }),
+          this.prisma.auditEvent.groupBy({
+            by: ['actor'],
+            where,
+          }),
+          this.prisma.auditEvent.groupBy({
+            by: ['action'],
+            where,
+          }),
+          this.queryResultSummary(filters, scope, actionFilter, snapshotAt),
+        ]);
+      return {
+        items: pageRows.map((row) => this.mapRow(row)),
+        total,
+        limit,
+        offset,
+        facets: {
+          actors: actorGroups
+            .map((row) => row.actor as AuditEventRecord['actor'])
+            .sort(),
+          actions: actionGroups.map((row) => row.action).sort(),
+        },
+        summary,
+        scope,
+        generatedAt,
+      };
+    }
+
     const items: AuditEventRecord[] = [];
     const actors = new Set<AuditEventRecord['actor']>();
     const actions = new Set<string>();
@@ -99,8 +147,12 @@ export class AuditService {
   ): Promise<AuditOverviewMetrics> {
     this.validateFilters(filters);
     const scope = this.resolveScope(filters);
-    const createdFrom = this.parseDate(filters.createdFrom, 'createdFrom');
-    const createdTo = this.parseDate(filters.createdTo, 'createdTo');
+    const createdFrom = this.parseDate(
+      filters.createdFrom,
+      'createdFrom',
+      false,
+    );
+    const createdTo = this.parseDate(filters.createdTo, 'createdTo', true);
     if (!createdFrom || !createdTo) {
       throw new BadRequestException(
         'createdFrom and createdTo are required for overview metrics',
@@ -146,6 +198,121 @@ export class AuditService {
         })),
       recentRiskEvents: riskRows.map((row) => this.mapRawRow(row)),
     };
+  }
+
+  private async queryResultSummary(
+    filters: AuditEventFilters,
+    scope: AuditScope,
+    actionFilter: Prisma.StringFilter | string | undefined,
+    snapshotAt: Date,
+  ): Promise<{ failed: number; success: number }> {
+    const createdFrom = this.parseDate(
+      filters.createdFrom,
+      'createdFrom',
+      false,
+    );
+    const createdTo = this.parseDate(filters.createdTo, 'createdTo', true);
+    const effectiveCreatedTo =
+      !createdTo || snapshotAt < createdTo ? snapshotAt : createdTo;
+    const workspaceId = scope.kind === 'workspace' ? scope.workspaceId : null;
+    const exactAction = typeof actionFilter === 'string' ? actionFilter : null;
+    const actionPrefix =
+      actionFilter &&
+      typeof actionFilter === 'object' &&
+      typeof actionFilter.startsWith === 'string'
+        ? actionFilter.startsWith
+        : null;
+    const shareToken = filters.shareToken ?? null;
+    const nodeId = filters.nodeId ?? null;
+    const actor = filters.actor ?? null;
+
+    const rows = this.prisma.isSqlite()
+      ? await this.prisma.$queryRaw<
+          Array<{ result: 'failed' | 'success'; total: bigint | number }>
+        >`
+          select
+            case
+              when lower(trim(case
+                when json_type(metadata, '$.result') = 'text'
+                  then json_extract(metadata, '$.result')
+                when json_type(metadata, '$.status') = 'text'
+                  then json_extract(metadata, '$.status')
+                else ''
+              end, char(9) || char(10) || char(11) || char(12) || char(13)
+                || char(32) || char(160) || char(5760) || char(8192)
+                || char(8193) || char(8194) || char(8195) || char(8196)
+                || char(8197) || char(8198) || char(8199) || char(8200)
+                || char(8201) || char(8202) || char(8232) || char(8233)
+                || char(8239) || char(8287) || char(12288) || char(65279)))
+                in ('failed', 'failure', 'error', 'denied', 'rejected', 'locked')
+                or json_type(metadata, '$.success') in ('false')
+                or action glob '*failed'
+                or action glob '*failure'
+                or action glob '*blocked'
+                or action glob '*denied'
+                or action glob '*rejected'
+                or action glob '*locked'
+                or action glob '*rate_limited'
+              then 'failed'
+              else 'success'
+            end as result,
+            count(*) as total
+          from audit_events
+          where (${createdFrom === null || createdFrom === undefined} or created_at >= ${createdFrom ?? new Date(0)})
+            and created_at <= ${effectiveCreatedTo}
+            and (${scope.kind !== 'workspace'} or workspace_id = ${workspaceId})
+            and (${scope.kind !== 'system'} or workspace_id is null)
+            and (${exactAction === null} or action = ${exactAction ?? ''})
+            and (${actionPrefix === null} or action glob ${`${actionPrefix ?? ''}*`})
+            and (${shareToken === null} or share_token = ${shareToken ?? ''})
+            and (${nodeId === null} or node_id = ${nodeId ?? ''})
+            and (${actor === null} or actor = ${actor ?? ''})
+          group by result
+        `
+      : await this.prisma.$queryRaw<
+          Array<{ result: 'failed' | 'success'; total: bigint | number }>
+        >`
+          select
+            case
+              when lower(btrim(case
+                when jsonb_typeof(metadata->'result') = 'string'
+                  then metadata->>'result'
+                when jsonb_typeof(metadata->'status') = 'string'
+                  then metadata->>'status'
+                else ''
+              end, chr(9) || chr(10) || chr(11) || chr(12) || chr(13)
+                || chr(32) || chr(160) || chr(5760) || chr(8192)
+                || chr(8193) || chr(8194) || chr(8195) || chr(8196)
+                || chr(8197) || chr(8198) || chr(8199) || chr(8200)
+                || chr(8201) || chr(8202) || chr(8232) || chr(8233)
+                || chr(8239) || chr(8287) || chr(12288) || chr(65279)))
+                in ('failed', 'failure', 'error', 'denied', 'rejected', 'locked')
+                or metadata->'success' = 'false'::jsonb
+                or action ~ '(failed|failure|blocked|denied|rejected|locked|rate_limited)$'
+              then 'failed'
+              else 'success'
+            end as result,
+            count(*)::bigint as total
+          from audit_events
+          where (${createdFrom === null || createdFrom === undefined} or created_at >= ${createdFrom ?? new Date(0)})
+            and created_at <= ${effectiveCreatedTo}
+            and (${scope.kind !== 'workspace'} or workspace_id = ${workspaceId})
+            and (${scope.kind !== 'system'} or workspace_id is null)
+            and (${exactAction === null} or action = ${exactAction ?? ''})
+            and (${actionPrefix === null} or action like ${`${actionPrefix ?? ''}%`})
+            and (${shareToken === null} or share_token = ${shareToken ?? ''})
+            and (${nodeId === null} or node_id = ${nodeId ?? ''})
+            and (${actor === null} or actor = ${actor ?? ''})
+          group by result
+        `;
+
+    let failed = 0;
+    let success = 0;
+    for (const row of rows) {
+      if (row.result === 'failed') failed += Number(row.total);
+      else success += Number(row.total);
+    }
+    return { failed, success };
   }
 
   private queryOverviewAggregates(
@@ -359,8 +526,12 @@ export class AuditService {
     if (filters.nodeId) where.nodeId = filters.nodeId;
     if (filters.actor) where.actor = filters.actor;
 
-    const createdFrom = this.parseDate(filters.createdFrom, 'createdFrom');
-    const createdTo = this.parseDate(filters.createdTo, 'createdTo');
+    const createdFrom = this.parseDate(
+      filters.createdFrom,
+      'createdFrom',
+      false,
+    );
+    const createdTo = this.parseDate(filters.createdTo, 'createdTo', true);
     if (createdFrom && createdTo && createdFrom > createdTo) {
       throw new BadRequestException('createdFrom must not be after createdTo');
     }
@@ -394,13 +565,12 @@ export class AuditService {
     return { kind: 'all' };
   }
 
-  private parseDate(value: string | undefined, field: string) {
-    if (!value) return undefined;
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException(`${field} must be a valid date`);
-    }
-    return date;
+  private parseDate(
+    value: string | undefined,
+    field: string,
+    endOfDay = false,
+  ) {
+    return parseRfc3339Date(value, field, { endOfDay });
   }
 
   private resolveOrderBy(

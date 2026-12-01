@@ -14,6 +14,13 @@ import {
   mapShareDownloadIntentRecord,
   type ShareDownloadIntentRecord,
 } from './shares.repository';
+import {
+  defaultShareAuditPrivacyPolicy,
+  maskShareToken,
+  parseShareAuditPrivacyPolicy,
+  sanitizeShareAuditMetadata,
+} from './share-audit-privacy';
+import { isShareExpired } from './share-download-policy';
 import { retryPrismaSerializableTransaction } from '../../common/database/serializable-transaction-retry';
 
 type DownloadStartedMetadataFactory = (
@@ -22,6 +29,7 @@ type DownloadStartedMetadataFactory = (
 
 export type CommitShareDownloadIntentInput = {
   claimToken: string;
+  countPreviewTowardQuota?: boolean;
   downloadId: string;
   metadataForDownloadCount: DownloadStartedMetadataFactory;
   nodeId: string;
@@ -54,16 +62,38 @@ export class ShareDownloadCommitRepository {
         select: {
           createdAt: true,
           expiresDays: true,
+          policySnapshot: true,
           revokedAt: true,
           workspaceId: true,
         },
       });
       if (!share) return { status: 'share-missing' };
       if (share.revokedAt) return { status: 'share-revoked' };
-      const expiresAt =
-        share.createdAt.getTime() +
-        Math.max(0, Math.trunc(Number(share.expiresDays))) * 86400000;
-      if (expiresAt <= now.getTime()) return { status: 'share-expired' };
+      const parsedPolicy =
+        typeof share.policySnapshot === 'string'
+          ? (JSON.parse(share.policySnapshot) as {
+              expiresUnit?: string;
+              expiresValue?: number;
+            })
+          : ((share.policySnapshot as
+              | { expiresUnit?: string; expiresValue?: number }
+              | null
+              | undefined) ?? null);
+      if (
+        isShareExpired(
+          {
+            createdAt: share.createdAt,
+            expiresDays: share.expiresDays,
+            policy: parsedPolicy as {
+              expiresUnit?: 'hours' | 'days';
+              expiresValue?: number;
+            } | null,
+          },
+          now.getTime(),
+        )
+      ) {
+        return { status: 'share-expired' };
+      }
 
       const intent = await tx.shareDownloadIntent.findUnique({
         where: { id: input.downloadId },
@@ -73,7 +103,12 @@ export class ShareDownloadCommitRepository {
       }
 
       let auditMetadata: Record<string, unknown> | null = null;
-      if (intent.purpose === 'download') {
+      const shouldCountTransfer =
+        intent.purpose === 'download' ||
+        (Boolean(input.countPreviewTowardQuota) &&
+          intent.purpose === 'preview' &&
+          intent.useCount === 0);
+      if (shouldCountTransfer) {
         const downloadCount = await tx.auditEvent.count({
           where: {
             action: 'share.download_started',
@@ -91,10 +126,11 @@ export class ShareDownloadCommitRepository {
           id: intent.id,
           shareToken: input.shareToken,
           nodeId: input.nodeId,
-          claimToken: input.claimToken,
+          ...(intent.purpose === 'download'
+            ? { claimToken: input.claimToken, consumedAt: null }
+            : {}),
           expiresAt: { gt: now },
           useCount: { lt: useLimit },
-          ...(intent.purpose === 'download' ? { consumedAt: null } : {}),
         },
         data: {
           claimToken: null,
@@ -108,35 +144,59 @@ export class ShareDownloadCommitRepository {
       if (claimed.count !== 1) return { status: 'intent-unavailable' };
 
       if (auditMetadata) {
-        const event = createAuditEvent({
-          action: 'share.download_started',
-          actor:
-            auditMetadata.identityType === 'ica' ||
-            typeof auditMetadata.actorUserId === 'string'
-              ? 'account'
-              : 'visitor',
-          target: input.shareToken,
-          workspaceId: share.workspaceId,
-          shareToken: input.shareToken,
-          nodeId:
-            typeof auditMetadata.nodeId === 'string'
-              ? auditMetadata.nodeId
-              : input.nodeId,
-          metadata: { source: 'shares-service', ...auditMetadata },
-        });
-        await tx.auditEvent.create({
-          data: {
-            id: event.id,
-            action: event.action,
-            actor: event.actor,
-            target: event.target,
-            workspaceId: event.workspaceId,
-            shareToken: event.shareToken,
-            nodeId: event.nodeId,
-            metadata: event.metadata as Prisma.InputJsonValue,
-            createdAt: new Date(event.createdAt),
-          },
-        });
+        const privacy =
+          tx.workspaceShareSetting &&
+          typeof tx.workspaceShareSetting.findUnique === 'function'
+            ? parseShareAuditPrivacyPolicy(
+                (
+                  await tx.workspaceShareSetting.findUnique({
+                    where: { workspaceId: share.workspaceId },
+                    select: { auditSettings: true },
+                  })
+                )?.auditSettings,
+              )
+            : defaultShareAuditPrivacyPolicy;
+        const requiresQuotaCounter = Boolean(input.countPreviewTowardQuota);
+        if (privacy.downloads || requiresQuotaCounter) {
+          const sanitizedMetadata = privacy.downloads
+            ? sanitizeShareAuditMetadata(auditMetadata, privacy)
+            : {
+                nodeId:
+                  typeof auditMetadata.nodeId === 'string'
+                    ? auditMetadata.nodeId
+                    : input.nodeId,
+                quotaOnly: true,
+              };
+          const event = createAuditEvent({
+            action: 'share.download_started',
+            actor:
+              auditMetadata.identityType === 'ica' ||
+              typeof auditMetadata.actorUserId === 'string'
+                ? 'account'
+                : 'visitor',
+            target: maskShareToken(input.shareToken),
+            workspaceId: share.workspaceId,
+            shareToken: input.shareToken,
+            nodeId:
+              typeof sanitizedMetadata.nodeId === 'string'
+                ? sanitizedMetadata.nodeId
+                : input.nodeId,
+            metadata: { source: 'shares-service', ...sanitizedMetadata },
+          });
+          await tx.auditEvent.create({
+            data: {
+              id: event.id,
+              action: event.action,
+              actor: event.actor,
+              target: event.target,
+              workspaceId: event.workspaceId,
+              shareToken: event.shareToken,
+              nodeId: event.nodeId,
+              metadata: event.metadata as Prisma.InputJsonValue,
+              createdAt: new Date(event.createdAt),
+            },
+          });
+        }
       }
 
       return {
@@ -163,7 +223,8 @@ export class ShareDownloadCommitRepository {
       intent &&
       intent.shareToken === input.shareToken &&
       intent.nodeId === input.nodeId &&
-      intent.claimToken === input.claimToken &&
+      (intent.purpose === 'preview' ||
+        intent.claimToken === input.claimToken) &&
       intent.expiresAt.getTime() > now.getTime() &&
       (intent.purpose === 'download' || intent.purpose === 'preview') &&
       !(intent.purpose === 'download' && intent.consumedAt) &&

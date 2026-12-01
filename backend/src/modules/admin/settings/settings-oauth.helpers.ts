@@ -130,7 +130,7 @@ export function mergeOAuthProviderSettings(
     userinfoUrl: (dto.userinfoUrl ?? current.userinfoUrl).trim(),
     clientId: (dto.clientId ?? current.clientId).trim(),
     clientSecret:
-      dto.clientSecret === undefined
+      dto.clientSecret === undefined || dto.clientSecret.trim() === ''
         ? current.clientSecret
         : dto.clientSecret.trim(),
     audience: (dto.audience ?? current.audience).trim(),
@@ -226,7 +226,7 @@ export function defaultOAuthSecurityPolicy(
     providerKey !== 'github' && providerKey !== 'icetowne-blog';
   return {
     allowSignup: true,
-    linkByVerifiedEmail: trustsVerifiedEmail,
+    linkByVerifiedEmail: false,
     requireVerifiedEmail: trustsVerifiedEmail,
     allowedEmailDomains: [] as string[],
   };

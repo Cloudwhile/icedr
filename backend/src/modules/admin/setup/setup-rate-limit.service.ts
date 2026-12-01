@@ -36,16 +36,28 @@ export class SetupRateLimitService {
     private readonly prisma: PrismaService,
   ) {}
 
-  async assertAllowed(request: Request) {
+  async assertAllowed(
+    request?: Request,
+    overrides?: {
+      action?: string;
+      limit?: number;
+      windowSeconds?: number;
+    },
+  ) {
+    if (!request) return;
     const source = this.requestSource(request);
     const now = new Date();
+    const action = overrides?.action ?? sourceAction;
+    const limit = overrides?.limit ?? setupCompleteSourceLimit;
+    const windowSeconds =
+      overrides?.windowSeconds ?? setupCompleteRateLimitWindowSeconds;
     try {
       await this.consume({
-        action: sourceAction,
-        limit: setupCompleteSourceLimit,
+        action,
+        limit,
         now,
         scopeHash: this.scopeHash(['source', source]),
-        windowSeconds: setupCompleteRateLimitWindowSeconds,
+        windowSeconds,
       });
     } catch (error) {
       if (error instanceof SetupRateLimitExceededError) {

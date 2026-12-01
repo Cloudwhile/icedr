@@ -44,7 +44,7 @@ describe('SetupController', () => {
     expect(getSetupStatus).toHaveBeenCalledWith(access);
   });
 
-  it('rejects database verification before touching settings when setup authorization is missing', () => {
+  it('rejects database verification before touching settings when setup authorization is missing', async () => {
     const verifyDatabase = jest.fn();
     const settingsService = {
       verifyDatabase,
@@ -61,7 +61,7 @@ describe('SetupController', () => {
       createSetupOperation(),
     );
 
-    expect(() => controller.verifyDatabase({}, undefined)).toThrow(
+    await expect(controller.verifyDatabase({}, undefined)).rejects.toThrow(
       UnauthorizedException,
     );
     expect(requireToken).toHaveBeenCalledWith(undefined);

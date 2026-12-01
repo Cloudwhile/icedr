@@ -10,6 +10,8 @@ import {
   FileNodeResponse,
   type DownloadIntentPurpose,
 } from '../files/file-nodes.dto';
+import { resolveSafePreviewContentType } from '../files/file-preview-policy';
+import { wrapStreamWithSpeedLimit } from '../../common/http/throttled-stream';
 import { StorageService } from '../storage/storage.service';
 import type { AuthUserResponse } from '../auth/core/auth.dto';
 import {
@@ -23,9 +25,11 @@ import { ShareDownloadCommitRepository } from './share-download-commit.repositor
 import { ShareContentService } from './share-content.service';
 import { createShareError, SHARE_ERROR_CODES } from './share-errors';
 import {
+  isShareExpired,
   normalizePolicyDomain,
   normalizePolicyEmailAllowlist,
   resolveShareDownloadDecision,
+  speedLimitToBytesPerSecond,
   toSharePolicyAuditMetadata,
   type ShareDownloadPolicyDecision,
 } from './share-download-policy';
@@ -148,13 +152,73 @@ export class ShareDownloadService {
     };
   }
 
+  async headSharedNode(
+    token: string,
+    nodeId: string,
+    downloadId: string,
+    visitor: ShareVisitorAuditMetadata = {},
+    options: { ifRange?: string; range?: string } = {},
+  ) {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
+    const share = await this.requireActiveShare(token, visitor);
+    const pendingIntent = await this.sharesRepository.findShareDownloadIntent({
+      downloadId,
+      token,
+      nodeId,
+      visitor,
+    });
+    if (!pendingIntent) {
+      throw new NotFoundException('Download intent not found');
+    }
+    const node = await this.shareContent.requireNode(
+      share,
+      nodeId,
+      pendingIntent.purpose,
+    );
+    if (
+      pendingIntent.purpose === 'preview' &&
+      !node.previewCapability.supported
+    ) {
+      throw new BadRequestException('File type is not available for preview');
+    }
+    if (pendingIntent.method === 'stream' && node.objectKey) {
+      const object = await this.storageService.headObject({
+        ifRange: options.ifRange,
+        objectKey: node.objectKey,
+        range: options.range,
+      });
+      return {
+        ...object,
+        contentType:
+          pendingIntent.purpose === 'preview'
+            ? resolveSafePreviewContentType(node, object.contentType)
+            : node.mimeType || object.contentType,
+        filename: node.name,
+        method: 'stream' as const,
+        purpose: pendingIntent.purpose,
+      };
+    }
+    return {
+      content: this.buildDownloadManifest(node),
+      contentType: 'text/plain; charset=utf-8',
+      filename: `${node.name}.txt`,
+      method: 'manifest' as const,
+      purpose: pendingIntent.purpose,
+    };
+  }
+
   async downloadSharedNode(
     token: string,
     nodeId: string,
     downloadId: string,
     visitor: ShareVisitorAuditMetadata = {},
-    options: { range?: string } = {},
+    options: { ifRange?: string; range?: string } = {},
   ) {
+    if (!downloadId?.trim()) {
+      throw new BadRequestException('downloadId is required');
+    }
     const share = await this.requireActiveShare(token, visitor);
     const pendingIntent = await this.sharesRepository.findShareDownloadIntent({
       downloadId,
@@ -205,9 +269,10 @@ export class ShareDownloadService {
     ) {
       throw new BadRequestException('File type is not available for preview');
     }
+    const countPreviewTowardQuota = share.downloadPolicy.maxDownloads > 0;
     if (
-      pendingIntent.purpose === 'download' &&
-      share.downloadPolicy.maxDownloads > 0
+      share.downloadPolicy.maxDownloads > 0 &&
+      (pendingIntent.purpose === 'download' || pendingIntent.useCount === 0)
     ) {
       await this.resolveDownloadDecision(share, pendingIntent.identityType);
     }
@@ -229,6 +294,14 @@ export class ShareDownloadService {
       throw new NotFoundException('Download intent not found');
     }
     const claimedIntent = claim.intent;
+    const speedRuleDecision = this.getDownloadDecisionForCount(
+      share,
+      claimedIntent.identityType,
+      0,
+    );
+    const speedLimitBytesPerSecond = speedRuleDecision.bypassSpeedLimit
+      ? null
+      : speedLimitToBytesPerSecond(speedRuleDecision.speedLimit);
 
     let preparedDownload;
     try {
@@ -238,6 +311,8 @@ export class ShareDownloadService {
               node,
               claimedIntent.purpose,
               options.range,
+              speedLimitBytesPerSecond,
+              options.ifRange,
             )
           : {
               method: 'manifest' as const,
@@ -263,6 +338,7 @@ export class ShareDownloadService {
     try {
       commitResult = await this.downloadCommits.commit({
         claimToken: claim.claimToken,
+        countPreviewTowardQuota,
         downloadId,
         shareToken: token,
         nodeId,
@@ -334,17 +410,28 @@ export class ShareDownloadService {
     node: FileNodeResponse,
     purpose: DownloadIntentPurpose,
     range?: string,
+    speedLimitBytesPerSecond?: number | null,
+    ifRange?: string,
   ) {
     if (!node.objectKey) {
       throw new NotFoundException('File object not found');
     }
     const object = await this.storageService.openObjectStream({
+      ifRange,
       objectKey: node.objectKey,
       range,
     });
+    const stream =
+      speedLimitBytesPerSecond && speedLimitBytesPerSecond > 0
+        ? wrapStreamWithSpeedLimit(object.stream, speedLimitBytesPerSecond)
+        : object.stream;
     return {
       ...object,
-      contentType: node.mimeType || object.contentType,
+      stream,
+      contentType:
+        purpose === 'preview'
+          ? resolveSafePreviewContentType(node, object.contentType)
+          : node.mimeType || object.contentType,
       method: 'stream' as const,
       filename: node.name,
       purpose,
@@ -407,10 +494,7 @@ export class ShareDownloadService {
   }
 
   private isExpiredShare(share: ShareResponse) {
-    return (
-      new Date(share.createdAt).getTime() + share.expiresDays * 86400000 <=
-      Date.now()
-    );
+    return isShareExpired(share);
   }
 
   private async resolveShareAccessIdentity(

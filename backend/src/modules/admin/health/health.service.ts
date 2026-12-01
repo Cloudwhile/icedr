@@ -34,28 +34,11 @@ export class HealthService {
   async getHealth() {
     const databaseReachable = await this.checkDatabaseReachable();
     const storageConfigured = await this.storage.configured();
-    const queueProfile = this.queue.getProfile();
     const ok = databaseReachable && storageConfigured;
 
     return {
       status: ok ? 'ok' : 'degraded',
       service: 'icedr-api',
-      env: this.config.get<string>('app.env'),
-      dependencies: {
-        identity: Boolean(this.config.get<string>('identity.issuerUrl')),
-        database: {
-          configured: true,
-          reachable: databaseReachable,
-        },
-        redis: {
-          configured: queueProfile.configured,
-        },
-        storage: {
-          configured: storageConfigured,
-          endpoint: Boolean(this.config.get<string>('storage.endpoint')),
-          bucket: Boolean(this.config.get<string>('storage.bucket')),
-        },
-      },
     };
   }
 
@@ -128,6 +111,12 @@ export class HealthService {
     }
     if (
       settings.storageProvider === 'local' &&
+      typeof this.storage.checkLocalWritable === 'function'
+    ) {
+      await this.storage.checkLocalWritable();
+    }
+    if (
+      settings.storageProvider === 'local' &&
       !settings.physicalCapacityKnown
     ) {
       return {
@@ -167,10 +156,11 @@ export class HealthService {
     }
     const host = this.config.get<string>('redis.host')?.trim();
     const port = Number(this.config.get<number>('redis.port'));
+    const password = this.config.get<string>('redis.password')?.trim() || null;
     if (!host || !Number.isInteger(port) || port < 1 || port > 65_535) {
       return { status: 'warning', reason: 'Queue endpoint is incomplete' };
     }
-    await this.connectTcp(host, port);
+    await this.pingRedis(host, port, password);
     return { status: 'ok', reason: null };
   }
 
@@ -221,22 +211,67 @@ export class HealthService {
     };
   }
 
-  private connectTcp(host: string, port: number) {
+  private pingRedis(host: string, port: number, password: string | null) {
     return new Promise<void>((resolve, reject) => {
       const socket = createConnection({ host, port });
-      const timer = setTimeout(() => {
-        socket.destroy();
-        reject(new Error('Queue connection timed out'));
-      }, 1_500);
-      socket.once('connect', () => {
+      let buffer = '';
+      let awaitingAuth = Boolean(password);
+      const encodeResp = (args: string[]) =>
+        `*${args.length}\r\n${args
+          .map((arg) => `$${Buffer.byteLength(arg, 'utf8')}\r\n${arg}\r\n`)
+          .join('')}`;
+      const finish = (error?: Error) => {
         clearTimeout(timer);
-        socket.end();
-        resolve();
+        socket.removeAllListeners();
+        if (error) {
+          socket.destroy();
+          reject(error);
+        } else {
+          socket.end();
+          resolve();
+        }
+      };
+      const timer = setTimeout(() => {
+        finish(new Error('Queue ping timed out'));
+      }, 1_500);
+
+      socket.once('connect', () => {
+        if (password) {
+          socket.write(encodeResp(['AUTH', password]));
+        } else {
+          socket.write(encodeResp(['PING']));
+        }
+      });
+      socket.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        const lineEnd = buffer.indexOf('\r\n');
+        if (lineEnd === -1) return;
+        const line = buffer.slice(0, lineEnd);
+        buffer = buffer.slice(lineEnd + 2);
+        if (line.startsWith('-')) {
+          finish(new Error('Queue server rejected health check'));
+          return;
+        }
+        if (awaitingAuth) {
+          if (!line.startsWith('+OK')) {
+            finish(new Error('Queue authentication failed'));
+            return;
+          }
+          awaitingAuth = false;
+          socket.write(encodeResp(['PING']));
+          return;
+        }
+        if (line === '+PONG') {
+          finish();
+        } else {
+          finish(new Error('Unexpected queue ping response'));
+        }
       });
       socket.once('error', (error) => {
-        clearTimeout(timer);
-        socket.destroy();
-        reject(error);
+        finish(error);
+      });
+      socket.once('end', () => {
+        finish(new Error('Queue connection closed before PONG'));
       });
     });
   }

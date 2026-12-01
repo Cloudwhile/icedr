@@ -11,6 +11,7 @@ import {
   Length,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -310,9 +311,10 @@ export class UpdateMailSettingsDto {
   @IsOptional()
   fromEmail?: string;
 
+  @ValidateIf((_, value) => value !== null && value !== '')
   @IsEmail()
   @IsOptional()
-  replyTo?: string;
+  replyTo?: string | null;
 }
 
 export class TestMailSettingsDto {

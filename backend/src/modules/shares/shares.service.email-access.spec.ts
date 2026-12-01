@@ -109,9 +109,11 @@ describe('SharesService email and account access', () => {
       allowedItemIds: [],
       dynamicRootId: null,
       contentSummary: {
-        fileCount: 1,
+        fileCount: 0,
         folderCount: 0,
-        totalSizeBytes: 284 * 1024,
+        totalSizeBytes: 0,
+        unavailableCount: 0,
+        changedCount: 0,
       },
     });
     expect(locked).not.toHaveProperty('items');

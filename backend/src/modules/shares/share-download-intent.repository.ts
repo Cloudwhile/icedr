@@ -90,6 +90,7 @@ export class ShareDownloadIntentRepository {
     const row = await this.findUsableRow(input, now);
     if (!row) return null;
 
+    const isPreview = row.purpose === 'preview';
     const claimToken = `sdlc_${randomBytes(18).toString('base64url')}`;
     const claimedRows =
       await this.prisma.shareDownloadIntent.updateManyAndReturn({
@@ -97,14 +98,18 @@ export class ShareDownloadIntentRepository {
           id: row.id,
           shareToken: input.token,
           nodeId: input.nodeId,
-          claimToken: row.claimToken,
-          claimedAt: row.claimedAt,
+          ...(isPreview
+            ? { useCount: { lt: this.getUseLimit('preview') } }
+            : {
+                claimToken: row.claimToken,
+                claimedAt: row.claimedAt,
+                failureCode: row.failureCode,
+                updatedAt: row.updatedAt,
+                useCount: row.useCount,
+              }),
           consumedAt: null,
           expiresAt: { gt: now },
-          failureCode: row.failureCode,
           purpose: row.purpose,
-          updatedAt: row.updatedAt,
-          useCount: row.useCount,
         },
         data: {
           claimToken,
@@ -176,7 +181,7 @@ export class ShareDownloadIntentRepository {
       (row.purpose === 'download' && row.consumedAt) ||
       (row.purpose !== 'download' && row.purpose !== 'preview') ||
       row.useCount >= this.getUseLimit(row.purpose) ||
-      hasActiveClaim ||
+      (row.purpose === 'download' && hasActiveClaim) ||
       !matchesShareVisitorFingerprint(this.config, row, input.visitor)
     ) {
       return null;

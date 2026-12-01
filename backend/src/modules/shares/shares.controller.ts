@@ -9,8 +9,6 @@ import {
   Query,
   Res,
   Headers,
-  HttpException,
-  HttpStatus,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -24,6 +22,7 @@ import {
 import { AdminGuardService } from '../../common/security/admin-guard.service';
 import {
   applyDownloadErrorHeaders,
+  writeDownloadHeadResponse,
   writeDownloadResponse,
 } from '../../common/http/download-response';
 import type { AuthUserResponse } from '../auth/core/auth.dto';
@@ -116,10 +115,29 @@ export class SharesController {
     @Headers('authorization') authorization?: string,
     @Req() request?: Request,
   ) {
-    const session = await this.adminGuard.requireAdminSession(authorization);
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'share',
+      'write',
+    );
     return this.sharesService.revokeShare(
       token,
       createRequestAuditMetadata(session, request),
+      {
+        actorRole: session.user.role,
+        actorUserId: session.user.id,
+      },
+    );
+  }
+
+  @Post(':token/access-sessions/anonymous')
+  createAnonymousAccessSession(
+    @Param('token') token: string,
+    @Req() request: Request,
+  ) {
+    return this.sharesService.createAnonymousAccessSession(
+      token,
+      createVisitorAuditMetadata(request),
     );
   }
 
@@ -189,6 +207,7 @@ export class SharesController {
     @Param('nodeId') nodeId: string,
     @Query('downloadId') downloadId: string,
     @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
@@ -198,7 +217,7 @@ export class SharesController {
         nodeId,
         downloadId,
         createVisitorAuditMetadata(request),
-        { range },
+        { ifRange, range },
       );
       return writeDownloadResponse(download, request, response);
     } catch (error) {
@@ -208,12 +227,28 @@ export class SharesController {
   }
 
   @Head(':token/items/:nodeId/download')
-  rejectDownloadHead(@Res({ passthrough: true }) response: Response) {
-    response.setHeader('Allow', 'GET');
-    throw new HttpException(
-      'HEAD is not supported for download capabilities',
-      HttpStatus.METHOD_NOT_ALLOWED,
-    );
+  async headSharedNode(
+    @Param('token') token: string,
+    @Param('nodeId') nodeId: string,
+    @Query('downloadId') downloadId: string,
+    @Headers('range') range: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    try {
+      const head = await this.sharesService.headSharedNode(
+        token,
+        nodeId,
+        downloadId,
+        createVisitorAuditMetadata(request),
+        { ifRange, range },
+      );
+      writeDownloadHeadResponse(head, response);
+    } catch (error) {
+      applyDownloadErrorHeaders(error, response);
+      throw error;
+    }
   }
 
   @Post(':token/items/:nodeId/preview-intents')

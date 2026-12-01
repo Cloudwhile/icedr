@@ -1,5 +1,6 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { HealthService } from './health.service';
 
 @ApiTags('health')
@@ -8,7 +9,11 @@ export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
   @Get()
-  getHealth() {
-    return this.healthService.getHealth();
+  async getHealth(@Res({ passthrough: true }) response?: Response) {
+    const result = await this.healthService.getHealth();
+    if (result.status !== 'ok' && response) {
+      response.status(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    return result;
   }
 }

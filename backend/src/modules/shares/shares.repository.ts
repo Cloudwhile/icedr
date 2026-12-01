@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createAuditEvent, type AuditActor } from '../logs/audit-events';
+import { resolveShareVisitorHashSecret } from '../../common/security/share-visitor-hash-secret';
 import { PrismaService } from '../../database/prisma.service';
 import {
   Prisma,
@@ -19,6 +20,7 @@ import {
   ShareAccessSession,
 } from './share-access.dto';
 import {
+  isShareExpired,
   resolveShareDownloadPolicy,
   type ShareDownloadPolicyDecision,
 } from './share-download-policy';
@@ -27,6 +29,13 @@ import {
   matchesShareVisitorFingerprint,
   type ShareVisitorFingerprint,
 } from './share-visitor-fingerprint';
+import {
+  defaultShareAuditPrivacyPolicy,
+  maskShareToken,
+  parseShareAuditPrivacyPolicy,
+  sanitizeShareAuditMetadata,
+  type ShareAuditPrivacyPolicy,
+} from './share-audit-privacy';
 import { retryPrismaSerializableTransaction } from '../../common/database/serializable-transaction-retry';
 import {
   ShareDownloadIntentRepository,
@@ -186,11 +195,18 @@ export class SharesRepository {
       orderBy: { createdAt: 'desc' },
     });
     const shares = rows.map((row) => this.mapRow(row));
-    const stats = await Promise.all(
-      shares.map((share) => this.getShareStats(share.token)),
+    const statsByToken = await this.getBatchShareStats(
+      shares.map((share) => share.token),
     );
-    return shares.map((share, index) =>
-      this.toManagementShare(share, stats[index]),
+    return shares.map((share) =>
+      this.toManagementShare(
+        share,
+        statsByToken.get(share.token) ?? {
+          downloadCount: 0,
+          lastAccessAt: null,
+          visitCount: 0,
+        },
+      ),
     );
   }
 
@@ -218,16 +234,28 @@ export class SharesRepository {
     metadata: Record<string, unknown> = {},
     options: { actor?: AuditActor } = {},
   ) {
+    const share = await this.findByToken(shareToken);
+    const workspaceId = share?.workspaceId ?? 'workspace-default';
+    const privacy = await this.getWorkspaceAuditPrivacy(workspaceId);
+    if (action === 'share.download_intent_created' && !privacy.downloads) {
+      return;
+    }
+    const sanitizedMetadata = sanitizeShareAuditMetadata(metadata, privacy);
     const event = createAuditEvent({
       action,
-      actor: this.resolveShareAuditActor(action, metadata, options.actor),
-      target: shareToken,
-      workspaceId:
-        (await this.findByToken(shareToken))?.workspaceId ??
-        'workspace-default',
+      actor: this.resolveShareAuditActor(
+        action,
+        sanitizedMetadata,
+        options.actor,
+      ),
+      target: maskShareToken(shareToken),
+      workspaceId,
       shareToken,
-      nodeId: typeof metadata.nodeId === 'string' ? metadata.nodeId : undefined,
-      metadata: { source: 'shares-service', ...metadata },
+      nodeId:
+        typeof sanitizedMetadata.nodeId === 'string'
+          ? sanitizedMetadata.nodeId
+          : undefined,
+      metadata: { source: 'shares-service', ...sanitizedMetadata },
     });
 
     await this.prisma.auditEvent.create({
@@ -243,6 +271,25 @@ export class SharesRepository {
         createdAt: new Date(event.createdAt),
       },
     });
+  }
+
+  private async getWorkspaceAuditPrivacy(
+    workspaceId: string,
+    client: Partial<
+      Pick<Prisma.TransactionClient, 'workspaceShareSetting'>
+    > = this.prisma,
+  ): Promise<ShareAuditPrivacyPolicy> {
+    if (
+      !client.workspaceShareSetting ||
+      typeof client.workspaceShareSetting.findUnique !== 'function'
+    ) {
+      return defaultShareAuditPrivacyPolicy;
+    }
+    const row = await client.workspaceShareSetting.findUnique({
+      where: { workspaceId },
+      select: { auditSettings: true },
+    });
+    return parseShareAuditPrivacyPolicy(row?.auditSettings);
   }
 
   async recordUnresolvedAudit(
@@ -291,6 +338,7 @@ export class SharesRepository {
         select: {
           createdAt: true,
           expiresDays: true,
+          policySnapshot: true,
           revokedAt: true,
           workspaceId: true,
         },
@@ -304,10 +352,17 @@ export class SharesRepository {
           revoked: false,
         };
       }
-      const expiresAt =
-        new Date(lockedShare.createdAt).getTime() +
-        Math.max(0, Math.trunc(Number(lockedShare.expiresDays))) * 86400000;
-      if (lockedShare.revokedAt || expiresAt <= Date.now()) {
+      const parsedPolicy = lockedShare.policySnapshot
+        ? this.parsePolicy(lockedShare.policySnapshot)
+        : null;
+      if (
+        lockedShare.revokedAt ||
+        isShareExpired({
+          createdAt: lockedShare.createdAt,
+          expiresDays: lockedShare.expiresDays,
+          policy: parsedPolicy,
+        })
+      ) {
         return {
           viewCount: 0,
           expired: !lockedShare.revokedAt,
@@ -336,19 +391,26 @@ export class SharesRepository {
         };
       }
 
+      const privacy = await this.getWorkspaceAuditPrivacy(
+        lockedShare.workspaceId,
+        tx,
+      );
+      const sanitizedMetadata = sanitizeShareAuditMetadata(metadata, privacy);
       const event = createAuditEvent({
         action: 'share.viewed',
         actor: this.resolveShareAuditActor(
           'share.viewed',
-          metadata,
+          sanitizedMetadata,
           options.actor,
         ),
-        target: shareToken,
+        target: maskShareToken(shareToken),
         workspaceId: lockedShare.workspaceId,
         shareToken,
         nodeId:
-          typeof metadata.nodeId === 'string' ? metadata.nodeId : undefined,
-        metadata: { source: 'shares-service', ...metadata },
+          typeof sanitizedMetadata.nodeId === 'string'
+            ? sanitizedMetadata.nodeId
+            : undefined,
+        metadata: { source: 'shares-service', ...sanitizedMetadata },
       });
 
       await tx.auditEvent.create({
@@ -444,25 +506,42 @@ export class SharesRepository {
 
   async createEmailAccessCode(input: CreateEmailCodeInput) {
     const normalizedEmail = this.normalizeEmail(input.email);
-    const row = await this.prisma.shareEmailCode.create({
-      data: {
-        id: `sec_${randomBytes(12).toString('base64url')}`,
-        shareToken: input.token,
-        email: normalizedEmail,
-        emailDomain: this.getEmailDomain(normalizedEmail),
-        codeHash: this.hashShareSecret(
-          input.token,
-          normalizedEmail,
-          input.code,
-        ),
-        expiresAt: new Date(input.expiresAt),
-        requestIpHash: hashShareVisitorValue(this.config, input.visitor?.ip),
-        userAgentHash: hashShareVisitorValue(
-          this.config,
-          input.visitor?.userAgent,
-        ),
-      },
-    });
+    const now = new Date();
+    const createData = {
+      id: `sec_${randomBytes(12).toString('base64url')}`,
+      shareToken: input.token,
+      email: normalizedEmail,
+      emailDomain: this.getEmailDomain(normalizedEmail),
+      codeHash: this.hashShareSecret(input.token, normalizedEmail, input.code),
+      expiresAt: new Date(input.expiresAt),
+      requestIpHash: hashShareVisitorValue(this.config, input.visitor?.ip),
+      userAgentHash: hashShareVisitorValue(
+        this.config,
+        input.visitor?.userAgent,
+      ),
+    };
+    const createInClient = async (
+      client: Pick<Prisma.TransactionClient, 'shareEmailCode'>,
+    ) => {
+      if (typeof client.shareEmailCode.updateMany === 'function') {
+        await client.shareEmailCode.updateMany({
+          where: {
+            shareToken: input.token,
+            email: normalizedEmail,
+            consumedAt: null,
+          },
+          data: {
+            consumedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+      return client.shareEmailCode.create({ data: createData });
+    };
+    const row =
+      typeof this.prisma.$transaction === 'function'
+        ? await this.prisma.$transaction((tx) => createInClient(tx))
+        : await createInClient(this.prisma);
     return this.mapEmailCode(row);
   }
 
@@ -474,52 +553,62 @@ export class SharesRepository {
   }) {
     const normalizedEmail = this.normalizeEmail(input.email);
     const maxAttempts = Math.max(0, Math.trunc(input.maxAttempts));
-    const row = await this.prisma.shareEmailCode.findFirst({
-      where: {
-        shareToken: input.token,
-        email: normalizedEmail,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (
-      !row ||
-      row.consumedAt ||
-      row.expiresAt.getTime() <= Date.now() ||
-      (maxAttempts > 0 && row.attemptCount >= maxAttempts)
-    ) {
-      return null;
-    }
+    const execute = async (
+      client: Pick<Prisma.TransactionClient, 'shareEmailCode'>,
+    ) => {
+      const now = new Date();
+      const row = await client.shareEmailCode.findFirst({
+        where: {
+          shareToken: input.token,
+          email: normalizedEmail,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (
+        !row ||
+        row.consumedAt ||
+        row.expiresAt.getTime() <= now.getTime() ||
+        (maxAttempts > 0 && row.attemptCount >= maxAttempts)
+      ) {
+        return null;
+      }
 
-    const codeHash = this.hashShareSecret(
-      input.token,
-      normalizedEmail,
-      input.code,
-    );
-    if (row.codeHash !== codeHash) {
-      await this.prisma.shareEmailCode.updateMany({
+      const codeHash = this.hashShareSecret(
+        input.token,
+        normalizedEmail,
+        input.code,
+      );
+      if (!this.matchesHashConstantTime(row.codeHash, codeHash)) {
+        await client.shareEmailCode.updateMany({
+          where: {
+            id: row.id,
+            consumedAt: null,
+            expiresAt: { gt: now },
+            ...(maxAttempts > 0 ? { attemptCount: { lt: maxAttempts } } : {}),
+          },
+          data: { attemptCount: { increment: 1 }, updatedAt: now },
+        });
+        return null;
+      }
+
+      const consumedAt = new Date();
+      const result = await client.shareEmailCode.updateMany({
         where: {
           id: row.id,
           consumedAt: null,
-          expiresAt: { gt: new Date() },
+          expiresAt: { gt: consumedAt },
           ...(maxAttempts > 0 ? { attemptCount: { lt: maxAttempts } } : {}),
         },
-        data: { attemptCount: { increment: 1 }, updatedAt: new Date() },
+        data: { consumedAt, updatedAt: consumedAt },
       });
-      return null;
-    }
+      if (result.count !== 1) return null;
+      return this.mapEmailCode({ ...row, consumedAt, updatedAt: consumedAt });
+    };
 
-    const consumedAt = new Date();
-    const result = await this.prisma.shareEmailCode.updateMany({
-      where: {
-        id: row.id,
-        consumedAt: null,
-        expiresAt: { gt: consumedAt },
-        ...(maxAttempts > 0 ? { attemptCount: { lt: maxAttempts } } : {}),
-      },
-      data: { consumedAt, updatedAt: consumedAt },
-    });
-    if (result.count !== 1) return null;
-    return this.mapEmailCode({ ...row, consumedAt, updatedAt: consumedAt });
+    if (typeof this.prisma.$transaction === 'function') {
+      return this.runSerializableTransaction((tx) => execute(tx));
+    }
+    return execute(this.prisma);
   }
 
   async createAccessSession(
@@ -654,58 +743,105 @@ export class SharesRepository {
     };
   }
 
-  private async getShareStats(token: string) {
+  private async getBatchShareStats(tokens: string[]) {
+    const stats = new Map<
+      string,
+      { downloadCount: number; lastAccessAt: string | null; visitCount: number }
+    >();
+    if (tokens.length === 0) return stats;
+    const accessActions = [
+      'share.viewed',
+      'share.download_intent_created',
+      'share.download_started',
+      'share.preview_requested',
+    ];
+    if (typeof this.prisma.auditEvent.groupBy === 'function') {
+      const grouped = await this.prisma.auditEvent.groupBy({
+        by: ['shareToken', 'action'],
+        where: {
+          shareToken: { in: tokens },
+          action: { in: accessActions },
+        },
+        _count: { _all: true },
+        _max: { createdAt: true },
+      });
+      for (const row of grouped) {
+        if (!row.shareToken) continue;
+        const entry = stats.get(row.shareToken) ?? {
+          downloadCount: 0,
+          lastAccessAt: null,
+          visitCount: 0,
+        };
+        if (row.action === 'share.viewed') {
+          entry.visitCount += row._count._all;
+        } else if (row.action === 'share.download_started') {
+          entry.downloadCount += row._count._all;
+        }
+        const maxCreatedAt = row._max.createdAt?.toISOString() ?? null;
+        if (
+          maxCreatedAt &&
+          (!entry.lastAccessAt || maxCreatedAt > entry.lastAccessAt)
+        ) {
+          entry.lastAccessAt = maxCreatedAt;
+        }
+        stats.set(row.shareToken, entry);
+      }
+      return stats;
+    }
+
     const rows = await this.prisma.auditEvent.findMany({
-      where: { shareToken: token },
+      where: {
+        shareToken: { in: tokens },
+        action: { in: accessActions },
+      },
       orderBy: { createdAt: 'desc' },
       select: {
         action: true,
         createdAt: true,
+        shareToken: true,
       },
     });
-    return rows.map((row) => ({
-      action: row.action,
-      createdAt: row.createdAt.toISOString(),
-    }));
+    for (const row of rows) {
+      if (!row.shareToken) continue;
+      const entry = stats.get(row.shareToken) ?? {
+        downloadCount: 0,
+        lastAccessAt: null,
+        visitCount: 0,
+      };
+      if (row.action === 'share.viewed') entry.visitCount += 1;
+      if (row.action === 'share.download_started') entry.downloadCount += 1;
+      const createdAt = row.createdAt.toISOString();
+      if (!entry.lastAccessAt || createdAt > entry.lastAccessAt) {
+        entry.lastAccessAt = createdAt;
+      }
+      stats.set(row.shareToken, entry);
+    }
+    return stats;
   }
 
   private toManagementShare(
     share: StoredShare,
-    events: Array<{ action: string; createdAt: string }>,
+    stats: {
+      downloadCount: number;
+      lastAccessAt: string | null;
+      visitCount: number;
+    },
   ): ShareManagementResponse {
     const { creatorUserId, ...publicShare } = share;
     void creatorUserId;
-    const viewEvents = events.filter(
-      (event) => event.action === 'share.viewed',
-    );
-    const downloadEvents = events.filter(
-      (event) => event.action === 'share.download_started',
-    );
-    const lastAccessAt =
-      events.find((event) =>
-        [
-          'share.viewed',
-          'share.download_intent_created',
-          'share.download_started',
-          'share.preview_requested',
-        ].includes(event.action),
-      )?.createdAt ?? null;
-
     return {
       ...publicShare,
       status: this.getShareStatus(share),
-      visitCount: viewEvents.length,
-      downloadCount: downloadEvents.length,
-      lastAccessAt,
-      riskLevel: this.getRiskLevel(downloadEvents.length, viewEvents.length),
+      visitCount: stats.visitCount,
+      downloadCount: stats.downloadCount,
+      lastAccessAt: stats.lastAccessAt,
+      riskLevel: this.getRiskLevel(stats.downloadCount, stats.visitCount),
     };
   }
 
   private getShareStatus(share: StoredShare): ShareStatus {
     if (share.revokedAt) return 'revoked';
-    const expiresAt =
-      new Date(share.createdAt).getTime() + share.expiresDays * 86400000;
-    return expiresAt <= Date.now() ? 'expired' : 'active';
+    return isShareExpired(share) ? 'expired' : 'active';
   }
 
   private getRiskLevel(
@@ -856,9 +992,16 @@ export class SharesRepository {
   }
 
   private hashShareSecret(token: string, email: string, code: string) {
-    return createHash('sha256')
+    return createHmac('sha256', resolveShareVisitorHashSecret(this.config))
       .update(`share-email-code:${token}:${email}:${code.trim()}`)
       .digest('hex');
+  }
+
+  private matchesHashConstantTime(expectedHex: string, candidateHex: string) {
+    const expected = Buffer.from(expectedHex, 'utf8');
+    const candidate = Buffer.from(candidateHex, 'utf8');
+    if (expected.length !== candidate.length) return false;
+    return timingSafeEqual(expected, candidate);
   }
 
   private parseJsonArray(value: unknown) {

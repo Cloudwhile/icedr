@@ -1,5 +1,11 @@
+import { BadRequestException } from '@nestjs/common';
 import type { ShareAccessIdentityType } from './share-access.dto';
 import type { SharePolicyDto, ShareResponse } from './shares.dto';
+
+const sharePolicyDomainPattern =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const sharePolicyEmailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MAX_SHARE_WAIT_SECONDS = 1800;
 
 export type ShareDownloadSpeedLimit = {
   value: number;
@@ -156,10 +162,91 @@ function getPolicySpeedLimit(policy: SharePolicyDto): ShareDownloadSpeedLimit {
   return value > 0 ? { value, unit } : null;
 }
 
+export function speedLimitToBytesPerSecond(
+  speedLimit: ShareDownloadSpeedLimit,
+): number | null {
+  if (
+    !speedLimit ||
+    !Number.isFinite(speedLimit.value) ||
+    speedLimit.value <= 0
+  ) {
+    return null;
+  }
+  return speedLimit.unit === 'MB/s'
+    ? Math.floor(speedLimit.value * 1024 * 1024)
+    : Math.floor(speedLimit.value * 1024);
+}
+
 export function normalizePolicyDomain(domain?: string | null) {
   if (!domain) return '';
   const normalized = domain.trim().toLowerCase();
   return normalized.startsWith('@') ? normalized.slice(1) : normalized;
+}
+
+export function assertValidShareAccessPolicy(
+  policy: Pick<SharePolicyDto, 'allowedDomain' | 'emailAllowlist'>,
+) {
+  const rawDomain = policy.allowedDomain?.trim() ?? '';
+  if (rawDomain) {
+    const normalized = normalizePolicyDomain(rawDomain);
+    if (!normalized || !sharePolicyDomainPattern.test(normalized)) {
+      throw new BadRequestException('Share allowed domain is invalid');
+    }
+  }
+  if (Array.isArray(policy.emailAllowlist)) {
+    for (const entry of policy.emailAllowlist) {
+      if (typeof entry !== 'string') {
+        throw new BadRequestException(
+          'Share email allowlist contains an invalid email address',
+        );
+      }
+      const normalized = entry.trim().toLowerCase();
+      if (!normalized) continue;
+      if (!sharePolicyEmailPattern.test(normalized)) {
+        throw new BadRequestException(
+          'Share email allowlist contains an invalid email address',
+        );
+      }
+    }
+  }
+}
+
+export function resolveShareExpiresAtMs(share: {
+  createdAt: Date | string;
+  expiresDays: number;
+  policy?: Partial<Pick<SharePolicyDto, 'expiresUnit' | 'expiresValue'>> | null;
+}): number | null {
+  const expiresDays = Math.trunc(Number(share.expiresDays));
+  if (!Number.isFinite(expiresDays) || expiresDays <= 0) {
+    return null;
+  }
+  const createdAtMs =
+    share.createdAt instanceof Date
+      ? share.createdAt.getTime()
+      : new Date(share.createdAt).getTime();
+  if (
+    share.policy?.expiresUnit === 'hours' &&
+    typeof share.policy.expiresValue === 'number' &&
+    Number.isFinite(share.policy.expiresValue) &&
+    share.policy.expiresValue > 0
+  ) {
+    return createdAtMs + Math.trunc(share.policy.expiresValue) * 3_600_000;
+  }
+  return createdAtMs + expiresDays * 86_400_000;
+}
+
+export function isShareExpired(
+  share: {
+    createdAt: Date | string;
+    expiresDays: number;
+    policy?: Partial<
+      Pick<SharePolicyDto, 'expiresUnit' | 'expiresValue'>
+    > | null;
+  },
+  nowMs = Date.now(),
+) {
+  const expiresAtMs = resolveShareExpiresAtMs(share);
+  return expiresAtMs !== null && expiresAtMs <= nowMs;
 }
 
 export function normalizePolicyEmailAllowlist(emails: unknown) {
@@ -169,7 +256,7 @@ export function normalizePolicyEmailAllowlist(emails: unknown) {
       emails
         .filter((email): email is string => typeof email === 'string')
         .map((email) => email.trim().toLowerCase())
-        .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
+        .filter((email) => sharePolicyEmailPattern.test(email)),
     ),
   ];
 }

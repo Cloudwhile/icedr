@@ -33,7 +33,15 @@ export class WorkspacesController {
     @Body() dto: UpdateWorkspaceShareSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'share', 'manage');
-    return this.workspacesService.updateShareSettings(workspaceId, dto);
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'share',
+      'manage',
+    );
+    return this.workspacesService.updateShareSettings(
+      workspaceId,
+      dto,
+      session?.user?.id,
+    );
   }
 }

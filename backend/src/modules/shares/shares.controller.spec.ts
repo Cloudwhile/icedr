@@ -195,15 +195,29 @@ describe('SharesController', () => {
     expect(getShare).not.toHaveBeenCalled();
   });
 
-  it('requires an admin session before revoking shares', async () => {
+  it('requires share write permission and forwards actor access when revoking shares', async () => {
     const { controller, requireAdminSession, requirePermission, revokeShare } =
       createController();
+    requirePermission.mockResolvedValueOnce({
+      user: { id: 'user-admin', role: 'admin' },
+    });
 
     await controller.revokeShare('share-token', 'Bearer admin');
 
-    expect(requireAdminSession).toHaveBeenCalledWith('Bearer admin');
-    expect(requirePermission).not.toHaveBeenCalled();
-    expect(revokeShare).toHaveBeenCalledWith('share-token', {});
+    expect(requirePermission).toHaveBeenCalledWith(
+      'Bearer admin',
+      'share',
+      'write',
+    );
+    expect(requireAdminSession).not.toHaveBeenCalled();
+    expect(revokeShare).toHaveBeenCalledWith(
+      'share-token',
+      expect.objectContaining({ actorUserId: 'user-admin' }),
+      {
+        actorRole: 'admin',
+        actorUserId: 'user-admin',
+      },
+    );
   });
 
   it('scopes member share management lists to the current user', async () => {
@@ -240,12 +254,12 @@ describe('SharesController', () => {
     });
   });
 
-  it('does not revoke shares when admin session fails', async () => {
-    const { controller, requireAdminSession, revokeShare } = createController();
-    requireAdminSession.mockRejectedValueOnce(new ForbiddenException());
+  it('does not revoke shares when share write permission fails', async () => {
+    const { controller, requirePermission, revokeShare } = createController();
+    requirePermission.mockRejectedValueOnce(new ForbiddenException());
 
     await expect(
-      controller.revokeShare('share-token', 'Bearer member'),
+      controller.revokeShare('share-token', 'Bearer viewer'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(revokeShare).not.toHaveBeenCalled();
   });

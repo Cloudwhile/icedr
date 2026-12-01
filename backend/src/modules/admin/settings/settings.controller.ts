@@ -4,11 +4,14 @@ import {
   Delete,
   Get,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
+  Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
 import {
   UpdateOAuthSettingsDto,
@@ -23,6 +26,7 @@ import {
   SetupAuthorizationService,
 } from '../setup/setup-authorization.service';
 import { SetupOperationService } from '../setup/setup-operation.service';
+import { SetupRateLimitService } from '../setup/setup-rate-limit.service';
 
 @ApiTags('site')
 @Controller('site/settings')
@@ -53,8 +57,8 @@ export class SiteSettingsController {
     @Body() dto: UpdateSiteSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updateSiteSettings(dto);
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    return this.settingsService.updateSiteSettings(dto, actor?.user?.id);
   }
 
   @Get('translations')
@@ -68,8 +72,8 @@ export class SiteSettingsController {
     @Body() dto: UpsertTranslationBundleDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.upsertTranslationBundle(dto);
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    return this.settingsService.upsertTranslationBundle(dto, actor?.user?.id);
   }
 }
 
@@ -80,20 +84,39 @@ export class SetupController {
     private readonly settingsService: SettingsService,
     private readonly setupAuthorization: SetupAuthorizationService,
     private readonly setupOperation: SetupOperationService,
+    @Optional() private readonly setupRateLimit?: SetupRateLimitService,
   ) {}
 
   @Get('status')
-  getStatus(@Headers(setupTokenHeader) setupToken?: string) {
+  async getStatus(
+    @Headers(setupTokenHeader) setupToken?: string,
+    @Req() request?: Request,
+  ) {
+    if (this.setupRateLimit) {
+      await this.setupRateLimit.assertAllowed(request, {
+        action: 'setup:status:source',
+        limit: 60,
+        windowSeconds: 60,
+      });
+    }
     return this.settingsService.getSetupStatus(
       this.setupAuthorization.inspectToken(setupToken),
     );
   }
 
   @Post('verify-database')
-  verifyDatabase(
+  async verifyDatabase(
     @Body() dto: VerifyDatabaseDto,
     @Headers(setupTokenHeader) setupToken?: string,
+    @Req() request?: Request,
   ) {
+    if (this.setupRateLimit) {
+      await this.setupRateLimit.assertAllowed(request, {
+        action: 'setup:verify-database:source',
+        limit: 12,
+        windowSeconds: 900,
+      });
+    }
     this.setupAuthorization.requireToken(setupToken);
     return this.setupOperation.runExclusive('verify-database', dto, () =>
       this.settingsService.verifyDatabase(dto),
@@ -201,7 +224,7 @@ export class PasskeySettingsController {
     @Body() dto: UpdatePasskeySettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updatePasskeySettings(dto);
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    return this.settingsService.updatePasskeySettings(dto, actor?.user?.id);
   }
 }

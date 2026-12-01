@@ -156,7 +156,7 @@ describe('SettingsService setup status', () => {
     ['https://drive.example.com/path', 'drive.example.com'],
     ['https://drive.example.com?tenant=1', 'drive.example.com'],
     ['https://drive.example.com#fragment', 'drive.example.com'],
-    ['https://drive.example.com', 'example.com'],
+    ['https://drive.example.com', 'other.example.com'],
     ['https://drive.example.com', 'com'],
     ['ftp://drive.example.com', 'drive.example.com'],
   ])(
@@ -175,6 +175,28 @@ describe('SettingsService setup status', () => {
       expect(setSettings).not.toHaveBeenCalled();
     },
   );
+
+  it('allows a valid parent-domain registrable suffix RP ID per WebAuthn spec', async () => {
+    const setSettings = jest.fn((_parent, _meta, value) =>
+      Promise.resolve(value),
+    );
+    const repository = {
+      get: jest.fn(() =>
+        Promise.resolve({
+          origin: 'https://drive.example.com',
+          rpId: 'example.com',
+          rpName: 'ICEDR',
+        }),
+      ),
+      set: setSettings,
+    } as unknown as SettingsRepository;
+    const service = createSettingsService(repository);
+
+    await expect(service.updatePasskeySettings({})).resolves.toMatchObject({
+      origin: 'https://drive.example.com',
+      rpId: 'example.com',
+    });
+  });
 
   it.each([
     ['http://localhost:13000', 'localhost'],

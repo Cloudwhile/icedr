@@ -37,7 +37,7 @@ export class WorkspaceShareSettingsRepository {
     });
     if (row) return this.mapRow(row);
 
-    return this.upsert(workspaceId, {});
+    return this.createDefault(workspaceId);
   }
 
   async upsert(workspaceId: string, dto: UpdateWorkspaceShareSettingsDto) {

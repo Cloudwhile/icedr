@@ -6,6 +6,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer from 'nodemailer';
+import {
+  createRestrictedLookup,
+  isBlockedOutboundAddress,
+  isBlockedOutboundHostname,
+} from '../../../common/security/outbound-http-policy';
 import type { MailSettings } from '../settings/settings.dto';
 import { SettingsService } from '../settings/settings.service';
 
@@ -28,7 +33,7 @@ export class MailService {
       text: `${siteName} mail delivery is configured and ready.`,
       html: `<p>${safeSiteName} mail delivery is configured and ready.</p>`,
     });
-    return this.settingsService.markMailVerified();
+    return this.settingsService.markMailVerified(settings);
   }
 
   async assertReady(settings?: MailSettings) {
@@ -49,19 +54,23 @@ export class MailService {
     if (!this.settingsService.mailConfigured(settings)) {
       throw new ServiceUnavailableException('Mail delivery is not configured');
     }
+    this.assertAllowedMailHost(settings.host);
     try {
+      const production = Boolean(this.config.get<boolean>('app.production'));
       const transporter = nodemailer.createTransport({
         host: settings.host,
         port: settings.port,
         secure: settings.secure,
+        ...(!settings.secure && production ? { requireTLS: true } : {}),
         auth: {
           user: settings.username,
           pass: settings.password,
         },
+        lookup: createRestrictedLookup(),
         connectionTimeout: 2_000,
         greetingTimeout: 2_000,
         socketTimeout: 3_000,
-      });
+      } as nodemailer.TransportOptions);
       await transporter.verify();
     } catch (error) {
       this.logger.warn(
@@ -118,7 +127,7 @@ export class MailService {
 
   async sendSecurityNotification(input: {
     email: string;
-    event: 'login' | 'passkey-added' | 'passkey-removed';
+    event: 'login' | 'passkey-added' | 'passkey-removed' | 'password-changed';
     locale: 'en' | 'zh';
     occurredAt: string;
     deviceName: string;
@@ -159,17 +168,24 @@ export class MailService {
     if (!this.settingsService.mailConfigured(settings)) {
       throw new ServiceUnavailableException('Mail delivery is not configured');
     }
+    this.assertAllowedMailHost(settings.host);
 
     try {
+      const production = Boolean(this.config.get<boolean>('app.production'));
       const transporter = nodemailer.createTransport({
         host: settings.host,
         port: settings.port,
         secure: settings.secure,
+        ...(!settings.secure && production ? { requireTLS: true } : {}),
         auth: {
           user: settings.username,
           pass: settings.password,
         },
-      });
+        lookup: createRestrictedLookup(),
+        connectionTimeout: 5_000,
+        greetingTimeout: 5_000,
+        socketTimeout: 10_000,
+      } as nodemailer.TransportOptions);
       await transporter.sendMail({
         to: message.to,
         from: {
@@ -187,6 +203,19 @@ export class MailService {
       );
       throw new ServiceUnavailableException(
         'Mail delivery failed. Check SMTP settings and try again.',
+      );
+    }
+  }
+
+  private assertAllowedMailHost(host: string) {
+    const trimmed = host.trim();
+    if (
+      !trimmed ||
+      isBlockedOutboundHostname(trimmed) ||
+      isBlockedOutboundAddress(trimmed)
+    ) {
+      throw new BadRequestException(
+        'SMTP host points to a blocked internal or metadata address',
       );
     }
   }
@@ -290,7 +319,7 @@ export class MailService {
 
   private buildSecurityNotificationMessage(input: {
     siteName: string;
-    event: 'login' | 'passkey-added' | 'passkey-removed';
+    event: 'login' | 'passkey-added' | 'passkey-removed' | 'password-changed';
     locale: 'en' | 'zh';
     occurredAt: string;
     deviceName: string;
@@ -300,11 +329,13 @@ export class MailService {
       login: '账号刚刚完成登录',
       'passkey-added': '账号添加了新的 Passkey',
       'passkey-removed': '账号移除了 Passkey',
+      'password-changed': '账号密码已被重置',
     } as const;
     const enTitles = {
       login: 'A sign-in just completed',
       'passkey-added': 'A new Passkey was added',
       'passkey-removed': 'A Passkey was removed',
+      'password-changed': 'Your account password was changed',
     } as const;
     const title =
       input.locale === 'zh' ? zhTitles[input.event] : enTitles[input.event];

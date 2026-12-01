@@ -91,6 +91,14 @@ describe('OverviewService', () => {
       versionCount: 5,
     });
     expect(result.audit).toEqual(createAuditMetrics());
+    expect(prisma.fileNode.aggregate).toHaveBeenNthCalledWith(1, {
+      where: { kind: { not: 'folder' }, archivedAt: null },
+      _sum: { sizeBytes: true },
+    });
+    expect(prisma.fileNode.aggregate).toHaveBeenNthCalledWith(2, {
+      where: { kind: { not: 'folder' }, archivedAt: { not: null } },
+      _sum: { sizeBytes: true },
+    });
     expect(getOverviewMetrics).toHaveBeenCalledWith({
       scope: 'all',
       workspaceId: undefined,
