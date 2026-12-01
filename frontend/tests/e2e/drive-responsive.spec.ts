@@ -17,7 +17,7 @@ test.describe("responsive Drive workspace", () => {
     await expect(reportRow.getByRole("button", { name: reportFileName, exact: true })).toBeVisible();
     await expect(reportRow.locator(".drive-file-meta-text")).toBeVisible();
     await expect(reportRow.locator(".drive-file-meta-text")).toContainText("Document");
-    await expect(reportRow.locator(".drive-file-meta-text")).toContainText("KB");
+    await expect(reportRow.locator(".drive-file-meta-text")).toContainText("KiB");
     await expectNoHorizontalOverflow(page);
 
     await reportRow.focus();

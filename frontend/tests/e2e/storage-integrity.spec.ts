@@ -88,8 +88,8 @@ test("runs a targeted task, cancels polling, acknowledges a finding, and retries
   await expect(objectKey).toHaveAttribute("title", "objects/archive.bin");
   await expect(page.getByText("sha256:expected")).toBeVisible();
   await expect(page.getByText("sha256:actual")).toBeVisible();
-  await expect(page.getByTestId("integrity-expected-size")).toHaveText("1 KB");
-  await expect(page.getByTestId("integrity-actual-size")).toHaveText("2 KB");
+  await expect(page.getByTestId("integrity-expected-size")).toHaveText("1 KiB");
+  await expect(page.getByTestId("integrity-actual-size")).toHaveText("2 KiB");
   await expect(page.getByRole("button", { name: /delete/i })).toHaveCount(0);
 
   const acknowledge = page.getByRole("button", {

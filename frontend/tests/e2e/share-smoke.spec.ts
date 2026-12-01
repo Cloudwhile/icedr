@@ -121,11 +121,13 @@ test("share account expiry clears the token and preserves the login return locat
   await page.getByRole("menuitem", { name: "Download" }).click();
   await page.getByRole("button", { name: "Use current account" }).click();
 
-  await expect(page).toHaveURL(`/login?next=${encodeURIComponent(returnPath)}`);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem("icedr_post_login_redirect"))).toBe(returnPath);
   expect(await page.evaluate(() => localStorage.getItem("icedr.auth.token"))).toBeNull();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await page.reload();
-  await expect(page).toHaveURL(`/login?next=${encodeURIComponent(returnPath)}`);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem("icedr_post_login_redirect"))).toBe(returnPath);
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
