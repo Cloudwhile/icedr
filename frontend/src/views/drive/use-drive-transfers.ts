@@ -136,6 +136,7 @@ export function useDriveTransfers({
   const uploadRecoveryPersistRef = useRef(new Map<string, { progress: number; status: TransferTaskStatus; updatedAt: number }>());
   const uploadRecoveryScopeGenerationRef = useRef(0);
   const uploadRecoverySelectionRef = useRef<UploadRecoveryDescriptor | null>(null);
+  const uploadRecoverySelectionQueueRef = useRef<UploadRecoveryDescriptor[]>([]);
   const uploadTaskMetaRef = useRef(new Map<string, UploadTaskMeta>());
   const uploadTasksRef = useRef(new Map<string, UploadDriveFileTask>());
   const uploadOwnerUserIdRef = useRef(uploadOwnerUserId);
@@ -727,12 +728,35 @@ export function useDriveTransfers({
     return attachUploadPromise(task.start(), task, taskMeta, draftId);
   };
   const pauseUploadTransfer = (id: string) => uploadTasksRef.current.get(id)?.pause();
-  const requestUploadRecoveryFile = (descriptor: UploadRecoveryDescriptor) => {
+  const openRecoveryFilePicker = (descriptor: UploadRecoveryDescriptor) => {
     uploadRecoverySelectionRef.current = descriptor;
     if (uploadInputRef.current) {
       uploadInputRef.current.multiple = false;
       uploadInputRef.current.click();
     }
+  };
+  const drainNextRecoverySelection = () => {
+    while (uploadRecoverySelectionQueueRef.current.length > 0) {
+      const next = uploadRecoverySelectionQueueRef.current.shift()!;
+      if (uploadRecoveryDescriptorsRef.current.has(next.transferId)) {
+        openRecoveryFilePicker(next);
+        return;
+      }
+    }
+  };
+  const requestUploadRecoveryFile = (descriptor: UploadRecoveryDescriptor) => {
+    const active = uploadRecoverySelectionRef.current;
+    if (active && active.transferId !== descriptor.transferId) {
+      if (
+        !uploadRecoverySelectionQueueRef.current.some(
+          (queued) => queued.transferId === descriptor.transferId,
+        )
+      ) {
+        uploadRecoverySelectionQueueRef.current.push(descriptor);
+      }
+      return;
+    }
+    openRecoveryFilePicker(descriptor);
   };
   const resumeUploadTransfer = (id: string) => {
     const task = uploadTasksRef.current.get(id);
@@ -843,6 +867,7 @@ export function useDriveTransfers({
   };
   const triggerUpload = () => {
     uploadRecoverySelectionRef.current = null;
+    uploadRecoverySelectionQueueRef.current = [];
     if (uploadInputRef.current) {
       uploadInputRef.current.multiple = true;
       uploadInputRef.current.click();
@@ -935,7 +960,10 @@ export function useDriveTransfers({
     input.value = "";
     input.multiple = true;
     if (recoveryDescriptor) {
-      if (selectedFiles.length === 0) return;
+      if (selectedFiles.length === 0) {
+        uploadRecoverySelectionQueueRef.current = [];
+        return;
+      }
       const file = selectedFiles[0];
       if (
         selectedFiles.length !== 1 ||
@@ -948,10 +976,12 @@ export function useDriveTransfers({
         removeUploadRecovery(recoveryDescriptor);
         removeUploadTelemetryRows(recoveryDescriptor.transferId);
         showFeedback(t("upload.recoveryUnavailable"), "error");
+        drainNextRecoverySelection();
         return;
       }
       if (!(await matchesUploadRecoveryFile(recoveryDescriptor, file))) {
         showFeedback(t("upload.recoveryFileMismatch"), "error");
+        drainNextRecoverySelection();
         return;
       }
       const latestUsage = await fetchLatestStorageUsage(
@@ -971,6 +1001,7 @@ export function useDriveTransfers({
           recoveryDescriptor,
         },
       );
+      drainNextRecoverySelection();
       return;
     }
     await uploadDroppedFiles(selectedFiles);

@@ -25,6 +25,7 @@ import { createDriveThemeVariables } from "@/features/file/theme-tokens";
 import { copyTextToClipboard, createShareUrl } from "@/features/file/actions";
 import { canOpenFilePreview, getDefaultFileOpenWith, getFileOpenWithOptions, getFileOpenWithStorageKey, type FileOpenWithApp } from "@/features/file/open-with";
 import { clearStoredAuthToken, defaultPublicSiteSettings, fetchFileNode, fetchFileNodesByState, fetchPublicSiteSettings, fetchWorkspaces, fetchWorkspaceShareSettings, getDriveApiErrorMessage, logoutLocalUser, resolvePublicSiteName, type AuthUser, type DriveSpaceScope, type PublicSiteSettings, type WorkspaceResponse, type WorkspaceShareSettings } from "@/lib/drive-api";
+import { safeSetLocalStorage } from "@/lib/safe-storage";
 import { mapFileNodeToDriveItem } from "@/features/file/mappers";
 import { DriveShareDialog } from "./drive-share-dialog";
 import { fetchRegisteredSharesForWorkspace, revokeRegisteredShare, type RegisteredShare } from "@/features/share/registry";
@@ -125,7 +126,9 @@ export function DriveWorkbench({
   const [transfersAttentionRequestKey, setTransfersAttentionRequestKey] = useState(0);
   const spaceSwitchRequestRef = useRef(0);
   const bootLoadingStartedRef = useRef(0);
-  const initialPreviewOpenedRef = useRef(false);
+  const initialPreviewOpenedRef = useRef<string | null>(null);
+  const serverSearchActiveRef = useRef(false);
+  const retrySearchRef = useRef<() => void>(() => undefined);
   const workspaceIdRef = useRef<string | null>(null);
   const spaceScopeRef = useRef<DriveSpaceScope>("workspace");
   const registeredSharesRef = useRef<RegisteredShare[]>([]);
@@ -270,9 +273,27 @@ export function DriveWorkbench({
     registeredSharesRef.current = registeredShares;
   }, [registeredShares]);
   useEffect(() => {
-    if (!initialPreviewItemId || initialPreviewOpenedRef.current || bootLoading) return;
+    serverSearchActiveRef.current = serverSearchActive;
+  }, [serverSearchActive]);
+  useEffect(() => {
+    retrySearchRef.current = retrySearch;
+  }, [retrySearch]);
+  useEffect(() => {
+    if (!initialPreviewItemId) {
+      const previousPreviewId = initialPreviewOpenedRef.current;
+      if (previousPreviewId) {
+        initialPreviewOpenedRef.current = null;
+        setPreviewState((current) =>
+          current?.itemId === previousPreviewId ? null : current,
+        );
+      }
+      return;
+    }
+    if (initialPreviewOpenedRef.current === initialPreviewItemId || bootLoading) {
+      return;
+    }
     let cancelled = false;
-    initialPreviewOpenedRef.current = true;
+    let settled = false;
 
     const openInitialPreview = async () => {
       const knownItem = findDriveItem(initialPreviewItemId, allKnownItems);
@@ -281,6 +302,8 @@ export function DriveWorkbench({
         .catch(() => null);
 
       if (cancelled) return;
+      settled = true;
+      initialPreviewOpenedRef.current = initialPreviewItemId;
 
       if (!targetItem) {
         showAppToast({
@@ -317,6 +340,9 @@ export function DriveWorkbench({
 
     return () => {
       cancelled = true;
+      if (!settled && initialPreviewOpenedRef.current === initialPreviewItemId) {
+        initialPreviewOpenedRef.current = null;
+      }
     };
   }, [allKnownItems, bootLoading, initialPreviewItemId, router, t]);
   useEffect(() => {
@@ -359,6 +385,9 @@ export function DriveWorkbench({
       setArchivedItems(withShareFlags(archivedNodes.map(mapFileNodeToDriveItem), latestShares));
       driveItemsContextRef.current = targetContext;
       setFilesError(null);
+      if (stale && serverSearchActiveRef.current) {
+        retrySearchRef.current();
+      }
     }, (error) => {
       if (!stale) {
         setDriveItems([]);
@@ -768,7 +797,7 @@ export function DriveWorkbench({
       return;
     }
     if (remember) {
-      window.localStorage.setItem(getFileOpenWithStorageKey(openWithDialogItem), value);
+      safeSetLocalStorage(getFileOpenWithStorageKey(openWithDialogItem), value);
       showFeedback(t("preview.saved"), "success");
     }
     setPreviewState({ itemId: openWithDialogItem.id, openWith: value });
@@ -846,9 +875,18 @@ export function DriveWorkbench({
     onMove: (items, folderId) => void moveItemsToFolder(items, folderId),
     onUpload: (files, folderId) => void uploadDroppedFiles(files, folderId, driveItems.filter((item) => item.parentId === folderId)).catch((error) => showFeedback(getApiFeedback(error, "app.uploadFailed"), "error")),
   });
+  const isFileDragOver = dropHandlers["data-drive-file-drag-over"] === "true";
   const collectionEmpty = !workspaceBusy && activeModule === "drive" && filteredFiles.length === 0 && !query.trim() && !hasSearchFilters;
 
   return <div {...dropHandlers} className="drive-shell" data-theme={themeMode} style={createDriveThemeVariables(palette) as React.CSSProperties}>
+      {isFileDragOver ? (
+        <div className="drive-file-drop-overlay" aria-live="polite">
+          <div className="drive-file-drop-overlay-card">
+            <LocalIcon name="upload" size={24} />
+            <strong>{t("app.upload")}</strong>
+          </div>
+        </div>
+      ) : null}
       <a className="drive-skip-link" href="#drive-main-content">{t("app.skipToMain")}</a>
       <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
 

@@ -1,5 +1,6 @@
 import { findDriveItem, getItemKind, type DriveItem, type DriveUserNav, type ThemePreference } from "@/features/file/model";
 import { getDefaultFileOpenWith, getFileOpenWithOptions, getFileOpenWithStorageKey, type FileOpenWithApp } from "@/features/file/open-with";
+import { safeGetLocalStorage } from "@/lib/safe-storage";
 import type { WorkspaceResponse, DriveSpaceScope } from "@/lib/drive-api";
 import type { useTranslations } from "@/i18n/react";
 import type { RegisteredShare } from "@/features/share/registry";
@@ -14,8 +15,7 @@ export function withShareFlags(items: DriveItem[], shares: RegisteredShare[]) {
 }
 
 export function getRememberedFileOpenWith(item: DriveItem) {
-  if (typeof window === "undefined") return null;
-  const remembered = window.localStorage.getItem(getFileOpenWithStorageKey(item));
+  const remembered = safeGetLocalStorage(getFileOpenWithStorageKey(item));
   if (!remembered) return null;
   return getFileOpenWithOptions(item).some((option) => option.value === remembered)
     ? remembered as FileOpenWithApp

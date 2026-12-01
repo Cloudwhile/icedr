@@ -325,15 +325,24 @@ export function ShareAuthDialog({
               </MotionPresence>
 
               <MotionPresence show={stage === "waiting"} preset="surface">
-                <AuthStatusNotice
-                  palette={palette}
-                  status={{
-                    message: t("share.preparing", {
-                      seconds: remaining,
-                    }),
-                    tone: "info",
-                  }}
-                />
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <AuthStatusNotice
+                    live="off"
+                    palette={palette}
+                    role="timer"
+                    status={{
+                      message: t("share.preparing", {
+                        seconds: remaining,
+                      }),
+                      tone: "info",
+                    }}
+                  />
+                  {remaining === 10 || remaining === 5 || remaining === 1 ? (
+                    <span className="icedr-sr-only" aria-live="polite" role="status">
+                      {t("share.preparing", { seconds: remaining })}
+                    </span>
+                  ) : null}
+                </div>
               </MotionPresence>
 
               <MotionPresence show={stage === "download"} preset="surface">
@@ -349,7 +358,13 @@ export function ShareAuthDialog({
                       tone: "success",
                     }}
                   />
-                  <AuthPrimaryButton icon={action === "download" ? "download" : "visible"} palette={palette} onClick={onComplete}>
+                  <AuthPrimaryButton
+                    busy={busy}
+                    disabled={busy}
+                    icon={action === "download" ? "download" : "visible"}
+                    palette={palette}
+                    onClick={onComplete}
+                  >
                     {actionLabel}
                   </AuthPrimaryButton>
                 </div>

@@ -90,7 +90,7 @@
   gap: 14px;
   min-width: 0;
   position: sticky;
-  top: 104px;
+  top: var(--space-4);
 }
 
 .drive-system-side-card {
@@ -323,7 +323,7 @@
   min-width: 0;
   padding: 12px;
   position: sticky;
-  top: 104px;
+  top: var(--space-4);
 }
 
 .drive-system-settings-nav a {

@@ -16,7 +16,7 @@ import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
 import { canOpenFilePreview } from "@/features/file/open-with";
 import { usePreviewLifecycle } from "@/features/file/use-preview-lifecycle";
 import { formatShareEmailCooldownMessage, resolveShareEmailAccessError, type ShareEmailAccessAction, type ShareEmailAccessCooldown } from "@/features/share/email-access-errors";
-import { createShareAccountAccessSession, fetchCurrentUser, getDriveApiErrorMessage, isAuthExpiredApiError, resolvePublicSiteName, sendShareEmailCode, verifyShareEmailCode, type AuthUser, type PublicSiteSettings, type ShareAccessSession } from "@/lib/drive-api";
+import { createShareAccountAccessSession, createShareAnonymousAccessSession, fetchCurrentUser, getDriveApiErrorMessage, isAuthExpiredApiError, resolvePublicSiteName, sendShareEmailCode, verifyShareEmailCode, type AuthUser, type PublicSiteSettings, type ShareAccessSession } from "@/lib/drive-api";
 import { ThemeActions } from "./drive-shell";
 import { ItemIcon, LocalIcon, ToolButton } from "./drive-primitives";
 import { collectShareDescendants, fetchRegisteredShare, getRegisteredShareParent, getShareItems, getVisibleRegisteredShareItems, type RegisteredShare, type RegisteredShareItem } from "@/features/share/registry";
@@ -175,10 +175,14 @@ export function ExternalShareStandalone({
     : collection
       ? formatFileSize(sumDriveItemSizes(collection.rootItems, sourceItems), locale)
       : "--";
-  const expiresLabel = registeredShare ? t("share.expiryValue", {
-    count: registeredShare.expiresDays,
-    unit: t("share.units.days")
-  }) : t("share.unavailable");
+  const expiresLabel = registeredShare
+    ? registeredShare.expiresDays === 0
+      ? t("share.permanent")
+      : t("share.expiryValue", {
+          count: registeredShare.expiresDays,
+          unit: t("share.units.days"),
+        })
+    : t("share.unavailable");
   const refreshRegisteredShare = useCallback(async (accessSessionId: string) => {
     const share = await fetchRegisteredShare(token, accessSessionId);
     setSourceItems(share?.items?.map(item => mapRegisteredShareItemToDriveItem(item, share)) ?? []);
@@ -232,7 +236,7 @@ export function ExternalShareStandalone({
     setLoadRevision((revision) => revision + 1);
   }, []);
   return <div className="external-share-root" style={{
-    minHeight: "100vh",
+    minHeight: "100dvh",
     background: "transparent",
     color: palette.ink,
     fontSize: "var(--text-ui-base)",
@@ -288,6 +292,7 @@ function ExternalSharePreview({
   const [emailStatus, setEmailStatus] = useState<EmailAccessStatus | null>(null);
   const [emailCooldowns, setEmailCooldowns] = useState<Partial<Record<ShareEmailAccessAction, ShareEmailAccessCooldown>>>({});
   const [remaining, setRemaining] = useState(0);
+  const [waitUntilMs, setWaitUntilMs] = useState<number | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [accessItem, setAccessItem] = useState<DriveItem | null>(null);
   const [accessAction, setAccessAction] = useState<VisitorAccessAction>("download");
@@ -297,6 +302,8 @@ function ExternalSharePreview({
   const [accessSession, setAccessSession] = useState<ShareAccessSession | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const actionBusyRef = useRef(false);
   const refreshingAccessSessionId = useRef<string | null>(null);
   const [preview, setPreview] = useState<{
     item: DriveItem;
@@ -321,27 +328,55 @@ function ExternalSharePreview({
       }
     : emailStatus;
   const accessSessionRequired = getShareAccessRequired(registeredShare);
+  const requiresEmailVerification = registeredShare.downloadPolicy?.requiresEmailVerification ?? Boolean(registeredShare.policy.allowedDomain);
   const contentLocked = isShareContentLocked(registeredShare);
   const primaryAccessItem = getPrimaryShareAccessItem(visibleItems, sourceItems, registeredShare);
   const primaryAccessAction: VisitorAccessAction | null = registeredShare.allowDownload ? "download" : registeredShare.allowPreview ? "preview" : null;
   const visibleListRef = useMotionStagger<HTMLDivElement>([folderId]);
+  const showVisitorFeedback = useCallback((nextFeedback: ExternalShareFeedback) => {
+    setFeedback(nextFeedback);
+    if (nextFeedback.tone === "error") {
+      showAppToast({
+        dedupeKey: `external-share-error:${nextFeedback.message}`,
+        duration: 6000,
+        title: nextFeedback.message,
+        tone: "error",
+      });
+    }
+  }, []);
+  const computeRemainingSeconds = (session: ShareAccessSession) => {
+    const availableAtMs = Date.parse(session.availableAt);
+    if (Number.isFinite(availableAtMs)) {
+      return {
+        seconds: Math.max(0, Math.ceil((availableAtMs - Date.now()) / 1000)),
+        targetMs: availableAtMs,
+      };
+    }
+    const seconds = Math.max(0, Math.ceil(session.waitSeconds));
+    return {
+      seconds,
+      targetMs: Date.now() + seconds * 1000,
+    };
+  };
   useEffect(() => {
     if (stage !== "waiting") return;
-    const id = window.setInterval(() => {
-      setRemaining(value => {
-        if (value <= 1) {
-          window.clearInterval(id);
-          setStage("download");
-          return 0;
-        }
-        return value - 1;
-      });
-    }, 1000);
+    const targetMs = waitUntilMs ?? Date.now();
+    const syncRemaining = () => {
+      const nextSeconds = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setRemaining(nextSeconds);
+      if (nextSeconds <= 0) {
+        setWaitUntilMs(null);
+        setStage("download");
+      }
+    };
+    syncRemaining();
+    const id = window.setInterval(syncRemaining, 500);
     return () => window.clearInterval(id);
-  }, [stage]);
+  }, [stage, waitUntilMs]);
   useEffect(() => {
     if (!feedback) return;
-    const timer = window.setTimeout(() => setFeedback(null), 2200);
+    const delayMs = feedback.tone === "error" ? 6500 : 3500;
+    const timer = window.setTimeout(() => setFeedback(null), delayMs);
     return () => window.clearTimeout(timer);
   }, [feedback]);
   const hasEmailCooldown = Boolean(emailCooldowns.send || emailCooldowns.verify);
@@ -381,16 +416,16 @@ function ExternalSharePreview({
       const refreshedShare = await onRefreshShare(accessSessionId);
       if (!refreshedShare || isShareContentLocked(refreshedShare)) {
         refreshingAccessSessionId.current = null;
-        setFeedback({ message: t("share.unavailable"), tone: "error" });
+        showVisitorFeedback({ message: t("share.unavailable"), tone: "error" });
       }
     } catch (error) {
       refreshingAccessSessionId.current = null;
-      setFeedback({
+      showVisitorFeedback({
         message: getDriveApiErrorMessage(error, t, { fallbackKey: "share.unavailable", scope: "share" }),
         tone: "error",
       });
     }
-  }, [accessSessionId, onRefreshShare, remaining, t]);
+  }, [accessSessionId, onRefreshShare, remaining, showVisitorFeedback, t]);
   useEffect(() => {
     if (!contentLocked || !accessSessionId || remaining > 0) return;
     const timer = window.setTimeout(() => {
@@ -426,11 +461,13 @@ function ExternalSharePreview({
     setAuthBusy(true);
     setEmailStatus(null);
     void verifyShareEmailCode(registeredShare.token, normalizedEmail, value).then(session => {
+      const waitInfo = computeRemainingSeconds(session);
       setAccessSessionId(session.sessionId);
       setAccessSession(session);
       setVisitorLevel("email");
       setEmailCooldowns({});
-      setRemaining(session.waitSeconds);
+      setRemaining(waitInfo.seconds);
+      setWaitUntilMs(waitInfo.seconds > 0 ? waitInfo.targetMs : null);
       setStage("verified");
     }).catch((error) => {
       const result = resolveShareEmailAccessError(error, "verify", t);
@@ -456,15 +493,65 @@ function ExternalSharePreview({
   const redirectToLogin = () => {
     router.replace(`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`);
   };
+  const executeVisitorAction = (
+    targetItem: DriveItem | null,
+    targetAction: VisitorAccessAction,
+    sessionIdOverride: string | null = accessSessionId,
+  ) => {
+    if (actionBusyRef.current) return;
+    if (!targetItem) {
+      setAuthOpen(false);
+      void refreshShareContent();
+      return;
+    }
+    if (targetAction === "preview" && !canOpenFilePreview(targetItem)) {
+      showAppToast({
+        dedupeKey: `share-preview-no-artifact-${registeredShare.token}-${targetItem.id}`,
+        title: t("preview.noArtifact"),
+        tone: "info",
+      });
+      setAuthOpen(false);
+      return;
+    }
+    const actionPromise = targetAction === "download" ? prepareDownload({
+      key: createDownloadPreparationKey(JSON.stringify(["share", registeredShare.token, sessionIdOverride ?? null]), [targetItem.id]),
+      label: t("app.preparingDownload", { name: targetItem.name }),
+    }, () => downloadSharedDriveItem(registeredShare.token, targetItem, sessionIdOverride ?? undefined))?.then(() => {
+      showVisitorFeedback({ message: t("app.downloaded"), tone: "success" });
+    }) : createSharedPreviewIntent(registeredShare.token, targetItem.id, sessionIdOverride ?? undefined).then(intent => {
+      setPreview({
+        item: targetItem,
+        intent
+      });
+    });
+    if (!actionPromise) return;
+    actionBusyRef.current = true;
+    setActionBusy(true);
+    void actionPromise
+      .then(() => setAuthOpen(false))
+      .catch((error) => {
+        showVisitorFeedback({
+          message: getDriveApiErrorMessage(error, t, {
+            fallbackKey: targetAction === "download" ? "share.downloadFailed" : "preview.notConfigured",
+            scope: "share",
+          }),
+          tone: "error",
+        });
+      })
+      .finally(() => {
+        actionBusyRef.current = false;
+        setActionBusy(false);
+      });
+  };
   const requestVisitorAction = (item: DriveItem | null, action: VisitorAccessAction) => {
     if (item && action === "download" && !registeredShare.allowDownload) {
-      setFeedback({ message: t("share.downloadBlocked"), tone: "error" });
+      showVisitorFeedback({ message: t("share.downloadBlocked"), tone: "error" });
       return;
     }
     if (item && action === "preview" && !registeredShare.allowPreview) {
       showAppToast({
         dedupeKey: `share-preview-blocked-${registeredShare.token}-${item.id}`,
-        title: t("preview.noArtifact"),
+        title: t("share.previewBlocked"),
         tone: "info",
       });
       return;
@@ -479,16 +566,59 @@ function ExternalSharePreview({
     }
     setAccessItem(item);
     setAccessAction(action);
-    if (stage === "download" || (Boolean(accessSessionId) && remaining <= 0)) {
+    if (!accessSessionRequired) {
+      setVisitorLevel("anonymous");
+      setRemaining(0);
+      setWaitUntilMs(null);
       setStage("download");
+      executeVisitorAction(item, action, null);
+      return;
+    }
+    if (Boolean(accessSessionId) && remaining <= 0) {
+      setStage("download");
+      executeVisitorAction(item, action, accessSessionId);
+      return;
+    }
+    if (Boolean(accessSessionId) && remaining > 0) {
+      setStage("waiting");
       setAuthOpen(true);
       return;
     }
-    if (!accessSessionRequired) {
-      setAuthOpen(true);
-      setVisitorLevel("anonymous");
-      setRemaining(0);
-      setStage("download");
+    if (!requiresEmailVerification) {
+      if (authBusy) return;
+      setAuthBusy(true);
+      const startSession = currentUser
+        ? createShareAccountAccessSession(registeredShare.token).then((session) => ({
+            level: "ica" as VisitorLevel,
+            session,
+          }))
+        : createShareAnonymousAccessSession(registeredShare.token).then((session) => ({
+            level: "anonymous" as VisitorLevel,
+            session,
+          }));
+      void startSession
+        .then(({ level, session }) => {
+          const waitInfo = computeRemainingSeconds(session);
+          setAccessSessionId(session.sessionId);
+          setAccessSession(session);
+          setVisitorLevel(level);
+          setRemaining(waitInfo.seconds);
+          setWaitUntilMs(waitInfo.seconds > 0 ? waitInfo.targetMs : null);
+          if (waitInfo.seconds > 0) {
+            setStage("waiting");
+            setAuthOpen(true);
+          } else {
+            setStage("download");
+            executeVisitorAction(item, action, session.sessionId);
+          }
+        })
+        .catch((error) => {
+          showVisitorFeedback({
+            message: getDriveApiErrorMessage(error, t, { fallbackKey: "share.unavailable", scope: "share" }),
+            tone: "error",
+          });
+        })
+        .finally(() => setAuthBusy(false));
       return;
     }
     setAuthOpen(true);
@@ -496,6 +626,7 @@ function ExternalSharePreview({
     setEmailStatus(null);
     if (!accessSessionId) setAccessSession(null);
     setRemaining(experience.waitSeconds);
+    setWaitUntilMs(null);
     const nextAuthMethod: AuthMethod = currentUser ? "account" : "email";
     setAuthMethod(nextAuthMethod);
     setStage(nextAuthMethod === "account" ? "choose" : "email");
@@ -509,14 +640,16 @@ function ExternalSharePreview({
     const requestToken = getStoredAuthToken();
     void createShareAccountAccessSession(registeredShare.token).then(session => {
       if (getStoredAuthToken() !== requestToken) return;
+      const waitInfo = computeRemainingSeconds(session);
       setAccessSessionId(session.sessionId);
       setAccessSession(session);
       setVisitorLevel("ica");
       setEmail(currentUser.email);
       setEmailStatus(null);
       setEmailCooldowns({});
-      setRemaining(session.waitSeconds);
-      setStage(session.waitSeconds > 0 ? "verified" : "download");
+      setRemaining(waitInfo.seconds);
+      setWaitUntilMs(waitInfo.seconds > 0 ? waitInfo.targetMs : null);
+      setStage(waitInfo.seconds > 0 ? "verified" : "download");
     }).catch((error) => {
       if (isAuthExpiredApiError(error)) {
         const currentToken = getStoredAuthToken();
@@ -530,7 +663,7 @@ function ExternalSharePreview({
         redirectToLogin();
         return;
       }
-      setFeedback({
+      showVisitorFeedback({
         message: getDriveApiErrorMessage(error, t, { fallbackKey: "share.icaUnavailable", scope: "share" }),
         tone: "error",
       });
@@ -544,51 +677,25 @@ function ExternalSharePreview({
     setAccessSession(null);
     setVisitorLevel("anonymous");
     setRemaining(0);
+    setWaitUntilMs(null);
     setStage(method === "email" ? "email" : "choose");
   };
   const continueToDownload = () => {
     const currentWait = remaining;
     setRemaining(currentWait);
-    setStage(currentWait > 0 ? "waiting" : "download");
+    if (currentWait > 0) {
+      setWaitUntilMs((current) => current ?? Date.now() + currentWait * 1000);
+      setStage("waiting");
+    } else {
+      setWaitUntilMs(null);
+      setStage("download");
+    }
   };
   const completeVisitorAction = () => {
-    if (!accessItem) {
-      setAuthOpen(false);
-      void refreshShareContent();
-      return;
-    }
-    if (accessAction === "preview" && !canOpenFilePreview(accessItem)) {
-      showAppToast({
-        dedupeKey: `share-preview-no-artifact-${registeredShare.token}-${accessItem.id}`,
-        title: t("preview.noArtifact"),
-        tone: "info",
-      });
-      setAuthOpen(false);
-      return;
-    }
-    const actionPromise = accessAction === "download" ? prepareDownload({
-      key: createDownloadPreparationKey(JSON.stringify(["share", registeredShare.token, accessSessionId ?? null]), [accessItem.id]),
-      label: t("app.preparingDownload", { name: accessItem.name }),
-    }, () => downloadSharedDriveItem(registeredShare.token, accessItem, accessSessionId ?? undefined))?.then(() => {
-      setFeedback({ message: t("app.downloaded"), tone: "success" });
-    }) : createSharedPreviewIntent(registeredShare.token, accessItem.id, accessSessionId ?? undefined).then(intent => {
-      setPreview({
-        item: accessItem,
-        intent
-      });
-    });
-    if (!actionPromise) return;
-    void actionPromise.then(() => setAuthOpen(false)).catch((error) => {
-      setFeedback({
-        message: getDriveApiErrorMessage(error, t, {
-          fallbackKey: accessAction === "download" ? "share.downloadFailed" : "preview.notConfigured",
-          scope: "share",
-        }),
-        tone: "error",
-      });
-    });
+    executeVisitorAction(accessItem, accessAction, accessSessionId);
   };
   const hasCustomLogo = Boolean(siteSettings.authLogoDataUrl);
+  const canStartPrimaryAccess = Boolean((primaryAccessItem && primaryAccessAction) || contentLocked);
   const onStartPrimaryAccess = primaryAccessItem && primaryAccessAction
     ? () => requestVisitorAction(primaryAccessItem, primaryAccessAction)
     : contentLocked
@@ -604,7 +711,7 @@ function ExternalSharePreview({
     : verified || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
 
   return <div className="external-share-preview" style={{
-    minHeight: "100vh"
+    minHeight: "100dvh"
   }}>
       <header className="icedr-r-padding-inline external-share-topbar" style={{
       "--r-padding-inline-base": "16px",
@@ -645,7 +752,7 @@ function ExternalSharePreview({
       "--r-padding-inline-base": "12px",
       "--r-padding-inline-md": "24px",
       paddingBlock: "26px",
-      minHeight: "calc(100vh - 56px)"
+      minHeight: "calc(100dvh - 56px)"
     } as React.CSSProperties}>
         <main id="main-content" className="external-share-main-column" style={{
         display: "flex",
@@ -658,7 +765,7 @@ function ExternalSharePreview({
             <section className="external-share-access">
               <p>{accessBannerMessage}</p>
               <ActionButton
-                disabled={!onStartPrimaryAccess}
+                disabled={!canStartPrimaryAccess}
                 icon={<LocalIcon name={registeredShare.allowDownload ? "download" : "visible"} size={17} />}
                 onClick={onStartPrimaryAccess}
                 palette={palette}
@@ -682,7 +789,7 @@ function ExternalSharePreview({
         />
       </div>
 
-      <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
+      <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy || actionBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
       <SharePreviewDialog accessSessionId={accessSessionId} onClose={() => setPreview(null)} open={Boolean(preview)} palette={palette} preview={preview} locale={locale} shareToken={registeredShare.token} />
       {feedback ? <div aria-live={feedback.tone === "error" ? "assertive" : "polite"} className="external-share-feedback" data-tone={feedback.tone} role={feedback.tone === "error" ? "alert" : "status"}>
           <span className="external-share-feedback-icon" aria-hidden="true">

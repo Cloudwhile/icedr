@@ -19,7 +19,7 @@
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xl);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
+  line-height: 1.25;
   margin: 0;
   overflow-wrap: anywhere;
 }

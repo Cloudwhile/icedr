@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { EChart, type EChartOption } from "@/components/ui/e-chart";
 import { MotionList } from "@/components/ui/motion";
 import { ProgressMeter } from "@/components/ui/progress-meter";
@@ -59,6 +60,7 @@ export function TransfersModule({
   const t = useTranslations();
   const locale = useLocale() as Locale;
   const [statusFilter, setStatusFilter] = useState<TransferFilter>("all");
+  const [confirmClearFinished, setConfirmClearFinished] = useState(false);
   const attentionTabRef = useRef<HTMLButtonElement | null>(null);
   const [uploadPreferences, setUploadPreferences] = useState(readUploadPreferences);
   const uploadSettingsDescriptionId = useId();
@@ -171,7 +173,7 @@ export function TransfersModule({
             {finishedRows.length > 0 && onDeleteTransfer ? (
               <ToolButton
                 label={t("transfers.clearFinished")}
-                onClick={() => finishedRows.forEach((row) => onDeleteTransfer(row.id))}
+                onClick={() => setConfirmClearFinished(true)}
                 palette={palette}
                 showLabel
                 size="sm"
@@ -284,7 +286,7 @@ export function TransfersModule({
             </div>
           </section>
           <section className="drive-module-side-card">
-            <ModulePanelHeader icon="activity" title={t("transfers.realtimeSpeed")} compact trailing={<strong className="drive-transfer-side-value">{formatFileSize(totalSpeed || null, locale)}/s</strong>} />
+            <ModulePanelHeader icon="activity" title={t("transfers.realtimeSpeed")} compact trailing={<strong className="drive-transfer-side-value">{t("transfers.speedValue", { speed: formatFileSize(totalSpeed || null, locale) })}</strong>} />
             <div className="drive-speed-card">
               <div className="drive-speed-legend">
                 <span className="drive-speed-dot" aria-hidden="true" />
@@ -312,6 +314,20 @@ export function TransfersModule({
           </section>
         </aside>
       </section>
+      <ConfirmationDialog
+        confirmLabel={t("transfers.clearFinished")}
+        description={t("transfers.clearFinished")}
+        icon="trash"
+        onClose={() => setConfirmClearFinished(false)}
+        onConfirm={() => {
+          setConfirmClearFinished(false);
+          finishedRows.forEach((row) => onDeleteTransfer?.(row.id));
+        }}
+        open={confirmClearFinished && finishedRows.length > 0 && Boolean(onDeleteTransfer)}
+        palette={palette}
+        title={t("transfers.clearFinished")}
+        tone="danger"
+      />
     </div>
   );
 }
@@ -349,29 +365,33 @@ function TransferSectionTable({
         <StatusPill palette={palette}>{section.rows.length}</StatusPill>
       </header>
       <MotionList key={section.id} aria-label={section.title} className="drive-module-table drive-transfer-section-table" role="table">
-        <div className="drive-module-table-head" role="row">
-          <span role="columnheader">{t("files.name")}</span>
-          <span role="columnheader">{t("files.size")}</span>
-          <span role="columnheader">{t("transfers.progress")}</span>
-          <span role="columnheader">{t("transfers.speed")}</span>
-          <span role="columnheader">{t("transfers.remaining")}</span>
-          <span role="columnheader">{t("transfers.status")}</span>
-          <span role="columnheader">{t("transfers.actions")}</span>
+        <div role="rowgroup">
+          <div className="drive-module-table-head" role="row">
+            <span role="columnheader">{t("files.name")}</span>
+            <span role="columnheader">{t("files.size")}</span>
+            <span role="columnheader">{t("transfers.progress")}</span>
+            <span role="columnheader">{t("transfers.speed")}</span>
+            <span role="columnheader">{t("transfers.remaining")}</span>
+            <span role="columnheader">{t("transfers.status")}</span>
+            <span role="columnheader">{t("transfers.actions")}</span>
+          </div>
         </div>
-        {section.rows.map((row) => (
-          <TransferTableRow
-            key={row.id}
-            controllable={controllableTransferIdSet.has(row.id)}
-            locale={locale}
-            onCancelTransfer={onCancelTransfer}
-            onDeleteTransfer={onDeleteTransfer}
-            onPauseTransfer={onPauseTransfer}
-            onResumeTransfer={onResumeTransfer}
-            onRetryTransfer={onRetryTransfer}
-            palette={palette}
-            row={row}
-          />
-        ))}
+        <div role="rowgroup">
+          {section.rows.map((row) => (
+            <TransferTableRow
+              key={row.id}
+              controllable={controllableTransferIdSet.has(row.id)}
+              locale={locale}
+              onCancelTransfer={onCancelTransfer}
+              onDeleteTransfer={onDeleteTransfer}
+              onPauseTransfer={onPauseTransfer}
+              onResumeTransfer={onResumeTransfer}
+              onRetryTransfer={onRetryTransfer}
+              palette={palette}
+              row={row}
+            />
+          ))}
+        </div>
       </MotionList>
     </section>
   );
@@ -422,7 +442,7 @@ function TransferTableRow({
   const speedLabel = isInactiveTerminal
     ? ""
     : row.speedBytesPerSecond && row.speedBytesPerSecond > 0
-      ? `${formatFileSize(row.speedBytesPerSecond, locale)}/s`
+      ? t("transfers.speedValue", { speed: formatFileSize(row.speedBytesPerSecond, locale) })
       : "--";
   const remainingLabel = isInactiveTerminal
     ? ""
@@ -438,11 +458,13 @@ function TransferTableRow({
       data-status={status}
       role="row"
     >
-      <TransferFileIcon palette={palette} row={row} />
-      <div className="drive-module-row-copy" role="cell">
-        <span className="drive-module-row-title icedr-truncate">{row.name}</span>
-        {failureReason ? <span className="drive-transfer-row-error icedr-truncate">{failureReason}</span> : null}
-        {recoveryHint ? <span className="drive-module-row-meta icedr-truncate">{recoveryHint}</span> : null}
+      <div className="drive-transfer-name-cell" role="cell">
+        <TransferFileIcon palette={palette} row={row} />
+        <div className="drive-module-row-copy">
+          <span className="drive-module-row-title icedr-truncate">{row.name}</span>
+          {failureReason ? <span className="drive-transfer-row-error icedr-truncate">{failureReason}</span> : null}
+          {recoveryHint ? <span className="drive-module-row-meta icedr-truncate">{recoveryHint}</span> : null}
+        </div>
       </div>
 
       <span className="drive-transfer-size-cell icedr-truncate" role="cell">{totalLabel}</span>

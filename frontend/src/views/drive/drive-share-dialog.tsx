@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "@/compat/navigation";
 import { ActionButton } from "@/components/ui/action-button";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -39,8 +39,6 @@ import { AnimatedCheckMark, ItemIcon, LocalIcon, StatusPill, ToolButton } from "
 import "./styles/drive-share-dialog.css";
 
 const buttonTypeAttr = { type: "button" as const };
-const shareScopeErrorId = "drive-share-dialog-scope-error";
-const shareExpiryErrorId = "drive-share-dialog-expiry-error";
 
 type ShareCollection = {
   allowedIds: Set<string>;
@@ -100,6 +98,10 @@ function DriveShareDialogContent({
   const t = useTranslations();
   const router = useRouter();
   const locale = useLocale() as Locale;
+  const dialogId = useId();
+  const titleId = `${dialogId}-title`;
+  const shareScopeErrorId = `${dialogId}-scope-error`;
+  const shareExpiryErrorId = `${dialogId}-expiry-error`;
   const [allowDownload, setAllowDownload] = useState(true);
   const [allowPreview, setAllowPreview] = useState(true);
   const [created, setCreated] = useState(false);
@@ -108,12 +110,15 @@ function DriveShareDialogContent({
   const [createFeedback, setCreateFeedback] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [expiryDaysInput, setExpiryDaysInput] = useState<string | null>(null);
+  const [permanent, setPermanent] = useState(false);
   const [folderVisibility, setFolderVisibility] =
     useState<FolderShareVisibility>("entire-folder");
   const [remark, setRemark] = useState("");
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const policy = useMemo(() => policyFromWorkspaceSettings(workspaceSettings), [workspaceSettings]);
   const maxExpiresDays = workspaceSettings?.maxExpiresDays ?? 30;
+  const allowPermanent = Boolean(workspaceSettings?.allowPermanent);
+  const isPermanent = allowPermanent && permanent;
   const collection = useMemo(
     () =>
       buildShareCollection({
@@ -139,7 +144,9 @@ function DriveShareDialogContent({
   const shareUrl = createdShareUrl ?? (createdToken ? createShareUrl(createdToken) : "");
   const routeShareUrl = createdToken ? `/share/s/${encodeURIComponent(createdToken)}` : "";
   const expiryDays = expiryDaysInput ?? String(policy.expiresValue);
-  const expiryValidation = validateShareExpiryDays(expiryDays, maxExpiresDays);
+  const expiryValidation = isPermanent
+    ? { error: null, value: 0 }
+    : validateShareExpiryDays(expiryDays, maxExpiresDays, allowPermanent);
   const expiryError = expiryValidation.error === "over-limit"
     ? t("share.expiryAboveMaximum", { count: maxExpiresDays })
     : expiryValidation.error
@@ -196,7 +203,7 @@ function DriveShareDialogContent({
 
   return (
     <AppDialogShell
-      aria-labelledby="drive-share-dialog-title"
+      aria-labelledby={titleId}
       className="drive-share-dialog"
       containerClassName="drive-share-dialog-layer"
       isDismissable={!creating}
@@ -214,9 +221,9 @@ function DriveShareDialogContent({
           <LocalIcon name="share2" size={18} />
         </span>
         <span className="drive-share-dialog-heading-copy">
-          <span id="drive-share-dialog-title" className="drive-share-dialog-title icedr-truncate">
+          <h2 id={titleId} className="drive-share-dialog-title icedr-truncate" style={{ margin: 0 }}>
             {created ? t("share.createdTitle") : t("share.createTitle")}
-          </span>
+          </h2>
           <span className="drive-share-dialog-subtitle icedr-truncate">
             {created ? shareUrl : t("share.policyApplied")}
           </span>
@@ -224,7 +231,6 @@ function DriveShareDialogContent({
         <button
           {...buttonTypeAttr}
           aria-label={t("app.close")}
-          autoFocus
           className="drive-share-dialog-close"
           disabled={creating}
           onClick={() => {
@@ -254,13 +260,17 @@ function DriveShareDialogContent({
           ) : null}
           <ShareOptions
             allowDownload={allowDownload}
+            allowPermanent={allowPermanent}
             allowPreview={allowPreview}
             expiryDays={expiryDays}
             expiryError={expiryError}
+            expiryErrorId={shareExpiryErrorId}
             maxDays={maxExpiresDays}
             onToggleDownload={() => setAllowDownload((value) => !value)}
+            onTogglePermanent={() => setPermanent((value) => !value)}
             onTogglePreview={() => setAllowPreview((value) => !value)}
             palette={palette}
+            permanent={isPermanent}
             remark={remark}
             setExpiryDays={setExpiryDaysInput}
             setRemark={setRemark}
@@ -390,25 +400,33 @@ function ShareTargetSummary({
 
 function ShareOptions({
   allowDownload,
+  allowPermanent,
   allowPreview,
   expiryDays,
   expiryError,
+  expiryErrorId,
   maxDays,
   onToggleDownload,
+  onTogglePermanent,
   onTogglePreview,
   palette,
+  permanent,
   remark,
   setExpiryDays,
   setRemark,
 }: {
   allowDownload: boolean;
+  allowPermanent: boolean;
   allowPreview: boolean;
   expiryDays: string;
   expiryError: string | null;
+  expiryErrorId: string;
   maxDays: number;
   onToggleDownload: () => void;
+  onTogglePermanent: () => void;
   onTogglePreview: () => void;
   palette: Palette;
+  permanent: boolean;
   remark: string;
   setExpiryDays: (value: string) => void;
   setRemark: (value: string) => void;
@@ -432,34 +450,49 @@ function ShareOptions({
           onToggle={onToggleDownload}
           palette={palette}
         />
+        {allowPermanent ? (
+          <ShareOptionToggle
+            checked={permanent}
+            icon="clock"
+            label={t("share.permanentLink")}
+            onToggle={onTogglePermanent}
+            palette={palette}
+          />
+        ) : null}
       </div>
 
       <div className="drive-share-form-grid">
         <label className="drive-share-field">
           <span>{t("share.expiry")}</span>
-          <span className="drive-share-expiry-control">
-            <input
-              aria-describedby={shareExpiryErrorId}
-              aria-invalid={Boolean(expiryError)}
-              className="drive-share-input"
-              inputMode="numeric"
-              max={maxDays}
-              min={1}
-              step={1}
-              type="number"
-              value={expiryDays}
-              onChange={(event) => setExpiryDays(event.target.value)}
-            />
-            <span className="drive-share-unit">{t("share.units.days")}</span>
-          </span>
-          <span
-            className="drive-share-field-note"
-            data-risk={expiryError ? "true" : undefined}
-            id={shareExpiryErrorId}
-            role={expiryError ? "alert" : undefined}
-          >
-            {expiryError ?? t("share.maximumAllowed", { count: maxDays })}
-          </span>
+          {permanent ? (
+            <span className="drive-share-field-note">{t("share.permanent")}</span>
+          ) : (
+            <>
+              <span className="drive-share-expiry-control">
+                <input
+                  aria-describedby={expiryErrorId}
+                  aria-invalid={Boolean(expiryError)}
+                  className="drive-share-input"
+                  inputMode="numeric"
+                  max={maxDays}
+                  min={1}
+                  step={1}
+                  type="number"
+                  value={expiryDays}
+                  onChange={(event) => setExpiryDays(event.target.value)}
+                />
+                <span className="drive-share-unit">{t("share.units.days")}</span>
+              </span>
+              <span
+                className="drive-share-field-note"
+                data-risk={expiryError ? "true" : undefined}
+                id={expiryErrorId}
+                role={expiryError ? "alert" : undefined}
+              >
+                {expiryError ?? t("share.maximumAllowed", { count: maxDays })}
+              </span>
+            </>
+          )}
         </label>
         <label className="drive-share-field">
           <span>{t("share.remark")}</span>
@@ -782,13 +815,14 @@ function getShareModeIcon(mode: RegisteredShareMode): LocalIconName {
 function dialogVariables(palette: Palette) {
   return {
     "--share-dialog-accent": palette.primary,
-    "--share-dialog-accent-hover": palette.primaryHover,
+    "--share-dialog-accent-hover": palette.primaryText ?? palette.primaryHover,
     "--share-dialog-backdrop": palette.backdrop,
     "--share-dialog-bg": palette.overlay,
     "--share-dialog-border": palette.hairline,
     "--share-dialog-border-strong": palette.hairlineStrong,
+    "--share-dialog-control-border": palette.controlBorder ?? "var(--ui-control-border)",
     "--share-dialog-canvas": palette.canvas,
-    "--share-dialog-danger": palette.danger,
+    "--share-dialog-danger": palette.dangerText ?? palette.danger,
     "--share-dialog-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
     "--share-dialog-muted": palette.muted,
     "--share-dialog-on-accent": palette.onPrimary,

@@ -3,6 +3,7 @@
 import { ActionButton } from "@/components/ui/action-button";
 import { AppMenu as ActionMenu, type AppMenuItem } from "@/components/ui/app-menu";
 import {
+  findDriveItem,
   formatDriveItemModified,
   formatFileSize,
   getItemKind,
@@ -11,7 +12,7 @@ import {
   type Locale,
   type Palette,
 } from "@/features/file/model";
-import type { RegisteredShare } from "@/features/share/registry";
+import { getRegisteredShareParent, type RegisteredShare } from "@/features/share/registry";
 import { useTimeZone, useTranslations } from "@/i18n/react";
 import { useCallback, useMemo, type CSSProperties, type RefObject } from "react";
 import { ItemIcon, LocalIcon, StatusPill, Surface, ToolButton } from "./drive-primitives";
@@ -53,7 +54,7 @@ export function VisitorShareBrowser({
   locale: Locale;
   locked?: boolean;
   onDownloadItem: (item: DriveItem) => void;
-  onOpenFolder: (id: string) => void;
+  onOpenFolder: (id: string | null) => void;
   onPreviewItem: (item: DriveItem) => void;
   onUnlock?: () => void;
   palette: Palette;
@@ -78,6 +79,20 @@ export function VisitorShareBrowser({
     [memberById],
   );
   const firstBrowsableFolder = !folderId ? visibleItems.find(canOpenFolder) ?? null : null;
+  const folderBreadcrumbs = useMemo(() => {
+    if (!folderId) return [] as DriveItem[];
+    const trail: DriveItem[] = [];
+    const visited = new Set<string>();
+    let cursor: string | null = folderId;
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      const item = findDriveItem(cursor, sourceItems);
+      if (!item) break;
+      trail.unshift(item);
+      cursor = getRegisteredShareParent(registeredShare, cursor, sourceItems);
+    }
+    return trail;
+  }, [folderId, registeredShare, sourceItems]);
   const showFooterAction =
     !folderId &&
     totalItems > visibleItems.length &&
@@ -121,10 +136,41 @@ export function VisitorShareBrowser({
             </ToolButton>
           ) : null}
           <div className="external-share-browser-title-stack">
-            <span className="external-share-browser-title icedr-truncate">{t("share.contentPreview")}</span>
-            <span className="external-share-browser-subtitle icedr-truncate">
-              {currentFolder?.name ?? collectionTitle}
-            </span>
+            <h2 className="external-share-browser-title icedr-truncate" style={{ margin: 0 }}>{t("share.contentPreview")}</h2>
+            {folderBreadcrumbs.length > 0 ? (
+              <nav aria-label={t("share.contentPreview")} className="external-share-breadcrumbs">
+                <button
+                  className="external-share-breadcrumb-btn"
+                  onClick={() => onOpenFolder(null)}
+                  type="button"
+                >
+                  {collectionTitle}
+                </button>
+                {folderBreadcrumbs.map((crumb, index) => {
+                  const isCurrent = index === folderBreadcrumbs.length - 1;
+                  return (
+                    <span key={crumb.id} className="external-share-breadcrumb-item">
+                      <span aria-hidden="true">/</span>
+                      {isCurrent ? (
+                        <span aria-current="page" className="icedr-truncate">{crumb.name}</span>
+                      ) : (
+                        <button
+                          className="external-share-breadcrumb-btn icedr-truncate"
+                          onClick={() => onOpenFolder(crumb.id)}
+                          type="button"
+                        >
+                          {crumb.name}
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </nav>
+            ) : (
+              <span className="external-share-browser-subtitle icedr-truncate">
+                {currentFolder?.name ?? collectionTitle}
+              </span>
+            )}
           </div>
         </div>
         <StatusPill palette={palette}>{t("share.itemCountValue", { count: totalItems })}</StatusPill>
@@ -135,7 +181,7 @@ export function VisitorShareBrowser({
           <span className="external-share-locked-icon" aria-hidden="true">
             <LocalIcon name="lock" size={22} />
           </span>
-          <h3>{t("share.lockedTitle")}</h3>
+          <h2>{t("share.lockedTitle")}</h2>
           <p>{t("share.lockedHint", { count: totalItems })}</p>
           {onUnlock ? (
             <ActionButton
@@ -274,7 +320,7 @@ export function VisitorShareBrowser({
                       className="external-share-file-primary-copy external-share-folder-name-button"
                       onClick={() => onOpenFolder(item.id)}
                       style={{
-                        "--external-share-focus": palette.focusRing,
+                        "--external-share-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
                       } as CSSProperties}
                       type="button"
                     >
@@ -426,13 +472,13 @@ function VisitorActionsMenu({
         className="icedr-tool-button icedr-tool-button-sm icedr-file-menu-trigger icedr-has-hover icedr-has-active icedr-has-focus-visible"
         style={{
           "--tool-color": palette.subtle,
-          "--tool-focus": palette.focusRing,
+          "--tool-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
           "--tool-hover-bg": palette.surface2,
           "--tool-hover-border": palette.hairline,
           "--tool-hover-color": palette.ink,
           "--active-transform": "scale(0.96)",
           "--focus-visible-outline": "2px solid",
-          "--focus-visible-outline-color": palette.focusRing,
+          "--focus-visible-outline-color": palette.focusOutline ?? "var(--ui-focus-outline)",
           "--focus-visible-outline-offset": "2px",
         } as CSSProperties}
       >

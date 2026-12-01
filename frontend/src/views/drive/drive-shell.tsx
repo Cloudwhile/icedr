@@ -6,6 +6,7 @@ import { getIntlLocale, palettes, type LanguageOption, type Locale, type Palette
 import { createUiThemeVariables } from "@/features/file/theme-tokens";
 import { getLocaleDocument, getMessagesWithOverrides, parseTslnLocale } from "@/i18n/messages";
 import { defaultPublicSiteSettings, fetchPublicSiteSettings, fetchPublicTranslationSettings, type PublicSiteSettings } from "@/lib/drive-api";
+import { safeGetLocalStorage, safeRemoveLocalStorage, safeSetLocalStorage } from "@/lib/safe-storage";
 import { LocalIcon, ToolButton } from "./drive-primitives";
 
 const localeStorageKey = "icedr.ui.locale";
@@ -40,44 +41,24 @@ function isValidTimeZone(value: string) {
 }
 
 export function readStoredLocale(): Locale | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const value = window.localStorage.getItem(localeStorageKey);
-    return isLocale(value) ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeGetLocalStorage(localeStorageKey);
+  return isLocale(value) ? value : null;
 }
 
 export function readStoredThemeMode(): ThemeMode | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const value = window.localStorage.getItem(themeModeStorageKey);
-    return isThemeMode(value) ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeGetLocalStorage(themeModeStorageKey);
+  return isThemeMode(value) ? value : null;
 }
 
 export function readStoredThemePreference(): ThemePreference | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const value = window.localStorage.getItem(themePreferenceStorageKey);
-    if (isThemePreference(value)) return value;
-    return readStoredThemeMode();
-  } catch {
-    return null;
-  }
+  const value = safeGetLocalStorage(themePreferenceStorageKey);
+  if (isThemePreference(value)) return value;
+  return readStoredThemeMode();
 }
 
 export function readStoredTimeZonePreference(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const value = window.localStorage.getItem(timeZonePreferenceStorageKey);
-    return isTimeZonePreference(value) && isValidTimeZone(value) ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeGetLocalStorage(timeZonePreferenceStorageKey);
+  return isTimeZonePreference(value) && isValidTimeZone(value) ? value : null;
 }
 
 export function resolveSystemLocale(): Locale {
@@ -97,12 +78,9 @@ export function resolveSystemTimeZone() {
 }
 
 export function persistLocale(locale: Locale) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(localeStorageKey, locale);
+  safeSetLocalStorage(localeStorageKey, locale);
+  if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("icedr:locale-change", { detail: locale }));
-  } catch {
-    return;
   }
 }
 
@@ -111,23 +89,13 @@ export function persistThemeMode(themeMode: ThemeMode) {
 }
 
 export function persistThemePreference(themePreference: ThemePreference) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(themePreferenceStorageKey, themePreference);
-    if (themePreference === "system") window.localStorage.removeItem(themeModeStorageKey);
-    else window.localStorage.setItem(themeModeStorageKey, themePreference);
-  } catch {
-    return;
-  }
+  safeSetLocalStorage(themePreferenceStorageKey, themePreference);
+  if (themePreference === "system") safeRemoveLocalStorage(themeModeStorageKey);
+  else safeSetLocalStorage(themeModeStorageKey, themePreference);
 }
 
 export function persistTimeZonePreference(timeZonePreference: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(timeZonePreferenceStorageKey, timeZonePreference);
-  } catch {
-    return;
-  }
+  safeSetLocalStorage(timeZonePreferenceStorageKey, timeZonePreference);
 }
 
 function resolvePreferredLocale() {

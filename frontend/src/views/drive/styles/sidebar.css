@@ -428,3 +428,27 @@
   color: var(--drive-ui-ink);
   font-weight: var(--font-weight-bold);
 }
+
+@media (pointer: coarse) {
+  .drive-directory-tree-row {
+    flex-basis: 44px;
+    grid-template-columns: 36px minmax(0, 1fr);
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .drive-directory-tree-toggle,
+  .drive-directory-tree-toggle-placeholder {
+    height: 40px;
+    min-width: 36px;
+    width: 36px;
+  }
+
+  .drive-directory-tree-button {
+    height: 40px;
+  }
+
+  .drive-sidebar-item {
+    min-height: 44px;
+  }
+}

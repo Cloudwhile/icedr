@@ -76,80 +76,88 @@ export function LinksModule({ error, links, onCloseLink, onCopyLink, palette, so
           <MotionList key="links" aria-label={t("links.title")} className="drive-module-table drive-link-table" role={links.length > 0 ? "table" : undefined}>
             {links.length === 0 && !error ? <EmptyModuleState icon="link" title={t("links.emptyTitle")} hint={t("links.emptyHint")} /> : null}
             {links.length > 0 ? (
-              <div className="drive-module-table-head" role="row">
-                <span role="columnheader">{t("files.name")}</span>
-                <span role="columnheader">{t("links.permission")}</span>
-                <span role="columnheader">{t("links.visits")}</span>
-                <span role="columnheader">{t("links.expires")}</span>
-                <span role="columnheader">{t("actions.more")}</span>
+              <div role="rowgroup">
+                <div className="drive-module-table-head" role="row">
+                  <span role="columnheader">{t("files.name")}</span>
+                  <span role="columnheader">{t("links.permission")}</span>
+                  <span role="columnheader">{t("links.visits")}</span>
+                  <span role="columnheader">{t("links.expires")}</span>
+                  <span role="columnheader">{t("actions.more")}</span>
+                </div>
               </div>
             ) : null}
-            {links.map((link) => {
-              const item = findDriveItem(link.rootItemIds[0] ?? "", sourceItems);
-              const itemName = item?.name ?? link.title;
-              const status = link.status ?? (link.revokedAt ? "revoked" : "active");
-              const isActive = status === "active";
-              const statusTone = link.riskLevel === "high" ? "risk" : isActive ? "secure" : "neutral";
+            {links.length > 0 ? (
+              <div role="rowgroup">
+                {links.map((link) => {
+                  const item = findDriveItem(link.rootItemIds[0] ?? "", sourceItems);
+                  const itemName = item?.name ?? link.title;
+                  const status = link.status ?? (link.revokedAt ? "revoked" : "active");
+                  const isActive = status === "active";
+                  const statusTone = link.riskLevel === "high" ? "risk" : isActive ? "secure" : "neutral";
 
-              return (
-                <div key={link.token} data-motion-row className="drive-module-table-row drive-link-row" role="row">
-                  <span className="drive-module-row-icon" data-tone={item ? undefined : "blue"} aria-hidden="true">
-                    {item ? <ItemIcon item={item} palette={palette} size={18} /> : <LocalIcon name="link" size={18} />}
-                  </span>
-                  <div className="drive-module-row-copy" role="cell">
-                    <span className="drive-module-row-title icedr-truncate">{itemName}</span>
-                    <div className="drive-module-row-meta">
-                      <StatusPill palette={palette} tone={statusTone}>
-                        {link.riskLevel === "high" ? t("links.highRisk") : t(`links.status.${status}`)}
-                      </StatusPill>
-                      <MetaIcon icon="calendar">{formatAbsoluteDate(link.createdAt, locale, timeZone)}</MetaIcon>
+                  return (
+                    <div key={link.token} data-motion-row className="drive-module-table-row drive-link-row" role="row">
+                      <div className="drive-link-name-cell" role="cell">
+                        <span className="drive-module-row-icon" data-tone={item ? undefined : "blue"} aria-hidden="true">
+                          {item ? <ItemIcon item={item} palette={palette} size={18} /> : <LocalIcon name="link" size={18} />}
+                        </span>
+                        <div className="drive-module-row-copy">
+                          <span className="drive-module-row-title icedr-truncate">{itemName}</span>
+                          <div className="drive-module-row-meta">
+                            <StatusPill palette={palette} tone={statusTone}>
+                              {link.riskLevel === "high" ? t("links.highRisk") : t(`links.status.${status}`)}
+                            </StatusPill>
+                            <MetaIcon icon="calendar">{formatAbsoluteDate(link.createdAt, locale, timeZone)}</MetaIcon>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="drive-link-policy-cell" role="cell">
+                        <MetaIcon icon={link.allowDownload ? "download" : "visible"}>
+                          {link.allowDownload ? t("links.allowDownload") : t("links.previewOnly")}
+                        </MetaIcon>
+                        {protectedTokens.has(link.token) ? (
+                          <StatusPill palette={palette} tone="secure" className="drive-module-protected-pill">
+                            {t("links.protectedLink")}
+                          </StatusPill>
+                        ) : null}
+                      </div>
+
+                      <div className="drive-link-metric-cell" role="cell">
+                        <span>{t("links.visitsValue", { count: String(link.visitCount ?? 0) })}</span>
+                        <span>{t("links.downloadsValue", { count: String(link.downloadCount ?? 0) })}</span>
+                      </div>
+
+                      <div className="drive-link-date-cell" role="cell">
+                        <MetaIcon icon="clock">{link.expiresDays > 0 ? t("links.daysValue", { count: link.expiresDays }) : t("links.never")}</MetaIcon>
+                        {link.lastAccessAt ? <MetaIcon icon="restore">{t("links.lastAccessValue", { value: formatAbsoluteDate(link.lastAccessAt, locale, timeZone) })}</MetaIcon> : null}
+                      </div>
+
+                      <div className="drive-module-row-actions" role="cell">
+                        <ToolButton showLabel size="sm" visual="surface" label={t("links.viewDetails")} palette={palette} onClick={() => setFocusedLinkToken(link.token)}>
+                          <LocalIcon name="info" size={16} />
+                        </ToolButton>
+                        <ToolButton showLabel size="sm" visual="surface" disabled={!isActive} label={t("actions.copyLink")} palette={palette} onClick={() => onCopyLink(link.token)}>
+                          <LocalIcon name="link" size={16} />
+                        </ToolButton>
+                        <ToolButton
+                          disabled={!isActive}
+                          label={t("links.closeLink")}
+                          palette={palette}
+                          showLabel
+                          size="sm"
+                          tone={isActive ? "danger" : "neutral"}
+                          visual="surface"
+                          onClick={() => setPendingCloseLink({ name: itemName, token: link.token })}
+                        >
+                          <LocalIcon name="link_off" size={16} />
+                        </ToolButton>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="drive-link-policy-cell" role="cell">
-                    <MetaIcon icon={link.allowDownload ? "download" : "visible"}>
-                      {link.allowDownload ? t("links.allowDownload") : t("links.previewOnly")}
-                    </MetaIcon>
-                    {protectedTokens.has(link.token) ? (
-                      <StatusPill palette={palette} tone="secure" className="drive-module-protected-pill">
-                        {t("links.protectedLink")}
-                      </StatusPill>
-                    ) : null}
-                  </div>
-
-                  <div className="drive-link-metric-cell" role="cell">
-                    <span>{t("links.visitsValue", { count: String(link.visitCount ?? 0) })}</span>
-                    <span>{t("links.downloadsValue", { count: String(link.downloadCount ?? 0) })}</span>
-                  </div>
-
-                  <div className="drive-link-date-cell" role="cell">
-                    <MetaIcon icon="clock">{link.expiresDays > 0 ? t("links.daysValue", { count: link.expiresDays }) : t("links.never")}</MetaIcon>
-                    {link.lastAccessAt ? <MetaIcon icon="restore">{t("links.lastAccessValue", { value: formatAbsoluteDate(link.lastAccessAt, locale, timeZone) })}</MetaIcon> : null}
-                  </div>
-
-                  <div className="drive-module-row-actions" role="cell">
-                    <ToolButton showLabel size="sm" visual="surface" label={t("links.viewDetails")} palette={palette} onClick={() => setFocusedLinkToken(link.token)}>
-                      <LocalIcon name="info" size={16} />
-                    </ToolButton>
-                    <ToolButton showLabel size="sm" visual="surface" disabled={!isActive} label={t("actions.copyLink")} palette={palette} onClick={() => onCopyLink(link.token)}>
-                      <LocalIcon name="link" size={16} />
-                    </ToolButton>
-                    <ToolButton
-                      disabled={!isActive}
-                      label={t("links.closeLink")}
-                      palette={palette}
-                      showLabel
-                      size="sm"
-                      tone={isActive ? "danger" : "neutral"}
-                      visual="surface"
-                      onClick={() => setPendingCloseLink({ name: itemName, token: link.token })}
-                    >
-                      <LocalIcon name="link_off" size={16} />
-                    </ToolButton>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            ) : null}
           </MotionList>
         </div>
 

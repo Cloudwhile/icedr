@@ -228,6 +228,9 @@ describe("TransfersModule upload recovery", () => {
     const clearFinishedBtn = screen.getByRole("button", { name: "transfers.clearFinished" });
     expect(clearFinishedBtn).toHaveAttribute("data-labeled", "true");
     fireEvent.click(clearFinishedBtn);
+    expect(onDeleteTransfer).not.toHaveBeenCalled();
+    const confirmButtons = screen.getAllByRole("button", { name: "transfers.clearFinished" });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
     expect(onDeleteTransfer).toHaveBeenCalledWith("done-1");
     expect(onDeleteTransfer).toHaveBeenCalledWith("canceled-1");
   });

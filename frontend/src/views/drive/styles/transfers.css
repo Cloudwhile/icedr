@@ -257,9 +257,16 @@
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-head,
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-row {
   gap: 9px;
-  grid-template-columns: 30px minmax(170px, 1.06fr) 76px minmax(142px, 0.86fr) 84px 84px 110px 50px;
+  grid-template-columns: minmax(209px, 1.06fr) 76px minmax(142px, 0.86fr) 84px 84px 110px 50px;
   min-width: 880px;
   width: 100%;
+}
+
+.drive-transfers-module .drive-transfer-name-cell {
+  align-items: center;
+  display: flex;
+  gap: 9px;
+  min-width: 0;
 }
 
 .drive-transfers-module .drive-transfer-section .drive-transfer-section-table,
@@ -273,35 +280,19 @@
   min-width: 0;
 }
 
-.drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:first-child {
-  grid-column: 2;
-}
-
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(2) {
-  grid-column: 3;
   text-align: right;
 }
 
-.drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(3) {
-  grid-column: 4;
-}
-
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(4) {
-  grid-column: 5;
   text-align: right;
 }
 
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(5) {
-  grid-column: 6;
   text-align: right;
 }
 
-.drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(6) {
-  grid-column: 7;
-}
-
 .drive-transfers-module .drive-transfer-section-table .drive-module-table-head span:nth-child(7) {
-  grid-column: 8;
   text-align: right;
 }
 
@@ -561,7 +552,7 @@
 .drive-transfers-module .drive-transfer-setting-select {
   align-items: center;
   background: var(--drive-ui-surface-raised);
-  border: 1px solid var(--drive-ui-line);
+  border: 1px solid var(--ui-control-border);
   border-radius: var(--radius-md);
   color: var(--drive-ui-ink);
   display: grid;
@@ -604,9 +595,17 @@
 
 .drive-transfers-module .drive-transfer-setting-switch {
   display: inline-flex;
-  height: 22px;
+  height: 24px;
   position: relative;
-  width: 38px;
+  width: 42px;
+}
+
+@media (pointer: coarse) {
+  .drive-transfers-module .drive-transfer-setting-switch::before {
+    content: "";
+    inset: -10px -4px;
+    position: absolute;
+  }
 }
 
 .drive-transfers-module .drive-transfer-setting-switch input {
@@ -615,6 +614,7 @@
   margin: 0;
   opacity: 0;
   position: absolute;
+  z-index: 1;
 }
 
 .drive-transfers-module .drive-transfer-setting-switch:has(input:focus-visible) span {
@@ -638,9 +638,9 @@
   box-shadow: var(--drive-ui-shadow-1);
   content: "";
   height: 18px;
-  left: 2px;
+  left: 3px;
   position: absolute;
-  top: 2px;
+  top: 3px;
   transition: transform 170ms var(--drive-ui-ease);
   width: 18px;
 }
@@ -651,7 +651,7 @@
 }
 
 .drive-transfers-module .drive-transfer-setting-switch[data-checked="true"] span::after {
-  transform: translateX(16px);
+  transform: translateX(18px);
 }
 
 .drive-transfers-module .drive-speed-card {
@@ -717,8 +717,7 @@
   bottom: 8px;
   color: var(--drive-ui-muted);
   display: flex;
-  /* Preserve this fixed display/counter size to avoid changing its layout. */
-  font-size: 10px;
+  font-size: var(--text-ui-xs);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   gap: 8px;
@@ -856,30 +855,26 @@
   }
 
   .drive-transfers-module .drive-transfer-section .drive-transfer-section-table .drive-module-table-row {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     min-width: 0;
     padding: 14px;
   }
 
-  .drive-transfer-row > .drive-transfer-file-icon {
+  .drive-transfer-row > .drive-transfer-name-cell {
     grid-column: 1;
-    grid-row: 1;
-  }
-
-  .drive-transfer-row > .drive-module-row-copy {
-    grid-column: 2;
     grid-row: 1;
   }
 
   .drive-transfer-row > .icedr-status-pill,
   .drive-transfer-row > [role="cell"]:has(.icedr-status-pill) {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1;
   }
 
   .drive-transfer-row > .drive-transfer-size-cell {
-    grid-column: 2;
+    grid-column: 1;
     grid-row: 2;
+    padding-left: 40px;
     text-align: left;
   }
 
@@ -889,13 +884,13 @@
   }
 
   .drive-transfer-row > .drive-transfer-speed-cell {
-    grid-column: 1 / 3;
+    grid-column: 1;
     grid-row: 4;
     text-align: left;
   }
 
   .drive-transfer-row > .drive-transfer-time-cell {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 4;
     text-align: right;
   }

@@ -53,6 +53,7 @@ export function useDriveSearch({
   const [searchItems, setSearchItems] = useState<DriveItem[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResultKey, setSearchResultKey] = useState("");
+  const [searchResultScopeKey, setSearchResultScopeKey] = useState("");
   const [settledSearchKey, setSettledSearchKey] = useState("");
   const [searchRetryVersion, setSearchRetryVersion] = useState(0);
   const [searchTotal, setSearchTotal] = useState(0);
@@ -60,6 +61,10 @@ export function useDriveSearch({
 
   const hasSearchFilters = useMemo(() => hasActiveDriveSearchFilters(searchFilters), [searchFilters]);
   const serverSearchActive = Boolean(workspaceId && searchEnabled && (query.trim().length > 0 || hasSearchFilters));
+  const searchScopeKey = useMemo(
+    () => JSON.stringify({ activeNav, spaceScope, workspaceId }),
+    [activeNav, spaceScope, workspaceId],
+  );
   const searchContextParentNodeId = searchFilters.state === "context" && activeNav === "drive"
     ? currentFolderId
     : undefined;
@@ -78,17 +83,21 @@ export function useDriveSearch({
   const searchOffset = searchCursor.key === searchRequestKey ? searchCursor.offset : 0;
   const searchExecutionKey = JSON.stringify([searchRequestKey, searchOffset, searchRetryVersion]);
   const searchLoading = serverSearchActive && settledSearchKey !== searchExecutionKey;
-  const searchCanLoadMore = serverSearchActive && searchResultKey === searchRequestKey && !searchLoading && searchItems.length < searchTotal;
+  const scopedSearchItems = useMemo(
+    () => (searchResultScopeKey === searchScopeKey ? searchItems : []),
+    [searchItems, searchResultScopeKey, searchScopeKey],
+  );
+  const searchCanLoadMore = serverSearchActive && searchResultKey === searchRequestKey && !searchLoading && scopedSearchItems.length < searchTotal;
   const searchLoadingMore = searchLoading && searchOffset > 0;
   const fileModuleSourceItems = useMemo(() => {
     if (!serverSearchActive) return allKnownItems;
-    const searchIds = new Set(searchItems.map((item) => item.id));
-    return [...searchItems, ...allKnownItems.filter((item) => !searchIds.has(item.id))];
-  }, [allKnownItems, searchItems, serverSearchActive]);
+    const searchIds = new Set(scopedSearchItems.map((item) => item.id));
+    return [...scopedSearchItems, ...allKnownItems.filter((item) => !searchIds.has(item.id))];
+  }, [allKnownItems, scopedSearchItems, serverSearchActive]);
   const filteredFiles = useMemo(() => {
     const sortForView = (items: DriveItem[]) => sortDriveItems(items, searchFilters);
     if (serverSearchActive) {
-      let scope = searchItems;
+      let scope = scopedSearchItems;
       if (activeNav === "starred") scope = scope.filter((item) => item.starred);
       return sortForView(scope);
     }
@@ -97,7 +106,7 @@ export function useDriveSearch({
     if (activeNav === "recent") return sortForView(driveItems);
     if (activeNav === "trash") return sortForView(archivedItems);
     return sortForView(getChildItems(currentFolderId, driveItems));
-  }, [activeNav, archivedItems, currentFolderId, driveItems, searchFilters, searchItems, serverSearchActive]);
+  }, [activeNav, archivedItems, currentFolderId, driveItems, scopedSearchItems, searchFilters, serverSearchActive]);
   const searchScopeLabel = useMemo(() => {
     if (activeNav === "drive") return currentFolderName ?? currentSpaceRootLabel;
     if (activeNav === "settings") return t("app.settings");
@@ -110,6 +119,7 @@ export function useDriveSearch({
         setSearchItems([]);
         setSearchError(null);
         setSearchResultKey("");
+        setSearchResultScopeKey("");
         setSearchTotal(0);
         setSettledSearchKey("");
       }, 0);
@@ -132,6 +142,7 @@ export function useDriveSearch({
         query: query.trim() || undefined,
         state,
         shared,
+        ...(activeNav === "starred" ? { starred: true } : {}),
         ...(searchContextParentNodeId !== undefined ? { parentNodeId: searchContextParentNodeId } : {}),
         spaceScope,
         ...(searchFilters.type !== "all" ? { type: searchFilters.type } : {}),
@@ -152,6 +163,7 @@ export function useDriveSearch({
         });
         setSearchTotal(result.total);
         setSearchResultKey(searchRequestKey);
+        setSearchResultScopeKey(searchScopeKey);
         setSearchError(null);
       }).catch((error) => {
         if (cancelled) return;
@@ -165,7 +177,7 @@ export function useDriveSearch({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeNav, getApiFeedback, query, registeredSharesRef, searchContextParentNodeId, searchExecutionKey, searchFilters, searchOffset, searchRequestKey, serverSearchActive, spaceScope, workspaceId]);
+  }, [activeNav, getApiFeedback, query, registeredSharesRef, searchContextParentNodeId, searchExecutionKey, searchFilters, searchOffset, searchRequestKey, searchScopeKey, serverSearchActive, spaceScope, workspaceId]);
 
   const applyDriveSort = (sortBy: DriveSortBy, sortDirection: DriveSortDirection) => {
     setSearchFilters((filters) => ({
@@ -187,6 +199,7 @@ export function useDriveSearch({
   const resetSearchResults = () => {
     setSearchItems([]);
     setSearchResultKey("");
+    setSearchResultScopeKey("");
     setSettledSearchKey("");
     setSearchTotal(0);
     setSearchCursor({ key: "", offset: 0 });

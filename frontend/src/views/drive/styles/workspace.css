@@ -1,5 +1,7 @@
 .drive-workspace {
   background: transparent;
+  display: flex;
+  flex-direction: column;
   grid-column: 2;
   grid-row: 1;
   min-height: 0;
@@ -11,8 +13,9 @@
 .drive-workspace-scroll {
   box-sizing: border-box;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: calc(100dvh - var(--drive-ui-header-height));
+  height: 100%;
   min-height: 0;
   overflow-y: auto;
   padding: 22px 26px 32px var(--drive-ui-content-pad-x);
@@ -31,6 +34,7 @@ body:has(.drive-upload-hud-presence) .drive-workspace-scroll {
   border: 0;
   box-shadow: none;
   display: grid;
+  flex: 0 0 auto;
   gap: 16px;
   grid-template-columns: minmax(0, 1fr);
   margin: 0 0 12px;
@@ -90,7 +94,7 @@ body:has(.drive-upload-hud-presence) .drive-workspace-scroll {
   display: block;
   font-size: var(--text-ui-xl);
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 30px);
+  line-height: 1.25;
   max-width: 100%;
 }
 
@@ -360,30 +364,15 @@ body:has(.drive-upload-hud-presence) .drive-workspace-scroll {
 
 .drive-workspace-tools .icedr-tool-button.icedr-tool-button-labeled {
   height: 30px;
+  min-height: 30px;
   min-width: 0;
-  padding-inline: 10px;
+  padding: 0 10px;
   width: auto;
 }
 
 .drive-more-trigger,
 .drive-sort-trigger {
   border-radius: var(--radius-sm);
-}
-
-.drive-toolbar-filter-group .icedr-tool-button[data-active="true"],
-.drive-toolbar-filter-group .icedr-tool-button.is-active,
-.drive-mobile-workspace-tools .icedr-tool-button[data-active="true"],
-.drive-mobile-workspace-tools .icedr-tool-button.is-active {
-  background: color-mix(in srgb, var(--drive-ui-blue-600) 10%, var(--drive-ui-surface)) !important;
-  border-color: color-mix(in srgb, var(--drive-ui-blue-600) 24%, var(--drive-ui-line)) !important;
-  color: var(--drive-ui-blue-text) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drive-ui-blue-600) 24%, var(--drive-ui-line)), var(--drive-ui-shadow-tight) !important;
-}
-
-.drive-toolbar-action-group .icedr-tool-button:disabled,
-.drive-toolbar-action-group .icedr-tool-button[data-disabled="true"] {
-  opacity: 0.46;
-  transform: none;
 }
 
 .drive-workspace-tools .icedr-tool-button,
@@ -398,6 +387,22 @@ body:has(.drive-upload-hud-presence) .drive-workspace-scroll {
 .drive-toolbar-filter-group .icedr-tool-button,
 .drive-toolbar-view-group .icedr-segmented-tool-group {
   background: transparent;
+}
+
+.drive-workspace-tools .drive-toolbar-filter-group .icedr-tool-button[data-active="true"],
+.drive-workspace-tools .drive-toolbar-filter-group .icedr-tool-button.is-active,
+.drive-mobile-workspace-tools .icedr-tool-button[data-active="true"],
+.drive-mobile-workspace-tools .icedr-tool-button.is-active {
+  background: color-mix(in srgb, var(--drive-ui-blue-600) 10%, var(--drive-ui-surface));
+  border-color: color-mix(in srgb, var(--drive-ui-blue-600) 24%, var(--drive-ui-line));
+  color: var(--drive-ui-blue-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drive-ui-blue-600) 24%, var(--drive-ui-line)), var(--drive-ui-shadow-tight);
+}
+
+.drive-toolbar-action-group .icedr-tool-button:disabled,
+.drive-toolbar-action-group .icedr-tool-button[data-disabled="true"] {
+  opacity: 0.46;
+  transform: none;
 }
 
 .drive-toolbar-primary-group .icedr-action-button {

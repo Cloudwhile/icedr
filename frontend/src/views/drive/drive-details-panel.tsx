@@ -6,6 +6,7 @@ import {
   formatDriveItemModified,
   formatFileSize,
   getChildItems,
+  getIntlLocale,
   getItemKind,
   sumDriveItemSizes,
   type DriveItem,
@@ -214,7 +215,7 @@ export function DetailsPanel({
   const formatVersionDate = (value: string) => {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "--";
-    return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : locale.replace(/_/g, "-"), {
+    return new Intl.DateTimeFormat(getIntlLocale(locale), {
       day: "numeric",
       month: "short",
       year: "numeric",

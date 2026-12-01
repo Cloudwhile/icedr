@@ -1,7 +1,7 @@
 .external-share-root {
   --external-share-accent-soft: color-mix(in srgb, var(--ui-accent) 9%, var(--ui-surface));
   --external-share-accent-softer: color-mix(in srgb, var(--ui-accent) 4%, var(--ui-surface));
-  --external-share-focus: var(--ui-accent);
+  --external-share-focus: var(--ui-focus-outline);
   background: var(--ui-workspace) !important;
   letter-spacing: 0;
 }
@@ -10,8 +10,8 @@
   background:
     linear-gradient(180deg, var(--ui-canvas) 0%, var(--ui-workspace) 46%, var(--ui-canvas) 100%);
   color: inherit;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
 }
 
 .external-share-topbar {
@@ -26,7 +26,7 @@
   padding-inline: 36px 28px !important;
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-header, 40);
 }
 
 .external-share-brand,
@@ -78,7 +78,7 @@
   /* Preserve this fixed display/counter size to avoid changing its layout. */
   font-size: 26px;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 30px);
+  line-height: 1.25;
 }
 
 .external-share-topbar-actions {
@@ -124,7 +124,7 @@
 }
 
 .external-share-topbar-home:hover {
-  color: var(--ui-accent-hover);
+  color: var(--ui-accent-text);
 }
 
 .external-share-topbar-home:active {
@@ -340,14 +340,56 @@
   color: var(--ui-text-primary);
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);
-  line-height: 1.5;
+  line-height: 1.4;
+  margin: 0;
 }
 
 .external-share-browser-subtitle {
   color: var(--ui-text-tertiary);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: 1.5;
+}
+
+.external-share-breadcrumbs {
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 24px;
+}
+
+.external-share-breadcrumb-item {
+  align-items: center;
+  color: var(--ui-text-tertiary);
+  display: inline-flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.external-share-breadcrumb-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.5;
+  padding: 3px 6px;
+}
+
+.external-share-breadcrumb-btn:hover {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-accent-text);
+}
+
+.external-share-breadcrumb-btn[aria-current="location"] {
+  color: var(--ui-text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .external-share-browser-list {
@@ -382,7 +424,12 @@
 
 .external-share-browser-footer:hover {
   background: var(--external-share-accent-softer);
-  color: var(--ui-accent-hover);
+  color: var(--ui-accent-text);
+}
+
+.external-share-browser-footer:focus-visible {
+  outline: 2px solid var(--external-share-focus);
+  outline-offset: -2px;
 }
 
 .external-share-browser-footer:active {
@@ -520,11 +567,12 @@
   width: 44px;
 }
 
+.external-share-browser-locked h2,
 .external-share-browser-locked h3 {
   color: var(--ui-text-primary);
   font-size: var(--text-ui-md);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.4;
+  line-height: 1.3;
   margin: 0;
 }
 

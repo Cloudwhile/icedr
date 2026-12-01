@@ -81,8 +81,8 @@
 
 .drive-upload-hud-main:focus-visible,
 .drive-upload-hud-failure:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ui-focus-outline);
-  outline: 0;
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
 }
 
 .drive-upload-hud-topline {
@@ -200,6 +200,7 @@
 
 .workspace-notification {
   --workspace-notification-accent: var(--drive-ui-blue-600);
+  --workspace-notification-text: var(--drive-ui-blue-text);
   align-items: start;
   animation: workspace-notification-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   background: linear-gradient(180deg, var(--drive-ui-surface) 0%, var(--drive-ui-surface-soft) 100%);
@@ -237,19 +238,23 @@
 
 .workspace-notification[data-tone="success"] {
   --workspace-notification-accent: var(--drive-ui-success);
+  --workspace-notification-text: var(--drive-ui-success-text);
 }
 
 .workspace-notification[data-tone="error"] {
   --workspace-notification-accent: var(--drive-ui-danger);
+  --workspace-notification-text: var(--drive-ui-danger-text);
 }
 
 .workspace-notification[data-tone="warning"] {
   --workspace-notification-accent: var(--drive-ui-warning);
+  --workspace-notification-text: var(--drive-ui-warning-text);
 }
 
 .workspace-notification[data-tone="info"],
 .workspace-notification[data-tone="neutral"] {
   --workspace-notification-accent: var(--drive-ui-blue-600);
+  --workspace-notification-text: var(--drive-ui-blue-text);
 }
 
 .workspace-notification-icon {
@@ -337,13 +342,13 @@
 }
 
 .workspace-notification-action {
-  color: var(--workspace-notification-accent);
+  color: var(--workspace-notification-text);
 }
 
 .workspace-notification-action-label {
   background: transparent;
   border: 0;
-  color: var(--workspace-notification-accent);
+  color: var(--workspace-notification-text);
   cursor: pointer;
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);

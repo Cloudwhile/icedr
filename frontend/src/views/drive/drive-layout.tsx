@@ -215,7 +215,7 @@ export function Sidebar({
           onNavigateRoot={onNavigateRoot}
           palette={palette}
           rootLabel={rootLabel}
-          spaceLabel={activeSpaceMeta}
+          spaceLabel={activeSpaceLabel}
         />
       </div>
 
@@ -370,7 +370,7 @@ function SpaceScopeSelector({
         </span>
         <LocalIcon name={open ? "arrow_up" : "arrow_down"} size={14} color={palette.subtle} />
         <span className="drive-space-trigger-progress">
-          <ProgressMeter ariaLabel={storageLabel} className="drive-space-meter" palette={palette} value={storageProgress} />
+          <ProgressMeter ariaLabel={storageLabel} className="drive-space-meter" decorative palette={palette} value={storageProgress} />
         </span>
       </button>
       {open ? (
@@ -578,6 +578,20 @@ export function WorkspaceBar({
   const hasSelection = selectionCount > 0;
   const trashRestoreAction = selectionMenuItems.find((item) => item.value === "restore");
   const trashDeleteAction = selectionMenuItems.find((item) => item.value === "delete");
+  const mobileOverflowItems: AppMenuItem[] = [
+    ...sortMenuItems,
+    ...(!collectionEmpty
+      ? [
+          {
+            icon: <LocalIcon name={viewMode === "list" ? "grid" : "list"} size={15} />,
+            label: t(viewMode === "list" ? "files.gridView" : "files.listView"),
+            onClick: () => setViewMode(viewMode === "list" ? "grid" : "list"),
+            separatorBefore: sortMenuItems.length > 0,
+            value: "toggle-view-mode",
+          },
+        ]
+      : []),
+  ];
   const toolTriggerStyle = {
     "--tool-bg": palette.surface1,
     "--tool-border": palette.hairline,
@@ -776,12 +790,9 @@ export function WorkspaceBar({
               </>
             ) : (
               <div className="drive-mobile-toolbar-actions">
-                <ToolButton disabled={refreshing} isPending={refreshing} label={t("app.refresh")} palette={palette} visual="surface" onClick={onRefresh}>
-                  <LocalIcon name="refresh" size={18} />
-                </ToolButton>
                 {isPathView ? (
                   <>
-                    <ToolButton className="drive-mobile-upload-trigger" label={t("app.upload")} palette={palette} tone="accent" visual="solid" onClick={onTriggerUpload}>
+                    <ToolButton className="drive-mobile-upload-trigger" label={t("app.upload")} palette={palette} showLabel tone="accent" visual="solid" onClick={onTriggerUpload}>
                       <LocalIcon name="upload" size={18} />
                     </ToolButton>
                     <AppMenu ariaLabel={t("actions.create")} items={createMenuItems} palette={palette}>
@@ -797,33 +808,34 @@ export function WorkspaceBar({
                   </>
                 ) : null}
                 {isFileListView ? (
-                  <>
+                  <button
+                    {...buttonTypeAttr}
+                    aria-controls={filterPanelOpen ? "drive-filter-panel" : undefined}
+                    aria-expanded={filterPanelOpen}
+                    aria-label={t("app.filter")}
+                    className={`icedr-tool-button icedr-tool-button-md icedr-tool-button-surface${filtersActive ? " is-active" : ""}`}
+                    data-active={filtersActive ? "true" : undefined}
+                    data-drive-filter-toggle="true"
+                    onClick={onToggleFilters}
+                    style={toolTriggerStyle}
+                  >
+                    <LocalIcon name="filter" size={18} />
+                  </button>
+                ) : null}
+                <ToolButton disabled={refreshing} isPending={refreshing} label={t("app.refresh")} palette={palette} visual="surface" onClick={onRefresh}>
+                  <LocalIcon name="refresh" size={18} />
+                </ToolButton>
+                {isFileListView && mobileOverflowItems.length > 0 ? (
+                  <AppMenu ariaLabel={t("actions.more")} items={mobileOverflowItems} palette={palette}>
                     <button
                       {...buttonTypeAttr}
-                      aria-controls={filterPanelOpen ? "drive-filter-panel" : undefined}
-                      aria-expanded={filterPanelOpen}
-                      aria-label={t("app.filter")}
-                      className={`icedr-tool-button icedr-tool-button-md icedr-tool-button-surface${filtersActive ? " is-active" : ""}`}
-                      data-active={filtersActive ? "true" : undefined}
-                      data-drive-filter-toggle="true"
-                      onClick={onToggleFilters}
+                      aria-label={t("actions.more")}
+                      className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface drive-mobile-menu-trigger"
                       style={toolTriggerStyle}
                     >
-                      <LocalIcon name="filter" size={18} />
+                      <LocalIcon name="menu7" size={18} />
                     </button>
-                    {!collectionEmpty ? (
-                      <>
-                        <AppMenu ariaLabel={t("filters.sort")} items={sortMenuItems} palette={palette}>
-                          <button type="button" aria-label={t("filters.sort")} className="icedr-tool-button icedr-tool-button-md icedr-tool-button-surface" style={toolTriggerStyle}>
-                            <LocalIcon name="sort" size={18} />
-                          </button>
-                        </AppMenu>
-                        <ToolButton label={t(viewMode === "list" ? "files.gridView" : "files.listView")} palette={palette} visual="surface" onClick={() => setViewMode(viewMode === "list" ? "grid" : "list")}>
-                          <LocalIcon name={viewMode === "list" ? "grid" : "list"} size={18} />
-                        </ToolButton>
-                      </>
-                    ) : null}
-                  </>
+                  </AppMenu>
                 ) : null}
               </div>
             )}

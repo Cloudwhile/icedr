@@ -49,7 +49,7 @@ export function ExternalShareSidePanel({
           <InfoChip icon="clock" label={t("admin.waitValue", { seconds: experience.waitSeconds })} />
           <InfoChip icon="download" label={formattedSessionLabel} />
           <InfoChip icon="activity" label={experience.hasSpeedLimit ? experience.speedLabel : t("share.unlimited")} />
-          <InfoChip icon="visible" label={registeredShare.allowPreview ? t("share.allowPreview") : t("preview.unsupportedHint")} />
+          <InfoChip icon="visible" label={registeredShare.allowPreview ? t("share.allowPreview") : t("share.previewBlocked")} />
           <InfoChip icon={registeredShare.allowDownload ? "tick" : "ban"} label={registeredShare.allowDownload ? t("share.allowDownload") : t("share.downloadBlocked")} />
         </div>
       </section>

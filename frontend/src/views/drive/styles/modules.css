@@ -192,14 +192,14 @@
   font-size: 22px;
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 28px);
+  line-height: 1.25;
 }
 
 .drive-module-stat-copy span:last-child {
   color: var(--drive-ui-muted);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 18px);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.5;
 }
 
 .drive-module-stat-icon,
@@ -524,7 +524,14 @@
 .drive-link-table .drive-module-table-head,
 .drive-link-table .drive-module-table-row {
   gap: 10px;
-  grid-template-columns: 36px minmax(148px, 1.45fr) minmax(94px, 0.85fr) minmax(94px, 0.85fr) minmax(100px, 0.9fr) auto;
+  grid-template-columns: minmax(194px, 1.45fr) minmax(94px, 0.85fr) minmax(94px, 0.85fr) minmax(100px, 0.9fr) auto;
+  min-width: 0;
+}
+
+.drive-link-name-cell {
+  align-items: center;
+  display: flex;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -535,25 +542,11 @@
   width: 100%;
 }
 
-.drive-link-table .drive-module-table-head span:first-child {
-  grid-column: 2;
-}
-
-.drive-link-table .drive-module-table-head span:nth-child(2) {
-  grid-column: 3;
-}
-
 .drive-link-table .drive-module-table-head span:nth-child(3) {
-  grid-column: 4;
   text-align: right;
 }
 
-.drive-link-table .drive-module-table-head span:nth-child(4) {
-  grid-column: 5;
-}
-
 .drive-link-table .drive-module-table-head span:nth-child(5) {
-  grid-column: 6;
   text-align: right;
 }
 
@@ -598,18 +591,13 @@
   .drive-link-table .drive-module-table-row {
     align-items: start;
     gap: 10px 12px;
-    grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     padding: 14px;
   }
 
-  .drive-link-row > .drive-module-row-icon {
+  .drive-link-row > .drive-link-name-cell {
     grid-column: 1;
-    grid-row: 1;
-  }
-
-  .drive-link-row > .drive-module-row-copy {
-    grid-column: 2;
     grid-row: 1;
   }
 
@@ -620,7 +608,8 @@
     flex-direction: row;
     flex-wrap: wrap;
     gap: 6px 12px;
-    grid-column: 2;
+    grid-column: 1;
+    padding-left: 46px;
     text-align: left;
   }
 

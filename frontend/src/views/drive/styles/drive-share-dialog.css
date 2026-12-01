@@ -254,12 +254,18 @@
 
 .drive-share-expiry-control {
   align-items: center;
-  border: 1px solid var(--share-dialog-border);
+  border: 1px solid var(--share-dialog-control-border, var(--ui-control-border));
   border-radius: var(--radius-md);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   height: 38px;
   overflow: hidden;
+}
+
+.drive-share-expiry-control:focus-within {
+  border-color: var(--share-dialog-focus);
+  outline: 2px solid var(--share-dialog-focus);
+  outline-offset: 1px;
 }
 
 .drive-share-input,
@@ -273,7 +279,10 @@
   font-weight: var(--font-weight-medium);
   line-height: 1.5;
   min-width: 0;
-  outline: 0;
+}
+
+.drive-share-input:focus-visible {
+  outline: none;
 }
 
 .drive-share-input {
@@ -307,16 +316,17 @@
 }
 
 .drive-share-textarea {
-  border: 1px solid var(--share-dialog-border);
+  border: 1px solid var(--share-dialog-control-border, var(--ui-control-border));
   border-radius: var(--radius-md);
   min-height: 65px;
   padding: 10px 12px;
   resize: none;
 }
 
-.drive-share-input:focus,
-.drive-share-textarea:focus {
-  box-shadow: inset 0 0 0 1px var(--share-dialog-focus);
+.drive-share-textarea:focus-visible {
+  border-color: var(--share-dialog-focus);
+  outline: 2px solid var(--share-dialog-focus);
+  outline-offset: 1px;
 }
 
 .drive-share-textarea::placeholder {

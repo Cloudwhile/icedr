@@ -41,8 +41,8 @@ export function DriveFileSelectBox({
       role="checkbox"
       style={{
         "--select-bg": active ? palette.selected : "transparent",
-        "--select-border": active ? palette.primary : palette.hairlineStrong,
-        "--select-color": palette.primaryHover,
+        "--select-border": active ? palette.primary : (palette.controlBorder ?? "var(--ui-control-border)"),
+        "--select-color": palette.primaryText ?? palette.primaryHover,
         "--select-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
         "--select-hover-bg": active ? palette.selected : palette.surface2,
         "--select-hover-border": palette.primary,

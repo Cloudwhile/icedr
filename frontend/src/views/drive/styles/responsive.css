@@ -67,7 +67,6 @@
   }
 
   .drive-workspace-scroll {
-    height: calc(100dvh - 78px);
     padding: 22px;
   }
 
@@ -159,12 +158,13 @@
   .drive-settings-tab-list {
     align-items: center;
     flex-direction: row;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow: visible;
     position: static;
   }
 
   .drive-settings-tab {
-    flex: 0 0 auto;
+    flex: 1 1 148px;
     min-width: 148px;
   }
 
@@ -207,7 +207,6 @@
   }
 
   .drive-workspace-scroll {
-    height: calc(100dvh - 112px);
     padding: 18px 14px 32px;
   }
 
@@ -224,7 +223,7 @@
   .drive-page-title {
     /* Preserve this fixed display/counter size to avoid changing its layout. */
     font-size: 22px;
-    line-height: max(1.5em, 28px);
+    line-height: 1.25;
   }
 
   .drive-table-shell {
@@ -237,7 +236,7 @@
   }
 
   .drive-grid {
-    grid-template-columns: repeat(auto-fill, minmax(168px, 188px));
+    grid-template-columns: repeat(auto-fill, minmax(168px, 220px));
   }
 
   .drive-upload-hud-presence {

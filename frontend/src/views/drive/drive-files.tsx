@@ -2,7 +2,7 @@
 
 import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import { useDriveRovingFocus } from "@/components/drive/use-drive-roving-focus";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MotionLayoutGroup, MotionList } from "@/components/ui/motion";
 import { AppContextMenu, type AppContextMenuPosition } from "@/components/ui/app-context-menu";
 import type { AppMenuItem } from "@/components/ui/app-menu";
@@ -22,6 +22,8 @@ import {
   DRIVE_GRID_ESTIMATED_ROW_SIZE,
   DRIVE_GRID_GAP,
   DRIVE_TABLE_HEADER_SIZE,
+  DRIVE_TABLE_MOBILE_HEADER_SIZE,
+  DRIVE_TABLE_MOBILE_ROW_SIZE,
   DRIVE_TABLE_ROW_SIZE,
   focusVirtualDriveItem,
   getDriveGridColumnCount,
@@ -204,11 +206,12 @@ export function FilesModule({
     onBlankSelect();
     setSelectionAnchorId(null);
   };
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
   const selectSingleItem = (id: string) => {
     selected.forEach((selectedId) => {
       if (selectedId !== id) toggleSelected(selectedId, false);
     });
-    if (!selected.includes(id)) toggleSelected(id, true);
+    if (!selectedSet.has(id)) toggleSelected(id, true);
     setSelectionAnchorId(id);
   };
   const handleItemSelection = (event: React.MouseEvent, item: DriveItem) => {
@@ -218,12 +221,14 @@ export function FilesModule({
       const targetIndex = visibleIds.indexOf(item.id);
       if (anchorIndex >= 0 && targetIndex >= 0) {
         const [start, end] = anchorIndex < targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
-        visibleIds.slice(start, end + 1).forEach((id) => toggleSelected(id, true));
+        visibleIds.slice(start, end + 1).forEach((id) => {
+          if (!selectedSet.has(id)) toggleSelected(id, true);
+        });
         return;
       }
     }
     if (event.ctrlKey || event.metaKey) {
-      toggleSelected(item.id, !selected.includes(item.id));
+      toggleSelected(item.id, !selectedSet.has(item.id));
       setSelectionAnchorId(item.id);
       return;
     }
@@ -249,7 +254,7 @@ export function FilesModule({
     const nextSelected = new Set(extension.selectedIds);
     new Set([...selected, ...visibleIds]).forEach((id) => {
       const nextChecked = nextSelected.has(id);
-      if (selected.includes(id) !== nextChecked) toggleSelected(id, nextChecked);
+      if (selectedSet.has(id) !== nextChecked) toggleSelected(id, nextChecked);
     });
     setSelectionAnchorId(extension.anchorId);
     return extension.focusId;
@@ -259,10 +264,10 @@ export function FilesModule({
     if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable=true], [role="menu"], [role="dialog"]')) return;
     const command = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
-    const targets = items.filter((item) => selected.includes(item.id));
+    const targets = items.filter((item) => selectedSet.has(item.id));
     if (command && !event.shiftKey && ["a", "c", "x", "v"].includes(key)) {
       event.preventDefault();
-      if (key === "a") items.forEach((item) => toggleSelected(item.id, true));
+      if (key === "a") items.forEach((item) => { if (!selectedSet.has(item.id)) toggleSelected(item.id, true); });
       if (key === "v" && canPaste) onBlankPaste();
       if (targets.length && activeNav !== "trash" && (key === "c" || key === "x")) onKeyboardAction?.(key === "c" ? "copy" : "cut", targets);
       return;
@@ -519,13 +524,29 @@ function FileTable({
   const locale = useLocale() as Locale;
   const timeZone = useTimeZone();
   const [contextMenu, setContextMenu] = useState<{ item: DriveItem; position: AppContextMenuPosition } | null>(null);
+  const [compactTable, setCompactTable] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 940px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(max-width: 940px)");
+    const handleChange = () => setCompactTable(mediaQuery.matches);
+    handleChange();
+    mediaQuery.addEventListener("change", handleChange);
+    return () => mediaQuery.removeEventListener("change", handleChange);
+  }, []);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
   const allFileIds = items.map((item) => item.id);
-  const allSelected = allFileIds.length > 0 && allFileIds.every((id) => selected.includes(id));
-  const indeterminate = !allSelected && allFileIds.some((id) => selected.includes(id));
-  const resetKey = `${activeNav}:${currentFolderId ?? "root"}`;
+  const allSelected = allFileIds.length > 0 && allFileIds.every((id) => selectedSet.has(id));
+  const indeterminate = !allSelected && allFileIds.some((id) => selectedSet.has(id));
+  const tableHeaderSize = compactTable ? DRIVE_TABLE_MOBILE_HEADER_SIZE : DRIVE_TABLE_HEADER_SIZE;
+  const tableRowSize = compactTable ? DRIVE_TABLE_MOBILE_ROW_SIZE : DRIVE_TABLE_ROW_SIZE;
+  const resetKey = `${activeNav}:${currentFolderId ?? "root"}:${compactTable ? "compact" : "wide"}`;
   const virtualRange = useDriveVirtualRange({
-    contentOffset: DRIVE_TABLE_HEADER_SIZE + (currentFolderId ? DRIVE_TABLE_ROW_SIZE : 0),
-    estimateRowSize: DRIVE_TABLE_ROW_SIZE,
+    contentOffset: tableHeaderSize + (currentFolderId ? tableRowSize : 0),
+    estimateRowSize: tableRowSize,
     itemCount: items.length,
     resetKey,
   });
@@ -555,11 +576,11 @@ function FileTable({
   const openContextMenu = (event: React.MouseEvent, item: DriveItem) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!selected.includes(item.id)) selectSingleItem(item.id);
+    if (!selectedSet.has(item.id)) selectSingleItem(item.id);
     setContextMenu({ item, position: { x: event.clientX, y: event.clientY } });
   };
   const openContextMenuFromKeyboard = (item: DriveItem, target: HTMLElement) => {
-    if (!selected.includes(item.id)) selectSingleItem(item.id);
+    if (!selectedSet.has(item.id)) selectSingleItem(item.id);
     const rect = target.getBoundingClientRect();
     setContextMenu({ item, position: { x: rect.left + 24, y: rect.top + Math.min(rect.height, 32) } });
   };
@@ -574,7 +595,7 @@ function FileTable({
   };
 
   const renderItemRow = (item: DriveItem) => {
-    const checked = selected.includes(item.id);
+    const checked = selectedSet.has(item.id);
     const isRenaming = renamingItemId === item.id;
     const itemSize = formatFileSize(sumDriveItemSizes([item], sourceItems), locale);
     const pathHint = getFilePathHint(item);
@@ -612,6 +633,8 @@ function FileTable({
             {isRenaming ? (
               <InlineRenameInput
                 ariaLabel={t("actions.rename")}
+                cancelLabel={t("actions.cancel")}
+                confirmLabel={t("actions.confirm")}
                 onCancel={onCancelRenameItem}
                 onCommit={(name) => onCommitRenameItem(item, name)}
                 palette={palette}
@@ -814,6 +837,7 @@ function FileGrid({
   const t = useTranslations();
   const locale = useLocale() as Locale;
   const [contextMenu, setContextMenu] = useState<{ item: DriveItem; position: AppContextMenuPosition } | null>(null);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
   const leadingItemCount = currentFolderId ? 1 : 0;
   const resetKey = `${activeNav}:${currentFolderId ?? "root"}`;
   const virtualRange = useDriveVirtualRange({
@@ -853,11 +877,11 @@ function FileGrid({
   const openContextMenu = (event: React.MouseEvent, item: DriveItem) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!selected.includes(item.id)) selectSingleItem(item.id);
+    if (!selectedSet.has(item.id)) selectSingleItem(item.id);
     setContextMenu({ item, position: { x: event.clientX, y: event.clientY } });
   };
   const openContextMenuFromKeyboard = (item: DriveItem, target: HTMLElement) => {
-    if (!selected.includes(item.id)) selectSingleItem(item.id);
+    if (!selectedSet.has(item.id)) selectSingleItem(item.id);
     const rect = target.getBoundingClientRect();
     setContextMenu({ item, position: { x: rect.left + 24, y: rect.top + Math.min(rect.height, 32) } });
   };
@@ -872,7 +896,7 @@ function FileGrid({
   };
 
   const renderCard = (item: DriveItem) => {
-    const checked = selected.includes(item.id);
+    const checked = selectedSet.has(item.id);
     const isRenaming = renamingItemId === item.id;
     const itemSize = formatFileSize(sumDriveItemSizes([item], sourceItems), locale);
     const pathHint = getFilePathHint(item);
@@ -910,6 +934,8 @@ function FileGrid({
               {isRenaming ? (
                 <InlineRenameInput
                   ariaLabel={t("actions.rename")}
+                  cancelLabel={t("actions.cancel")}
+                  confirmLabel={t("actions.confirm")}
                   onCancel={onCancelRenameItem}
                   onCommit={(name) => onCommitRenameItem(item, name)}
                   palette={palette}

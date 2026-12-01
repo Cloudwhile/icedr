@@ -45,7 +45,7 @@
   min-width: 0;
   padding: 10px;
   position: sticky;
-  top: calc(var(--drive-ui-header-height) + 18px);
+  top: var(--space-4);
 }
 
 .drive-settings-tab {

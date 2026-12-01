@@ -44,7 +44,12 @@ export function DriveFilterPanel({
 
   useEffect(() => {
     const closeOnOutsidePress = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null;
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
       if (!target) return;
       if (panelRef.current?.contains(target)) return;
       if (target.closest("[data-drive-filter-toggle]")) return;

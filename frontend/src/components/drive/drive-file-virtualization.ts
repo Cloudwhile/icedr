@@ -2,6 +2,8 @@ import type { DriveItem } from "@/features/file/model";
 
 export const DRIVE_TABLE_HEADER_SIZE = 46;
 export const DRIVE_TABLE_ROW_SIZE = 62;
+export const DRIVE_TABLE_MOBILE_HEADER_SIZE = 48;
+export const DRIVE_TABLE_MOBILE_ROW_SIZE = 68;
 export const DRIVE_GRID_ESTIMATED_ROW_SIZE = 208;
 export const DRIVE_GRID_GAP = 12;
 
