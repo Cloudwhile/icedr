@@ -42,16 +42,21 @@ import {
   readSharePreviewCapability,
 } from './share-preview-capability';
 import {
+  applyDynamicWorkspaceSharePolicy,
   assertValidShareAccessPolicy,
   getPolicyWaitSeconds,
   isShareExpired,
   MAX_SHARE_WAIT_SECONDS,
-  normalizePolicyDomain,
+  normalizePolicyDomains,
   normalizePolicyEmailAllowlist,
   resolveShareDownloadDecision,
   toSharePolicyAuditMetadata,
 } from './share-download-policy';
 import { resolveShareRateLimitProfile } from './share-rate-limit-policy';
+import {
+  maskShareToken,
+  sanitizeShareAuditMetadata,
+} from './share-audit-privacy';
 
 type AuditMetadata = Record<string, unknown>;
 type VisitorAuditMetadata = AuditMetadata & {
@@ -62,8 +67,8 @@ type AccountAuditUser = Pick<
   AuthUserResponse,
   'avatarUrl' | 'displayName' | 'email' | 'id'
 >;
-type ShareMetadataResponse = ShareResponse & {
-  contentSummary: ShareContentSummary;
+type ShareMetadataResponse = Omit<ShareResponse, 'contentSummary'> & {
+  contentSummary: ShareContentSummary | null;
   items?: never;
 };
 type SharedPreviewResponse = Pick<
@@ -124,9 +129,13 @@ export class SharesService {
     token: string,
     dto: SendShareEmailCodeDto,
     visitor: VisitorAuditMetadata = {},
+    locale: 'en' | 'zh' = 'en',
   ) {
     await this.bootstrapState.requireCompleted();
     const share = await this.requireActiveShare(token, visitor);
+    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
+    }
     const rateLimitProfile = this.getShareRateLimitProfile(share);
     const auditMetadata = this.getEmailAccessAuditMetadata(dto.email, visitor);
     await this.abuseProtection.assertEmailVerificationNotLocked({
@@ -150,6 +159,7 @@ export class SharesService {
       code,
       expiresAt,
       shareTitle: share.title,
+      locale,
     });
     await this.sharesRepository.createEmailAccessCode({
       token,
@@ -178,8 +188,12 @@ export class SharesService {
   ) {
     await this.bootstrapState.requireCompleted();
     const share = await this.requireActiveShare(token, visitor);
+    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
+    }
     const rateLimitProfile = this.getShareRateLimitProfile(share);
     const auditMetadata = this.getEmailAccessAuditMetadata(dto.email, visitor);
+    await this.assertEmailAllowedAndAudit(share, dto.email, auditMetadata);
     await this.abuseProtection.assertEmailVerificationNotLocked({
       metadata: auditMetadata,
       profileName: rateLimitProfile.name,
@@ -276,6 +290,9 @@ export class SharesService {
   ) {
     await this.bootstrapState.requireCompleted();
     const share = await this.requireActiveShare(token, visitor);
+    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
+    }
     if (share.downloadPolicy.requiresEmailVerification) {
       throw new ForbiddenException(
         'Email verification is required for this share',
@@ -365,18 +382,14 @@ export class SharesService {
       visitor,
     );
     if (!hasContentAccess) {
+      const hideMetadata = share.downloadPolicy.requiresAuthenticatedAccount;
       return this.toExternalShare({
         ...share,
+        ...(hideMetadata ? { title: '', owner: '', remark: '' } : {}),
         rootItemIds: [],
         allowedItemIds: [],
         dynamicRootId: null,
-        contentSummary: {
-          fileCount: 0,
-          folderCount: 0,
-          totalSizeBytes: 0,
-          unavailableCount: 0,
-          changedCount: 0,
-        },
+        contentSummary: null,
       });
     }
     const viewRecord = await this.sharesRepository.recordShareViewed(
@@ -552,13 +565,37 @@ export class SharesService {
       shareToken: share.token,
     });
     const node = await this.shareContent.requireNode(share, nodeId, 'preview');
+    if (
+      (share.policy.maxViews ?? 0) > 0 &&
+      typeof this.sharesRepository.countShareAuditEvents === 'function'
+    ) {
+      const views = await this.sharesRepository.countShareAuditEvents(
+        share.token,
+        'share.viewed',
+      );
+      if (views >= (share.policy.maxViews ?? 0)) {
+        throw createShareError(SHARE_ERROR_CODES.VIEW_LIMIT_REACHED);
+      }
+    }
     if (!node.previewCapability.supported) {
       throw new BadRequestException('File type is not available for preview');
     }
+    const auditPrivacy =
+      typeof this.sharesRepository.getWorkspaceAuditPrivacy === 'function'
+        ? await this.sharesRepository.getWorkspaceAuditPrivacy(
+            share.workspaceId,
+          )
+        : undefined;
+    const sanitizedPreviewAuditMetadata = auditPrivacy
+      ? sanitizeShareAuditMetadata(auditMetadata, auditPrivacy)
+      : auditMetadata;
     const intent = await this.fileNodesService.createPreviewIntent(nodeId, {
       actorRole: 'admin',
       actorUserId: accessSession?.actorUserId,
-      auditMetadata: { ...auditMetadata, shareToken: share.token },
+      auditMetadata: {
+        ...sanitizedPreviewAuditMetadata,
+        shareTokenMask: maskShareToken(share.token),
+      },
     });
     await this.sharesRepository.recordAudit('share.preview_requested', token, {
       ...auditMetadata,
@@ -715,7 +752,28 @@ export class SharesService {
       });
       throw createShareError(SHARE_ERROR_CODES.EXPIRED);
     }
-    return share;
+    const workspaceSettings = await this.workspacesService
+      ?.getShareSettings(share.workspaceId ?? 'workspace-default')
+      .catch(() => null);
+    const effective = applyDynamicWorkspaceSharePolicy(
+      share,
+      workspaceSettings,
+    );
+    if (effective.expiredByPolicy) {
+      await this.abuseProtection.consumeLookup({
+        metadata: visitor,
+        resolved: true,
+        shareToken: token,
+      });
+      await this.abuseProtection.recordDenied({
+        metadata: visitor,
+        reason: 'policy_expired',
+        resolved: true,
+        shareToken: token,
+      });
+      throw createShareError(SHARE_ERROR_CODES.EXPIRED);
+    }
+    return effective.share;
   }
 
   private isExpiredShare(share: ShareResponse) {
@@ -763,6 +821,8 @@ export class SharesService {
         requiresAccessSession: share.downloadPolicy.requiresAccessSession,
         requiresEmailVerification:
           share.downloadPolicy.requiresEmailVerification,
+        requiresAuthenticatedAccount:
+          share.downloadPolicy.requiresAuthenticatedAccount,
         maxDownloads: share.downloadPolicy.maxDownloads,
         downloadLimit: share.downloadPolicy.downloadLimit,
         rules: share.downloadPolicy.rules,
@@ -773,7 +833,11 @@ export class SharesService {
       revokedAt: share.revokedAt,
     };
     if ('items' in share && share.items) {
-      return { ...externalShare, items: share.items };
+      return {
+        ...externalShare,
+        contentSummary: share.contentSummary,
+        items: share.items,
+      };
     }
     return externalShare;
   }
@@ -785,8 +849,25 @@ export class SharesService {
     visitor: VisitorAuditMetadata = {},
   ): Promise<ShareAccessSession | null> {
     if (accountUser) {
-      await this.assertEmailAllowedAndAudit(share, accountUser.email, visitor);
-      return this.createAccountAccessIdentity(share, accountUser);
+      try {
+        await this.assertEmailAllowedAndAudit(
+          share,
+          accountUser.email,
+          visitor,
+        );
+        return this.createAccountAccessIdentity(share, accountUser);
+      } catch (error) {
+        if (
+          share.downloadPolicy.requiresAuthenticatedAccount ||
+          !accessSessionId
+        ) {
+          throw error;
+        }
+      }
+    }
+    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+      await this.recordAccessIdentityDenied(share, 'account_required', visitor);
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
     }
     if (share.downloadPolicy.requiresAccessSession || accessSessionId) {
       if (!accessSessionId) {
@@ -813,6 +894,30 @@ export class SharesService {
           accessSessionId,
         );
         throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+      }
+      if (
+        share.downloadPolicy.requiresEmailVerification &&
+        session.identityType === 'anonymous'
+      ) {
+        await this.recordAccessIdentityDenied(
+          share,
+          'email_verification_required',
+          visitor,
+          accessSessionId,
+        );
+        throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_REQUIRED);
+      }
+      if (share.downloadPolicy.requiresEmailVerification) {
+        if (!session.email) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'access_session_invalid',
+            visitor,
+            accessSessionId,
+          );
+          throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+        }
+        await this.assertEmailAllowedAndAudit(share, session.email, visitor);
       }
       if (new Date(session.availableAt).getTime() > Date.now()) {
         await this.recordAccessIdentityDenied(
@@ -868,6 +973,9 @@ export class SharesService {
   }
 
   private assertEmailAllowed(share: ShareResponse, email: string) {
+    if (share.downloadPolicy.policyDomainConflict) {
+      throw new ForbiddenException('Email domain is not allowed');
+    }
     const normalizedEmail = email.trim().toLowerCase();
     const allowlist = normalizePolicyEmailAllowlist(
       share.policy.emailAllowlist,
@@ -875,9 +983,13 @@ export class SharesService {
     if (allowlist.length > 0 && !allowlist.includes(normalizedEmail)) {
       throw new ForbiddenException('Email address is not allowed');
     }
-    const allowedDomain = normalizePolicyDomain(share.policy.allowedDomain);
-    if (!allowedDomain) return;
-    if (!normalizedEmail.endsWith(`@${allowedDomain}`)) {
+    const allowedDomains = normalizePolicyDomains(
+      share.policy.allowedDomain,
+      share.policy.allowedDomains,
+    );
+    if (allowedDomains.length === 0) return;
+    const emailDomain = normalizedEmail.split('@').pop() ?? '';
+    if (!allowedDomains.includes(emailDomain)) {
       throw new ForbiddenException('Email domain is not allowed');
     }
   }
@@ -917,9 +1029,6 @@ export class SharesService {
     if (!isPermanent && dto.expiresDays > settings.maxExpiresDays) {
       throw new BadRequestException('Share expiry exceeds workspace maximum');
     }
-    if (!settings.allowPermanent && dto.expiresDays >= 365) {
-      throw new BadRequestException('Permanent share links are not allowed');
-    }
 
     let resolvedExpiresDays = isPermanent
       ? 0
@@ -942,9 +1051,40 @@ export class SharesService {
       resolvedExpiresUnit = 'days';
     }
 
+    const requestedDomains = normalizePolicyDomains(
+      dto.policy.allowedDomain,
+      dto.policy.allowedDomains,
+    );
+    let effectiveDomains = requestedDomains;
+    if (settings.emailRule === 'domains') {
+      if (requestedDomains.length === 0) {
+        effectiveDomains = [...settings.allowedDomains];
+      } else if (
+        requestedDomains.some(
+          (domain) => !settings.allowedDomains.includes(domain),
+        )
+      ) {
+        throw new BadRequestException(
+          'Share email domain is not allowed by workspace policy',
+        );
+      }
+    }
+
+    const requiresAuthenticatedAccount =
+      Boolean(dto.policy.requiresAuthenticatedAccount) ||
+      settings.anonymousAccess === 'blocked';
+    const requireEmailVerification =
+      !requiresAuthenticatedAccount &&
+      (Boolean(dto.policy.requireEmailVerification) ||
+        settings.anonymousAccess === 'email-required' ||
+        effectiveDomains.length > 0);
+
     const policy: SharePolicyDto = {
       ...dto.policy,
-      allowedDomain: normalizePolicyDomain(dto.policy.allowedDomain),
+      allowedDomain: effectiveDomains[0] ?? '',
+      allowedDomains: effectiveDomains,
+      requireEmailVerification,
+      requiresAuthenticatedAccount,
       downloadLimit: dto.policy.downloadLimit?.trim() ?? '',
       emailAllowlist: normalizePolicyEmailAllowlist(dto.policy.emailAllowlist),
       expiresUnit: resolvedExpiresUnit,
@@ -969,31 +1109,6 @@ export class SharesService {
           'Share wait duration must be shorter than share expiry',
         );
       }
-    }
-    if (settings.emailRule === 'domains') {
-      const requestedDomain = policy.allowedDomain;
-      if (!requestedDomain) {
-        throw new BadRequestException(
-          'Share policy must include an allowed email domain',
-        );
-      }
-      if (!settings.allowedDomains.includes(requestedDomain)) {
-        throw new BadRequestException(
-          'Share email domain is not allowed by workspace policy',
-        );
-      }
-    }
-    if (settings.anonymousAccess === 'blocked' && !policy.allowedDomain) {
-      throw new BadRequestException(
-        'Anonymous share access is blocked by workspace policy',
-      );
-    }
-    if (
-      settings.anonymousAccess === 'email-required' &&
-      !policy.allowedDomain
-    ) {
-      policy.waitValue = Math.max(policy.waitValue, 1);
-      policy.waitUnit = policy.waitValue > 0 ? policy.waitUnit : 'seconds';
     }
 
     return {

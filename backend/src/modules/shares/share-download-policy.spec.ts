@@ -38,14 +38,14 @@ describe('share download policy', () => {
         anonymous: {
           identityType: 'anonymous',
           waitSeconds: 120,
-          speedLimit: { value: 512, unit: 'KB/s' },
+          speedLimit: { value: 512, unit: 'KiB/s' },
           bypassWait: false,
           bypassSpeedLimit: false,
         },
         email: {
           identityType: 'email',
           waitSeconds: 120,
-          speedLimit: { value: 512, unit: 'KB/s' },
+          speedLimit: { value: 512, unit: 'KiB/s' },
         },
         ica: {
           identityType: 'ica',
@@ -99,7 +99,7 @@ describe('share download policy', () => {
     });
   });
 
-  it('falls back to KB/s for invalid speed units', () => {
+  it('falls back to KiB/s for invalid speed units', () => {
     const resolved = resolveShareDownloadPolicy({
       ...policy,
       speedUnit: 'bogus' as SharePolicyDto['speedUnit'],
@@ -107,7 +107,7 @@ describe('share download policy', () => {
 
     expect(resolved.rules.anonymous.speedLimit).toEqual({
       value: 512,
-      unit: 'KB/s',
+      unit: 'KiB/s',
     });
   });
 

@@ -195,11 +195,13 @@ describe('SharesService preview and scope', () => {
         auditMetadata: expect.objectContaining({
           actorUserId: 'user_main',
           identityType: 'ica',
-          shareToken: created.token,
+          shareTokenMask: expect.stringMatching(/^share:/) as unknown,
           ...visitor,
         }) as unknown,
       },
     );
+    const previewCall = fileNodesService.createPreviewIntent.mock.calls[0]?.[1];
+    expect(previewCall?.auditMetadata).not.toHaveProperty('shareToken');
   });
 
   it('rate limits preview intent creation before invoking the preview adapter', async () => {

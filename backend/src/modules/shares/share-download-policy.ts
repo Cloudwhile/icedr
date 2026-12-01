@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { WorkspaceShareSettings } from '../admin/workspaces/share-settings.dto';
 import type { ShareAccessIdentityType } from './share-access.dto';
 import type { SharePolicyDto, ShareResponse } from './shares.dto';
 
@@ -9,7 +10,7 @@ export const MAX_SHARE_WAIT_SECONDS = 1800;
 
 export type ShareDownloadSpeedLimit = {
   value: number;
-  unit: 'KB/s' | 'MB/s';
+  unit: 'KiB/s' | 'MiB/s';
 } | null;
 
 export type ShareDownloadRule = {
@@ -23,7 +24,10 @@ export type ShareDownloadRule = {
 export type ShareDownloadPolicy = {
   requiresAccessSession: boolean;
   requiresEmailVerification: boolean;
+  requiresAuthenticatedAccount: boolean;
+  policyDomainConflict?: boolean;
   allowedDomain: string;
+  allowedDomains: string[];
   emailAllowlist: string[];
   maxDownloads: number;
   maxViews: number;
@@ -38,6 +42,7 @@ export type ShareDownloadPolicyDecision = ShareDownloadRule & {
   remainingDownloads: number | null;
   requiresAccessSession: boolean;
   requiresEmailVerification: boolean;
+  requiresAuthenticatedAccount: boolean;
 };
 
 export function resolveShareDownloadPolicy(
@@ -45,20 +50,35 @@ export function resolveShareDownloadPolicy(
 ): ShareDownloadPolicy {
   const waitSeconds = getPolicyWaitSeconds(policy);
   const visitorSpeedLimit = getPolicySpeedLimit(policy);
-  const allowedDomain = normalizePolicyDomain(policy.allowedDomain);
+  const allowedDomains = normalizePolicyDomains(
+    policy.allowedDomain,
+    policy.allowedDomains,
+  );
+  const allowedDomain = allowedDomains[0] ?? '';
   const emailAllowlist = normalizePolicyEmailAllowlist(policy.emailAllowlist);
   const downloadLimit = policy.downloadLimit?.trim() ?? '';
   const maxDownloads = resolveMaxDownloads(policy);
   const maxViews = Math.max(0, Math.trunc(policy.maxViews ?? 0));
+  const requiresAuthenticatedAccount = Boolean(
+    policy.requiresAuthenticatedAccount,
+  );
   const requiresEmailVerification =
-    Boolean(allowedDomain) || emailAllowlist.length > 0;
+    !requiresAuthenticatedAccount &&
+    (Boolean(policy.requireEmailVerification) ||
+      allowedDomains.length > 0 ||
+      emailAllowlist.length > 0);
   const requiresAccessSession =
-    requiresEmailVerification || waitSeconds > 0 || maxDownloads > 0;
+    requiresAuthenticatedAccount ||
+    requiresEmailVerification ||
+    waitSeconds > 0 ||
+    maxDownloads > 0;
 
   return {
     requiresAccessSession,
     requiresEmailVerification,
+    requiresAuthenticatedAccount,
     allowedDomain,
+    allowedDomains,
     emailAllowlist,
     maxDownloads,
     maxViews,
@@ -82,6 +102,95 @@ export function resolveShareDownloadPolicy(
         bypassSpeedLimit: true,
       }),
     },
+  };
+}
+
+export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
+  share: T,
+  workspaceSettings?: WorkspaceShareSettings | null,
+  nowMs = Date.now(),
+): {
+  share: T;
+  expiredByPolicy: boolean;
+  policyDomainConflict: boolean;
+} {
+  if (!workspaceSettings) {
+    return { share, expiredByPolicy: false, policyDomainConflict: false };
+  }
+
+  let expiredByPolicy = false;
+  const createdAtMs = new Date(share.createdAt).getTime();
+  if (!workspaceSettings.allowPermanent && share.expiresDays === 0) {
+    expiredByPolicy = true;
+  } else if (
+    share.expiresDays > 0 &&
+    workspaceSettings.maxExpiresDays > 0 &&
+    Number.isFinite(createdAtMs)
+  ) {
+    const shareExpiresAtMs = resolveShareExpiresAtMs(share);
+    const policyMaxExpiresAtMs =
+      createdAtMs + workspaceSettings.maxExpiresDays * 86_400_000;
+    const effectiveExpiresAtMs =
+      shareExpiresAtMs !== null
+        ? Math.min(shareExpiresAtMs, policyMaxExpiresAtMs)
+        : policyMaxExpiresAtMs;
+    if (effectiveExpiresAtMs <= nowMs) {
+      expiredByPolicy = true;
+    }
+  }
+
+  const shareDomains = normalizePolicyDomains(
+    share.policy.allowedDomain,
+    share.policy.allowedDomains,
+  );
+  const workspaceDomains = normalizePolicyDomains(
+    undefined,
+    workspaceSettings.allowedDomains,
+  );
+  let effectiveDomains = shareDomains;
+  let policyDomainConflict = false;
+  if (workspaceSettings.emailRule === 'domains') {
+    if (shareDomains.length === 0) {
+      effectiveDomains = workspaceDomains;
+    } else {
+      effectiveDomains = shareDomains.filter((domain) =>
+        workspaceDomains.includes(domain),
+      );
+      if (effectiveDomains.length === 0) {
+        policyDomainConflict = true;
+      }
+    }
+  }
+
+  const requiresAuthenticatedAccount =
+    Boolean(share.policy.requiresAuthenticatedAccount) ||
+    workspaceSettings.anonymousAccess === 'blocked';
+  const requireEmailVerification =
+    !requiresAuthenticatedAccount &&
+    (Boolean(share.policy.requireEmailVerification) ||
+      workspaceSettings.anonymousAccess === 'email-required' ||
+      effectiveDomains.length > 0);
+
+  const nextPolicy: SharePolicyDto = {
+    ...share.policy,
+    allowedDomain: effectiveDomains[0] ?? '',
+    allowedDomains: effectiveDomains,
+    requireEmailVerification,
+    requiresAuthenticatedAccount,
+  };
+  const nextDownloadPolicy: ShareDownloadPolicy = {
+    ...resolveShareDownloadPolicy(nextPolicy),
+    ...(policyDomainConflict ? { policyDomainConflict: true } : {}),
+  };
+
+  return {
+    share: {
+      ...share,
+      policy: nextPolicy,
+      downloadPolicy: nextDownloadPolicy,
+    },
+    expiredByPolicy,
+    policyDomainConflict,
   };
 }
 
@@ -109,6 +218,7 @@ export function resolveShareDownloadDecision({
     remainingDownloads,
     requiresAccessSession: policy.requiresAccessSession,
     requiresEmailVerification: policy.requiresEmailVerification,
+    requiresAuthenticatedAccount: policy.requiresAuthenticatedAccount,
   };
 }
 
@@ -126,6 +236,7 @@ export function toSharePolicyAuditMetadata(
     remainingDownloads: decision.remainingDownloads,
     requiresAccessSession: decision.requiresAccessSession,
     requiresEmailVerification: decision.requiresEmailVerification,
+    requiresAuthenticatedAccount: decision.requiresAuthenticatedAccount,
   };
 }
 
@@ -158,7 +269,10 @@ function createRule(
 
 function getPolicySpeedLimit(policy: SharePolicyDto): ShareDownloadSpeedLimit {
   const value = Math.max(0, Math.trunc(policy.speedValue ?? 0));
-  const unit = policy.speedUnit === 'MB/s' ? 'MB/s' : 'KB/s';
+  const unit =
+    policy.speedUnit === 'MB/s' || policy.speedUnit === 'MiB/s'
+      ? 'MiB/s'
+      : 'KiB/s';
   return value > 0 ? { value, unit } : null;
 }
 
@@ -172,24 +286,62 @@ export function speedLimitToBytesPerSecond(
   ) {
     return null;
   }
-  return speedLimit.unit === 'MB/s'
+  const unit = String(speedLimit.unit);
+  return unit === 'MiB/s' || unit === 'MB/s'
     ? Math.floor(speedLimit.value * 1024 * 1024)
     : Math.floor(speedLimit.value * 1024);
 }
 
 export function normalizePolicyDomain(domain?: string | null) {
   if (!domain) return '';
-  const normalized = domain.trim().toLowerCase();
-  return normalized.startsWith('@') ? normalized.slice(1) : normalized;
+  const normalized = domain.trim().toLowerCase().replace(/^@+/, '');
+  return normalized;
+}
+
+export function normalizePolicyDomains(
+  allowedDomain?: string | null,
+  allowedDomains?: unknown,
+) {
+  const result: string[] = [];
+  const push = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const normalized = normalizePolicyDomain(value);
+    if (normalized && !result.includes(normalized)) {
+      result.push(normalized);
+    }
+  };
+  if (Array.isArray(allowedDomains)) {
+    allowedDomains.forEach(push);
+  }
+  push(allowedDomain);
+  return result;
 }
 
 export function assertValidShareAccessPolicy(
-  policy: Pick<SharePolicyDto, 'allowedDomain' | 'emailAllowlist'>,
+  policy: Pick<
+    SharePolicyDto,
+    'allowedDomain' | 'allowedDomains' | 'emailAllowlist'
+  >,
 ) {
-  const rawDomain = policy.allowedDomain?.trim() ?? '';
-  if (rawDomain) {
+  const rawDomains: string[] = [];
+  if (typeof policy.allowedDomain === 'string' && policy.allowedDomain.trim()) {
+    rawDomains.push(policy.allowedDomain);
+  }
+  if (Array.isArray(policy.allowedDomains)) {
+    for (const entry of policy.allowedDomains) {
+      if (typeof entry !== 'string') {
+        throw new BadRequestException('Share allowed domain is invalid');
+      }
+      if (entry.trim()) rawDomains.push(entry);
+    }
+  }
+  for (const rawDomain of rawDomains) {
     const normalized = normalizePolicyDomain(rawDomain);
-    if (!normalized || !sharePolicyDomainPattern.test(normalized)) {
+    if (
+      !normalized ||
+      normalized.length > 253 ||
+      !sharePolicyDomainPattern.test(normalized)
+    ) {
       throw new BadRequestException('Share allowed domain is invalid');
     }
   }

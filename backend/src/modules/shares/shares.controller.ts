@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Head,
+  Header,
   Param,
   Post,
   Query,
@@ -95,6 +96,7 @@ export class SharesController {
   }
 
   @Get(':token')
+  @Header('Vary', 'Authorization, X-Share-Access-Session')
   async getShare(
     @Param('token') token: string,
     @Headers('authorization') authorization: string | undefined,
@@ -147,11 +149,24 @@ export class SharesController {
     @Body() dto: SendShareEmailCodeDto,
     @Req() request: Request,
   ) {
-    return this.sharesService.sendEmailAccessCode(
-      token,
-      dto,
-      createVisitorAuditMetadata(request),
-    );
+    const rawAcceptLanguage: unknown = request?.headers?.['accept-language'];
+    const acceptLanguage =
+      typeof rawAcceptLanguage === 'string'
+        ? rawAcceptLanguage
+        : Array.isArray(rawAcceptLanguage) &&
+            typeof rawAcceptLanguage[0] === 'string'
+          ? rawAcceptLanguage[0]
+          : undefined;
+    const visitor = createVisitorAuditMetadata(request);
+    if (acceptLanguage) {
+      return this.sharesService.sendEmailAccessCode(
+        token,
+        dto,
+        visitor,
+        resolveShareEmailLocale(acceptLanguage),
+      );
+    }
+    return this.sharesService.sendEmailAccessCode(token, dto, visitor);
   }
 
   @Post(':token/access-sessions/verify-email')
@@ -182,6 +197,7 @@ export class SharesController {
   }
 
   @Post(':token/items/:nodeId/download-intents')
+  @Header('Vary', 'Authorization, X-Share-Access-Session')
   async createDownloadIntent(
     @Param('token') token: string,
     @Param('nodeId') nodeId: string,
@@ -252,6 +268,7 @@ export class SharesController {
   }
 
   @Post(':token/items/:nodeId/preview-intents')
+  @Header('Vary', 'Authorization, X-Share-Access-Session')
   async createPreviewIntent(
     @Param('token') token: string,
     @Param('nodeId') nodeId: string,
@@ -270,6 +287,7 @@ export class SharesController {
   }
 
   @Get(':token/items/:nodeId/preview/status')
+  @Header('Vary', 'Authorization, X-Share-Access-Session')
   async getPreviewStatus(
     @Param('token') token: string,
     @Param('nodeId') nodeId: string,
@@ -319,4 +337,9 @@ export class SharesController {
       };
     }
   }
+}
+
+function resolveShareEmailLocale(acceptLanguage?: string): 'en' | 'zh' {
+  const normalized = acceptLanguage?.toLowerCase() ?? '';
+  return normalized.includes('zh') ? 'zh' : 'en';
 }

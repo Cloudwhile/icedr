@@ -55,12 +55,12 @@ describe('SharesService email and account access', () => {
         anonymous: {
           identityType: 'anonymous',
           waitSeconds: 30,
-          speedLimit: { value: 256, unit: 'KB/s' },
+          speedLimit: { value: 256, unit: 'KiB/s' },
         },
         email: {
           identityType: 'email',
           waitSeconds: 30,
-          speedLimit: { value: 256, unit: 'KB/s' },
+          speedLimit: { value: 256, unit: 'KiB/s' },
         },
         ica: {
           identityType: 'ica',
@@ -74,7 +74,7 @@ describe('SharesService email and account access', () => {
     expect(session).toMatchObject({
       identityType: 'email',
       waitSeconds: 30,
-      speedLimit: { value: 256, unit: 'KB/s' },
+      speedLimit: { value: 256, unit: 'KiB/s' },
       policyDecision: {
         identityType: 'email',
         waitSeconds: 30,
@@ -108,13 +108,7 @@ describe('SharesService email and account access', () => {
       rootItemIds: [],
       allowedItemIds: [],
       dynamicRootId: null,
-      contentSummary: {
-        fileCount: 0,
-        folderCount: 0,
-        totalSizeBytes: 0,
-        unavailableCount: 0,
-        changedCount: 0,
-      },
+      contentSummary: null,
     });
     expect(locked).not.toHaveProperty('items');
     expect(locked).not.toHaveProperty('workspaceId');

@@ -29,7 +29,7 @@ export type ShareContentScopeMode =
 export type ShareFolderVisibility = 'entire-folder' | 'selected-items';
 export type ShareSelectionType = 'single-file' | 'multi-item' | 'folder';
 export type ShareWaitUnit = 'seconds' | 'minutes';
-export type ShareSpeedUnit = 'KB/s' | 'MB/s';
+export type ShareSpeedUnit = 'KB/s' | 'MB/s' | 'KiB/s' | 'MiB/s';
 export type ShareExpiryUnit = 'hours' | 'days';
 
 export class SharePolicyDto {
@@ -44,7 +44,7 @@ export class SharePolicyDto {
   @Min(0)
   speedValue!: number;
 
-  @IsIn(['KB/s', 'MB/s'])
+  @IsIn(['KB/s', 'MB/s', 'KiB/s', 'MiB/s'])
   speedUnit!: ShareSpeedUnit;
 
   @IsInt()
@@ -61,6 +61,20 @@ export class SharePolicyDto {
   @IsString()
   @IsOptional()
   allowedDomain = '';
+
+  @IsArray()
+  @ArrayMaxSize(32)
+  @IsString({ each: true })
+  @IsOptional()
+  allowedDomains?: string[];
+
+  @IsBoolean()
+  @IsOptional()
+  requireEmailVerification?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  requiresAuthenticatedAccount?: boolean;
 
   @IsInt()
   @Min(0)
@@ -215,6 +229,7 @@ export type ExternalShareDownloadPolicy = Pick<
   ShareDownloadPolicy,
   | 'requiresAccessSession'
   | 'requiresEmailVerification'
+  | 'requiresAuthenticatedAccount'
   | 'maxDownloads'
   | 'downloadLimit'
   | 'rules'
@@ -287,7 +302,7 @@ export type ShareDetailResponse = Omit<ShareResponse, 'contentSummary'> & {
 };
 
 export type ExternalShareMetadataResponse = ExternalShareResponse & {
-  contentSummary: ShareContentSummary;
+  contentSummary: ShareContentSummary | null;
   items?: never;
 };
 

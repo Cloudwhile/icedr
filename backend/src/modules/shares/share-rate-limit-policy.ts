@@ -7,6 +7,7 @@ export type ShareRateLimitScope =
   | 'email-code'
   | 'email-verify'
   | 'download-intent'
+  | 'download-head'
   | 'download'
   | 'preview-status';
 

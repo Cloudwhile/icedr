@@ -14,6 +14,7 @@ export const SHARE_ERROR_CODES = {
   ACCESS_SESSION_REQUIRED: 'SHARE_ACCESS_SESSION_REQUIRED',
   ACCESS_SESSION_INVALID: 'SHARE_ACCESS_SESSION_INVALID',
   ACCESS_WAITING: 'SHARE_ACCESS_WAITING',
+  ACCOUNT_REQUIRED: 'SHARE_ACCOUNT_REQUIRED',
   DOWNLOAD_DISABLED: 'SHARE_DOWNLOAD_DISABLED',
   PREVIEW_DISABLED: 'SHARE_PREVIEW_DISABLED',
 } as const;
@@ -55,6 +56,10 @@ const SHARE_ERRORS: Record<
   },
   SHARE_ACCESS_WAITING: {
     message: 'Share access wait time has not elapsed',
+    status: HttpStatus.FORBIDDEN,
+  },
+  SHARE_ACCOUNT_REQUIRED: {
+    message: 'Signed-in account is required to access this share',
     status: HttpStatus.FORBIDDEN,
   },
   SHARE_DOWNLOAD_DISABLED: {

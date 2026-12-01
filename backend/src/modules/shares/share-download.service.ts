@@ -4,8 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { WorkspacesService } from '../admin/workspaces/workspaces.service';
 import {
   FileNodeResponse,
   type DownloadIntentPurpose,
@@ -25,8 +27,9 @@ import { ShareDownloadCommitRepository } from './share-download-commit.repositor
 import { ShareContentService } from './share-content.service';
 import { createShareError, SHARE_ERROR_CODES } from './share-errors';
 import {
+  applyDynamicWorkspaceSharePolicy,
   isShareExpired,
-  normalizePolicyDomain,
+  normalizePolicyDomains,
   normalizePolicyEmailAllowlist,
   resolveShareDownloadDecision,
   speedLimitToBytesPerSecond,
@@ -54,6 +57,7 @@ export class ShareDownloadService {
     private readonly configService: ConfigService,
     private readonly abuseProtection: ShareAbuseProtectionService,
     private readonly downloadCommits: ShareDownloadCommitRepository,
+    @Optional() private readonly workspacesService?: WorkspacesService,
   ) {}
 
   async createDownloadIntent(
@@ -105,6 +109,18 @@ export class ShareDownloadService {
       shareToken: share.token,
     });
     const node = await this.shareContent.requireNode(share, nodeId, purpose);
+    if (
+      (share.policy.maxViews ?? 0) > 0 &&
+      typeof this.sharesRepository.countShareAuditEvents === 'function'
+    ) {
+      const views = await this.sharesRepository.countShareAuditEvents(
+        share.token,
+        'share.viewed',
+      );
+      if (views >= (share.policy.maxViews ?? 0)) {
+        throw createShareError(SHARE_ERROR_CODES.VIEW_LIMIT_REACHED);
+      }
+    }
     if (purpose === 'preview' && !node.previewCapability.supported) {
       throw new BadRequestException('File type is not available for preview');
     }
@@ -163,6 +179,15 @@ export class ShareDownloadService {
       throw new BadRequestException('downloadId is required');
     }
     const share = await this.requireActiveShare(token, visitor);
+    const rateLimitProfile = this.getShareRateLimitProfile(share);
+    await this.abuseProtection.consume({
+      dimensions: ['link', 'ip'],
+      metadata: { ...visitor, nodeId },
+      profileName: rateLimitProfile.name,
+      rule: rateLimitProfile.download,
+      scope: 'download-head',
+      shareToken: share.token,
+    });
     const pendingIntent = await this.sharesRepository.findShareDownloadIntent({
       downloadId,
       token,
@@ -170,6 +195,11 @@ export class ShareDownloadService {
       visitor,
     });
     if (!pendingIntent) {
+      await this.abuseProtection.consumeLookup({
+        metadata: visitor,
+        resolved: true,
+        shareToken: token,
+      });
       throw new NotFoundException('Download intent not found');
     }
     const node = await this.shareContent.requireNode(
@@ -191,6 +221,10 @@ export class ShareDownloadService {
       });
       return {
         ...object,
+        acceptRanges:
+          pendingIntent.purpose === 'download'
+            ? ('none' as const)
+            : object.acceptRanges,
         contentType:
           pendingIntent.purpose === 'preview'
             ? resolveSafePreviewContentType(node, object.contentType)
@@ -427,6 +461,8 @@ export class ShareDownloadService {
         : object.stream;
     return {
       ...object,
+      acceptRanges:
+        purpose === 'download' ? ('none' as const) : object.acceptRanges,
       stream,
       contentType:
         purpose === 'preview'
@@ -490,7 +526,28 @@ export class ShareDownloadService {
       });
       throw createShareError(SHARE_ERROR_CODES.EXPIRED);
     }
-    return share;
+    const workspaceSettings = await this.workspacesService
+      ?.getShareSettings(share.workspaceId ?? 'workspace-default')
+      .catch(() => null);
+    const effective = applyDynamicWorkspaceSharePolicy(
+      share,
+      workspaceSettings,
+    );
+    if (effective.expiredByPolicy) {
+      await this.abuseProtection.consumeLookup({
+        metadata: visitor,
+        resolved: true,
+        shareToken: token,
+      });
+      await this.abuseProtection.recordDenied({
+        metadata: visitor,
+        reason: 'policy_expired',
+        resolved: true,
+        shareToken: token,
+      });
+      throw createShareError(SHARE_ERROR_CODES.EXPIRED);
+    }
+    return effective.share;
   }
 
   private isExpiredShare(share: ShareResponse) {
@@ -504,8 +561,25 @@ export class ShareDownloadService {
     visitor: ShareVisitorAuditMetadata = {},
   ): Promise<ShareAccessSession | null> {
     if (accountUser) {
-      await this.assertEmailAllowedAndAudit(share, accountUser.email, visitor);
-      return this.createAccountAccessIdentity(share, accountUser);
+      try {
+        await this.assertEmailAllowedAndAudit(
+          share,
+          accountUser.email,
+          visitor,
+        );
+        return this.createAccountAccessIdentity(share, accountUser);
+      } catch (error) {
+        if (
+          share.downloadPolicy.requiresAuthenticatedAccount ||
+          !accessSessionId
+        ) {
+          throw error;
+        }
+      }
+    }
+    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+      await this.recordAccessIdentityDenied(share, 'account_required', visitor);
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
     }
     if (share.downloadPolicy.requiresAccessSession || accessSessionId) {
       if (!accessSessionId) {
@@ -532,6 +606,30 @@ export class ShareDownloadService {
           accessSessionId,
         );
         throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+      }
+      if (
+        share.downloadPolicy.requiresEmailVerification &&
+        session.identityType === 'anonymous'
+      ) {
+        await this.recordAccessIdentityDenied(
+          share,
+          'email_verification_required',
+          visitor,
+          accessSessionId,
+        );
+        throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_REQUIRED);
+      }
+      if (share.downloadPolicy.requiresEmailVerification) {
+        if (!session.email) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'access_session_invalid',
+            visitor,
+            accessSessionId,
+          );
+          throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+        }
+        await this.assertEmailAllowedAndAudit(share, session.email, visitor);
       }
       if (new Date(session.availableAt).getTime() > Date.now()) {
         await this.recordAccessIdentityDenied(
@@ -587,6 +685,9 @@ export class ShareDownloadService {
   }
 
   private assertEmailAllowed(share: ShareResponse, email: string) {
+    if (share.downloadPolicy.policyDomainConflict) {
+      throw new ForbiddenException('Email domain is not allowed');
+    }
     const normalizedEmail = email.trim().toLowerCase();
     const allowlist = normalizePolicyEmailAllowlist(
       share.policy.emailAllowlist,
@@ -594,9 +695,13 @@ export class ShareDownloadService {
     if (allowlist.length > 0 && !allowlist.includes(normalizedEmail)) {
       throw new ForbiddenException('Email address is not allowed');
     }
-    const allowedDomain = normalizePolicyDomain(share.policy.allowedDomain);
-    if (!allowedDomain) return;
-    if (!normalizedEmail.endsWith(`@${allowedDomain}`)) {
+    const allowedDomains = normalizePolicyDomains(
+      share.policy.allowedDomain,
+      share.policy.allowedDomains,
+    );
+    if (allowedDomains.length === 0) return;
+    const emailDomain = normalizedEmail.split('@').pop() ?? '';
+    if (!allowedDomains.includes(emailDomain)) {
       throw new ForbiddenException('Email domain is not allowed');
     }
   }

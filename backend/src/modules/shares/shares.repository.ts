@@ -56,7 +56,7 @@ type StoredShare = ShareResponse & {
   creatorUserId: string | null;
 };
 
-export type ShareStatus = 'active' | 'revoked' | 'expired';
+export type ShareStatus = 'active' | 'revoked' | 'expired' | 'exhausted';
 export type ShareRiskLevel = 'normal' | 'attention' | 'high';
 export type ShareManagementResponse = ShareResponse & {
   status: ShareStatus;
@@ -273,7 +273,7 @@ export class SharesRepository {
     });
   }
 
-  private async getWorkspaceAuditPrivacy(
+  async getWorkspaceAuditPrivacy(
     workspaceId: string,
     client: Partial<
       Pick<Prisma.TransactionClient, 'workspaceShareSetting'>
@@ -831,7 +831,7 @@ export class SharesRepository {
     void creatorUserId;
     return {
       ...publicShare,
-      status: this.getShareStatus(share),
+      status: this.getShareStatus(share, stats),
       visitCount: stats.visitCount,
       downloadCount: stats.downloadCount,
       lastAccessAt: stats.lastAccessAt,
@@ -839,9 +839,23 @@ export class SharesRepository {
     };
   }
 
-  private getShareStatus(share: StoredShare): ShareStatus {
+  private getShareStatus(
+    share: StoredShare,
+    stats?: { downloadCount: number; visitCount: number },
+  ): ShareStatus {
     if (share.revokedAt) return 'revoked';
-    return isShareExpired(share) ? 'expired' : 'active';
+    if (isShareExpired(share)) return 'expired';
+    if (stats) {
+      const maxDownloads = share.downloadPolicy.maxDownloads ?? 0;
+      const maxViews = share.policy.maxViews ?? 0;
+      if (
+        (maxDownloads > 0 && stats.downloadCount >= maxDownloads) ||
+        (maxViews > 0 && stats.visitCount >= maxViews)
+      ) {
+        return 'exhausted';
+      }
+    }
+    return 'active';
   }
 
   private getRiskLevel(
@@ -893,15 +907,19 @@ export class SharesRepository {
       return null;
     }
     const record = value as Record<string, unknown>;
-    const unit = record.unit;
+    const rawUnit = record.unit;
     const speedValue = record.value;
     if (
-      (unit !== 'KB/s' && unit !== 'MB/s') ||
+      (rawUnit !== 'KB/s' &&
+        rawUnit !== 'MB/s' &&
+        rawUnit !== 'KiB/s' &&
+        rawUnit !== 'MiB/s') ||
       typeof speedValue !== 'number' ||
       !Number.isFinite(speedValue)
     ) {
       return null;
     }
+    const unit = rawUnit === 'MB/s' || rawUnit === 'MiB/s' ? 'MiB/s' : 'KiB/s';
     return {
       value: speedValue,
       unit,
@@ -942,6 +960,8 @@ export class SharesRepository {
           : this.parseNonNegativeInteger(record.remainingDownloads, 0),
       requiresAccessSession: record.requiresAccessSession === true,
       requiresEmailVerification: record.requiresEmailVerification === true,
+      requiresAuthenticatedAccount:
+        record.requiresAuthenticatedAccount === true,
     };
   }
 
@@ -962,6 +982,7 @@ export class SharesRepository {
       remainingDownloads: null,
       requiresAccessSession: true,
       requiresEmailVerification: fallback.identityType === 'email',
+      requiresAuthenticatedAccount: false,
     };
   }
 
@@ -1038,6 +1059,17 @@ export class SharesRepository {
   private toPolicyJson(policy: ShareResponse['policy']): Prisma.InputJsonValue {
     return {
       allowedDomain: policy.allowedDomain,
+      ...(Array.isArray(policy.allowedDomains)
+        ? { allowedDomains: [...policy.allowedDomains] }
+        : {}),
+      ...(policy.requireEmailVerification !== undefined
+        ? { requireEmailVerification: policy.requireEmailVerification }
+        : {}),
+      ...(policy.requiresAuthenticatedAccount !== undefined
+        ? {
+            requiresAuthenticatedAccount: policy.requiresAuthenticatedAccount,
+          }
+        : {}),
       downloadLimit: policy.downloadLimit,
       emailAllowlist: [...(policy.emailAllowlist ?? [])],
       expiresUnit: policy.expiresUnit,

@@ -1,5 +1,8 @@
 import { IsEmail, IsNotEmpty, IsString, Length } from 'class-validator';
-import type { ShareDownloadPolicyDecision } from './share-download-policy';
+import type {
+  ShareDownloadPolicyDecision,
+  ShareDownloadSpeedLimit,
+} from './share-download-policy';
 
 export class SendShareEmailCodeDto {
   @IsEmail()
@@ -31,7 +34,7 @@ export type ShareAccessSession = {
   availableAt: string;
   waitSeconds: number;
   downloadLimit: string;
-  speedLimit: { value: number; unit: 'KB/s' | 'MB/s' } | null;
+  speedLimit: ShareDownloadSpeedLimit;
   policyDecision: ShareDownloadPolicyDecision;
   expiresAt: string;
 };

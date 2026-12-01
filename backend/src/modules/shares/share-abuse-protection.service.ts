@@ -249,7 +249,7 @@ export class ShareAbuseProtectionService {
           scopeHash: dimension.hash,
           windowSeconds: input.rule.windowSeconds,
         });
-        if (count === input.rule.max) {
+        if (count >= input.rule.max) {
           const failureAction = this.getEmailVerifyAction(
             'failure',
             dimension.name,
