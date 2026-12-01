@@ -3,6 +3,9 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
+  HttpException,
+  HttpStatus,
   Optional,
   Patch,
   Post,
@@ -24,9 +27,14 @@ import { SetupOperationService } from '../setup/setup-operation.service';
 import { SetupRateLimitService } from '../setup/setup-rate-limit.service';
 import { MailService } from './mail.service';
 
+const mailTestWindowMs = 5 * 60 * 1000;
+const mailTestMaxAttempts = 5;
+
 @ApiTags('mail')
 @Controller('mail/settings')
 export class MailSettingsController {
+  private readonly testAttempts = new Map<string, number[]>();
+
   constructor(
     private readonly settingsService: SettingsService,
     private readonly mailService: MailService,
@@ -35,7 +43,7 @@ export class MailSettingsController {
 
   @Get()
   async getSettings(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.toMailResponse(
       await this.settingsService.getMailSettings(),
     );
@@ -51,12 +59,39 @@ export class MailSettingsController {
   }
 
   @Post('test')
+  @HttpCode(HttpStatus.OK)
   async testSettings(
     @Body() dto: TestMailSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    this.assertMailTestRateLimit(actor?.user?.id ?? 'admin');
     return this.mailService.sendTestMessage(dto.recipientEmail);
+  }
+
+  private assertMailTestRateLimit(actorKey: string) {
+    const now = Date.now();
+    const recent = (this.testAttempts.get(actorKey) ?? []).filter(
+      (timestamp) => now - timestamp < mailTestWindowMs,
+    );
+    if (recent.length >= mailTestMaxAttempts) {
+      const oldest = recent[0] ?? now;
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((oldest + mailTestWindowMs - now) / 1000),
+      );
+      throw new HttpException(
+        {
+          code: 'MAIL_TEST_RATE_LIMITED',
+          message:
+            'Too many SMTP test emails requested; please wait before trying again',
+          retryAfter,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    recent.push(now);
+    this.testAttempts.set(actorKey, recent);
   }
 }
 
@@ -111,6 +146,7 @@ export class SetupMailController {
   }
 
   @Post('test')
+  @HttpCode(HttpStatus.OK)
   async testSettings(
     @Body() dto: TestMailSettingsDto,
     @Headers(setupTokenHeader) setupToken?: string,

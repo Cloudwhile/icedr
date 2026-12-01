@@ -229,6 +229,10 @@ export class UpdateOAuthSettingsDto {
   @IsOptional()
   clientSecret?: string;
 
+  @IsBoolean()
+  @IsOptional()
+  clearClientSecret?: boolean;
+
   @IsString()
   @IsOptional()
   audience?: string;
@@ -303,7 +307,12 @@ export class UpdateMailSettingsDto {
   @IsOptional()
   password?: string;
 
+  @IsBoolean()
+  @IsOptional()
+  clearPassword?: boolean;
+
   @IsString()
+  @Length(1, 80)
   @IsOptional()
   fromName?: string;
 

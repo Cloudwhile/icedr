@@ -17,19 +17,24 @@ export type EmailRule = 'any' | 'domains';
 
 export class WorkspaceShareAuditSettingsDto {
   @IsBoolean()
-  ip!: boolean;
+  @IsOptional()
+  ip?: boolean;
 
   @IsBoolean()
-  userAgent!: boolean;
+  @IsOptional()
+  userAgent?: boolean;
 
   @IsBoolean()
-  downloads!: boolean;
+  @IsOptional()
+  downloads?: boolean;
 
   @IsBoolean()
-  anomaly!: boolean;
+  @IsOptional()
+  anomaly?: boolean;
 
   @IsBoolean()
-  alerts!: boolean;
+  @IsOptional()
+  alerts?: boolean;
 }
 
 export class UpdateWorkspaceShareSettingsDto {
@@ -69,6 +74,14 @@ export class UpdateWorkspaceShareSettingsDto {
   audit?: WorkspaceShareAuditSettingsDto;
 }
 
+export type WorkspaceShareAuditSettings = {
+  ip: boolean;
+  userAgent: boolean;
+  downloads: boolean;
+  anomaly: boolean;
+  alerts: boolean;
+};
+
 export type WorkspaceShareSettings = {
   workspaceId: string;
   anonymousAccess: AnonymousAccessPolicy;
@@ -77,6 +90,6 @@ export type WorkspaceShareSettings = {
   defaultExpiresDays: number;
   maxExpiresDays: number;
   allowPermanent: boolean;
-  audit: WorkspaceShareAuditSettingsDto;
+  audit: WorkspaceShareAuditSettings;
   updatedAt: string;
 };

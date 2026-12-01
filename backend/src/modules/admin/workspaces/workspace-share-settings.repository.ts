@@ -109,14 +109,20 @@ export class WorkspaceShareSettingsRepository {
   }
 
   private normalizeDomains(domains: string[]) {
-    return [
-      ...new Set(
-        domains
-          .map((domain) => domain.trim().toLowerCase())
-          .filter(Boolean)
-          .map((domain) => (domain.startsWith('@') ? domain.slice(1) : domain)),
-      ),
-    ];
+    const domainPattern =
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+    const normalized: string[] = [];
+    for (const raw of domains) {
+      const cleaned = raw.trim().toLowerCase().replace(/^@+/, '');
+      if (!cleaned) continue;
+      if (cleaned.length > 253 || !domainPattern.test(cleaned)) {
+        throw new BadRequestException('Share allowed domain is invalid');
+      }
+      if (!normalized.includes(cleaned)) {
+        normalized.push(cleaned);
+      }
+    }
+    return normalized;
   }
 
   private toPrismaWrite(settings: WorkspaceShareSettings) {

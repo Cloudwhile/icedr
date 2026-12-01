@@ -83,7 +83,7 @@ describe('HealthService', () => {
         expect.objectContaining({
           id: 'reconcile',
           status: 'error',
-          settingsPath: '/admin/system/lifecycle',
+          settingsPath: '/admin/system/lifecycle#reconcile',
         }),
       ]),
     );

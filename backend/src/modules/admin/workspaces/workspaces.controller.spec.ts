@@ -33,7 +33,7 @@ describe('WorkspacesController', () => {
     };
   }
 
-  it('requires an admin session before listing workspaces', async () => {
+  it('requires workspace.read permission before listing workspaces', async () => {
     const {
       controller,
       listWorkspaces,
@@ -41,20 +41,24 @@ describe('WorkspacesController', () => {
       requirePermission,
     } = createController();
 
-    await controller.listWorkspaces('Bearer admin');
+    await controller.listWorkspaces('Bearer member');
 
-    expect(requireAdminSession).toHaveBeenCalledWith('Bearer admin');
-    expect(requirePermission).not.toHaveBeenCalled();
+    expect(requirePermission).toHaveBeenCalledWith(
+      'Bearer member',
+      'workspace',
+      'read',
+    );
+    expect(requireAdminSession).not.toHaveBeenCalled();
     expect(listWorkspaces).toHaveBeenCalled();
   });
 
-  it('does not read workspace share settings when admin session fails', async () => {
-    const { controller, getShareSettings, requireAdminSession } =
+  it('does not read workspace share settings when workspace.read fails', async () => {
+    const { controller, getShareSettings, requirePermission } =
       createController();
-    requireAdminSession.mockRejectedValueOnce(new ForbiddenException());
+    requirePermission.mockRejectedValueOnce(new ForbiddenException());
 
     await expect(
-      controller.getShareSettings('workspace-default', 'Bearer member'),
+      controller.getShareSettings('workspace-default', 'Bearer guest'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(getShareSettings).not.toHaveBeenCalled();
   });

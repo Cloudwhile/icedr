@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../database/prisma.service';
 import { UpdateWorkspaceShareSettingsDto } from './share-settings.dto';
 import { WorkspaceShareSettingsRepository } from './workspace-share-settings.repository';
@@ -17,7 +17,8 @@ export class WorkspacesService {
     return this.workspacesRepository?.list() ?? Promise.resolve([]);
   }
 
-  getShareSettings(workspaceId: string) {
+  async getShareSettings(workspaceId: string) {
+    await this.assertWorkspaceExists(workspaceId);
     return this.shareSettingsRepository.get(workspaceId);
   }
 
@@ -26,6 +27,7 @@ export class WorkspacesService {
     dto: UpdateWorkspaceShareSettingsDto,
     actorUserId?: string,
   ) {
+    await this.assertWorkspaceExists(workspaceId);
     const saved = await this.shareSettingsRepository.upsert(workspaceId, dto);
     if (
       this.prisma?.auditEvent &&
@@ -57,10 +59,19 @@ export class WorkspacesService {
     return saved;
   }
 
-  validateShareSettings(
+  async validateShareSettings(
     workspaceId: string,
     dto: UpdateWorkspaceShareSettingsDto,
   ) {
+    await this.assertWorkspaceExists(workspaceId);
     return this.shareSettingsRepository.validateUpdate(workspaceId, dto);
+  }
+
+  private async assertWorkspaceExists(workspaceId: string) {
+    if (!this.workspacesRepository) return;
+    const workspace = await this.workspacesRepository.findById(workspaceId);
+    if (!workspace) {
+      throw new NotFoundException('Workspace not found');
+    }
   }
 }

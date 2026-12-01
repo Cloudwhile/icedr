@@ -14,7 +14,7 @@ export class WorkspacesController {
 
   @Get()
   async listWorkspaces(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'workspace', 'read');
     return this.workspacesService.listWorkspaces();
   }
 
@@ -23,7 +23,7 @@ export class WorkspacesController {
     @Param('workspaceId') workspaceId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'workspace', 'read');
     return this.workspacesService.getShareSettings(workspaceId);
   }
 

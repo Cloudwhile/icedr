@@ -1,5 +1,10 @@
 import { assertOAuthStoreUnchanged } from './settings-oauth-write-policy';
 import { randomBytes } from 'crypto';
+import { parse as parseDomain } from 'tldts';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+} from '../../../common/security/secret-cipher';
 import {
   BadRequestException,
   ConflictException,
@@ -343,9 +348,10 @@ export class SettingsService {
       oauthMeta,
       {},
     );
-    return normalizeOAuthStore(stored, (options) =>
+    const providers = normalizeOAuthStore(stored, (options) =>
       this.defaultOAuthSettings(options),
     ).providers;
+    return providers.map((provider) => this.decryptOAuthProvider(provider));
   }
 
   async listOAuthProviders(): Promise<OAuthProviderListResponse> {
@@ -596,7 +602,9 @@ export class SettingsService {
       rpId: (dto.rpId ?? current.rpId).trim(),
       origin: (dto.origin ?? current.origin).trim(),
     };
-    if (next.rpId || next.origin) this.assertPasskeySettings(next);
+    if (next.rpId || next.origin) {
+      return this.assertPasskeySettings(next);
+    }
     return next;
   }
 
@@ -614,7 +622,13 @@ export class SettingsService {
       port: Number(stored.port ?? this.defaultMailSettings().port),
       secure: Boolean(stored.secure),
       username: String(stored.username ?? '').trim(),
-      password: stored.password ? String(stored.password) : '',
+      password: stored.password
+        ? decryptSecretValue(
+            String(stored.password),
+            this.secretMasterKey(),
+            'mail.password',
+          )
+        : '',
       fromName:
         String(stored.fromName ?? this.defaultMailSettings().fromName).trim() ||
         'ICEDR',
@@ -627,15 +641,35 @@ export class SettingsService {
   async updateMailSettings(dto: UpdateMailSettingsDto, actorUserId?: string) {
     const current = await this.getMailSettings();
     const next = await this.previewMailSettings(dto, current);
-    const saved = await this.repository.set(
+    const encryptedNext: MailSettings = {
+      ...next,
+      password: next.password
+        ? encryptSecretValue(
+            next.password,
+            this.secretMasterKey(),
+            'mail.password',
+          )
+        : '',
+    };
+    const savedRaw = await this.repository.set(
       settingsParentMeta,
       mailMeta,
-      next,
+      encryptedNext,
       (_tx, previous) => {
         if (previous === null) return;
-        const stored = this.normalizeStoredMailSettings(
+        const storedRaw = this.normalizeStoredMailSettings(
           parseSettingsRecord(previous),
         );
+        const stored: MailSettings = {
+          ...storedRaw,
+          password: storedRaw.password
+            ? decryptSecretValue(
+                storedRaw.password,
+                this.secretMasterKey(),
+                'mail.password',
+              )
+            : '',
+        };
         if (this.mailTransportChanged(stored, current)) {
           throw new ConflictException(
             'Mail settings changed concurrently; reload and retry',
@@ -643,6 +677,16 @@ export class SettingsService {
         }
       },
     );
+    const saved: MailSettings = {
+      ...savedRaw,
+      password: savedRaw.password
+        ? decryptSecretValue(
+            savedRaw.password,
+            this.secretMasterKey(),
+            'mail.password',
+          )
+        : '',
+    };
     await this.recordAdminSettingsAudit(
       'system.mail_settings_updated',
       'mail',
@@ -669,6 +713,11 @@ export class SettingsService {
         : dto.replyTo === null
           ? ''
           : dto.replyTo.trim().toLowerCase();
+    const nextPassword = dto.clearPassword
+      ? ''
+      : dto.password === undefined || dto.password === ''
+        ? current.password
+        : dto.password;
     const next: MailSettings = {
       ...current,
       ...dto,
@@ -677,10 +726,7 @@ export class SettingsService {
       port: dto.port ?? current.port,
       secure: dto.secure ?? current.secure,
       username: (dto.username ?? current.username).trim(),
-      password:
-        dto.password === undefined || dto.password.trim() === ''
-          ? current.password
-          : dto.password.trim(),
+      password: nextPassword,
       fromName: (dto.fromName ?? current.fromName).trim() || 'ICEDR',
       fromEmail: (dto.fromEmail ?? current.fromEmail).trim().toLowerCase(),
       replyTo: nextReplyTo,
@@ -701,15 +747,35 @@ export class SettingsService {
       ...current,
       verifiedAt: new Date().toISOString(),
     };
-    const saved = await this.repository.set(
+    const encryptedNext: MailSettings = {
+      ...next,
+      password: next.password
+        ? encryptSecretValue(
+            next.password,
+            this.secretMasterKey(),
+            'mail.password',
+          )
+        : '',
+    };
+    const savedRaw = await this.repository.set(
       settingsParentMeta,
       mailMeta,
-      next,
+      encryptedNext,
       (_tx, previous) => {
         if (!expected || previous === null) return;
-        const stored = this.normalizeStoredMailSettings(
+        const storedRaw = this.normalizeStoredMailSettings(
           parseSettingsRecord(previous),
         );
+        const stored: MailSettings = {
+          ...storedRaw,
+          password: storedRaw.password
+            ? decryptSecretValue(
+                storedRaw.password,
+                this.secretMasterKey(),
+                'mail.password',
+              )
+            : '',
+        };
         if (
           this.mailTransportChanged(stored, expected) ||
           stored.enabled !== expected.enabled ||
@@ -721,6 +787,16 @@ export class SettingsService {
         }
       },
     );
+    const saved: MailSettings = {
+      ...savedRaw,
+      password: savedRaw.password
+        ? decryptSecretValue(
+            savedRaw.password,
+            this.secretMasterKey(),
+            'mail.password',
+          )
+        : '',
+    };
     return this.toMailResponse(saved);
   }
 
@@ -755,6 +831,17 @@ export class SettingsService {
     return Boolean(settings.enabled && oauthProviderReady(settings));
   }
 
+  async isOAuthLoginEnabled() {
+    if (
+      !this.authRepository ||
+      typeof this.authRepository.getSettings !== 'function'
+    ) {
+      return true;
+    }
+    const auth = await this.authRepository.getSettings();
+    return Boolean(auth.oauthEnabled);
+  }
+
   passkeyConfigured(settings: PasskeySettings) {
     return Boolean(settings.rpName && settings.rpId && settings.origin);
   }
@@ -770,14 +857,16 @@ export class SettingsService {
   }
 
   mailConfigured(settings: MailSettings) {
+    const hasAuthPair =
+      (Boolean(settings.username) && Boolean(settings.password)) ||
+      (!settings.username && !settings.password);
     return Boolean(
       settings.enabled &&
       settings.host &&
       settings.port >= 1 &&
       settings.port <= 65535 &&
       settings.fromEmail &&
-      settings.username &&
-      settings.password,
+      hasAuthPair,
     );
   }
 
@@ -908,8 +997,8 @@ export class SettingsService {
       tokenUrl: options.tokenUrl ?? '',
       userinfoUrl: options.userinfoUrl ?? '',
       clientId: this.config.get<string>('identity.clientId') ?? '',
-      clientSecret: process.env.ICA_OAUTH_CLIENT_SECRET ?? '',
-      audience: this.config.get<string>('identity.audience') ?? 'icedr-api',
+      clientSecret: '',
+      audience: this.config.get<string>('identity.audience') ?? '',
       scopes:
         this.config.get<string>('identity.scopes') ?? 'openid email profile',
       redirectUri:
@@ -941,19 +1030,52 @@ export class SettingsService {
     previousProviders: OAuthSettings[],
     actorUserId?: string,
   ) {
+    const encryptedProviders = providers.map((provider) => ({
+      ...provider,
+      clientSecret: provider.clientSecret
+        ? encryptSecretValue(
+            provider.clientSecret,
+            this.secretMasterKey(),
+            'oauth.clientSecret',
+          )
+        : '',
+    }));
     await this.repository.set<JsonRecord>(
       settingsParentMeta,
       oauthMeta,
       {
-        providers,
+        providers: encryptedProviders,
       },
       async (tx, previous) => {
-        assertOAuthStoreUnchanged(previous, previousProviders, (options) =>
-          this.defaultOAuthSettings(options),
+        assertOAuthStoreUnchanged(
+          previous,
+          previousProviders,
+          (options) => this.defaultOAuthSettings(options),
+          (provider) => this.decryptOAuthProvider(provider),
         );
         if (actorUserId) await assertAccountHasLogin(tx, actorUserId);
       },
     );
+  }
+
+  private secretMasterKey() {
+    return (
+      this.config.get<string>('auth.securitySecret') ??
+      process.env.AUTH_SECURITY_SECRET ??
+      'icedr-dev-auth-security-secret'
+    );
+  }
+
+  private decryptOAuthProvider(provider: OAuthSettings): OAuthSettings {
+    if (!provider.clientSecret) return provider;
+    return {
+      ...provider,
+      clientSecret: decryptSecretValue(
+        provider.clientSecret,
+        this.secretMasterKey(),
+        'oauth.clientSecret',
+      ),
+    };
   }
 
   private async assertOAuthProviderRemovalSafe(
@@ -1018,6 +1140,9 @@ export class SettingsService {
   private normalizeSiteName(value: string | undefined) {
     const siteName = (value ?? 'ICEDR').trim();
     if (!siteName) throw new BadRequestException('Site name is required');
+    if (/[\r\n]/.test(siteName)) {
+      throw new BadRequestException('Site name must not contain line breaks');
+    }
     if (siteName.length > 80) {
       throw new BadRequestException('Site name must be 80 characters or fewer');
     }
@@ -1080,7 +1205,7 @@ export class SettingsService {
     return match[1].trim();
   }
 
-  private assertPasskeySettings(settings: PasskeySettings) {
+  private assertPasskeySettings(settings: PasskeySettings): PasskeySettings {
     if (!settings.rpId || !settings.origin) {
       throw new BadRequestException('Passkey RP ID and origin are required');
     }
@@ -1091,6 +1216,7 @@ export class SettingsService {
       throw new BadRequestException('Passkey origin must be a valid URL');
     }
     if (
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
       url.username ||
       url.password ||
       (url.pathname && url.pathname !== '/') ||
@@ -1105,41 +1231,80 @@ export class SettingsService {
       .toLowerCase()
       .replace(/^\[|\]$/g, '')
       .replace(/\.$/, '');
-    const local =
-      hostname === 'localhost' ||
-      /^127(?:\.\d{1,3}){3}$/.test(hostname) ||
-      hostname === '::1' ||
-      hostname === '0:0:0:0:0:0:0:1';
-    if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
+    const isLocalHost = hostname === 'localhost';
+    const isIpHost =
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
+      hostname.includes(':') ||
+      parseDomain(hostname).isIp === true;
+    if (url.protocol !== 'https:' && !isLocalHost) {
       throw new BadRequestException(
         'Passkey origin must use HTTPS outside local development',
       );
     }
     const rpId = settings.rpId
+      .trim()
       .toLowerCase()
       .replace(/^\[|\]$/g, '')
       .replace(/\.$/, '');
-    const isIpHost =
-      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.includes(':');
-    const matchesDomain =
-      hostname === rpId ||
-      (!isIpHost && rpId.includes('.') && hostname.endsWith(`.${rpId}`));
+    const parsedRpId = parseDomain(rpId, { allowPrivateDomains: true });
+    const isRpIdIp =
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(rpId) ||
+      rpId.includes(':') ||
+      parsedRpId.isIp === true;
     if (
       !rpId ||
       /\s/.test(rpId) ||
       rpId.includes('/') ||
-      (rpId.includes(':') && !local) ||
-      !matchesDomain
+      rpId.includes(':') ||
+      isIpHost ||
+      isRpIdIp
     ) {
       throw new BadRequestException(
-        'Passkey RP ID must match the origin hostname or a valid parent domain',
+        'Passkey RP ID must be a valid domain name (IP addresses are not allowed by WebAuthn)',
       );
     }
+    const isValidRegistrableRpId =
+      rpId === 'localhost' ||
+      Boolean(parsedRpId.domain) ||
+      (!rpId.includes('.') && rpId === hostname);
+    const matchesDomain =
+      hostname === rpId ||
+      (rpId.includes('.') && hostname.endsWith(`.${rpId}`));
+    if (!isValidRegistrableRpId || !matchesDomain) {
+      throw new BadRequestException(
+        'Passkey RP ID must match the origin hostname or a valid registrable parent domain',
+      );
+    }
+    return {
+      ...settings,
+      rpId,
+      origin: url.origin,
+    };
   }
 
   private assertMailSettingsValid(settings: MailSettings) {
     if (settings.port < 1 || settings.port > 65535) {
       throw new BadRequestException('SMTP port must be between 1 and 65535');
+    }
+    if (/[\r\n]/.test(settings.fromName)) {
+      throw new BadRequestException(
+        'SMTP sender name must not contain line breaks',
+      );
+    }
+    if (settings.fromName.length > 80) {
+      throw new BadRequestException(
+        'SMTP sender name must be 80 characters or fewer',
+      );
+    }
+    if (
+      /[\r\n]/.test(settings.host) ||
+      /[\r\n]/.test(settings.fromEmail) ||
+      /[\r\n]/.test(settings.replyTo) ||
+      /[\r\n]/.test(settings.username)
+    ) {
+      throw new BadRequestException(
+        'SMTP header and connection fields must not contain line breaks',
+      );
     }
     if (!settings.enabled) return;
     if (!settings.host) {
@@ -1148,9 +1313,19 @@ export class SettingsService {
     if (!settings.fromEmail) {
       throw new BadRequestException('SMTP sender email is required');
     }
-    if (!settings.username || !settings.password) {
+    if (settings.port === 465 && !settings.secure) {
       throw new BadRequestException(
-        'SMTP username and password are required when mail delivery is enabled',
+        'SMTP port 465 requires implicit TLS (secure: true)',
+      );
+    }
+    if (settings.port === 587 && settings.secure) {
+      throw new BadRequestException(
+        'SMTP port 587 uses STARTTLS and must set secure: false',
+      );
+    }
+    if (Boolean(settings.username) !== Boolean(settings.password)) {
+      throw new BadRequestException(
+        'SMTP username and password must either both be provided or both left empty for unauthenticated relay',
       );
     }
   }

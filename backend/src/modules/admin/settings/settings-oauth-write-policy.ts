@@ -6,6 +6,7 @@ export function assertOAuthStoreUnchanged(
   previous: unknown,
   expected: OAuthSettings[],
   createDefault: (options?: Partial<OAuthSettings>) => OAuthSettings,
+  normalizeProvider?: (provider: OAuthSettings) => OAuthSettings,
 ) {
   let stored: unknown = previous;
   if (typeof stored === 'string') {
@@ -19,7 +20,10 @@ export function assertOAuthStoreUnchanged(
     stored && typeof stored === 'object' && !Array.isArray(stored)
       ? (stored as JsonRecord)
       : {};
-  const current = normalizeOAuthStore(record, createDefault).providers;
+  const rawCurrent = normalizeOAuthStore(record, createDefault).providers;
+  const current = normalizeProvider
+    ? rawCurrent.map(normalizeProvider)
+    : rawCurrent;
   if (JSON.stringify(current) !== JSON.stringify(expected)) {
     throw new ConflictException(
       'OAuth settings changed. Refresh and try again.',

@@ -16,14 +16,14 @@ export class UpdateAdminStoragePolicyDto {
   workspaceId!: string;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()

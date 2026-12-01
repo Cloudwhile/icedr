@@ -97,8 +97,8 @@ describe('StorageIntegrityController', () => {
 
     expect(requirePermission).toHaveBeenCalledWith(
       'Bearer admin',
-      'storage',
-      'manage',
+      'settings',
+      'read',
     );
     expect(listTargets).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: ' workspace-a ' }),

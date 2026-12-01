@@ -9,15 +9,22 @@ import { SettingsService } from '../settings/settings.service';
 import type {
   AdminHealthCheck,
   AdminHealthCheckId,
+  AdminHealthReasonCode,
   AdminHealthResponse,
   AdminHealthStatus,
 } from './health.dto';
 
 const maximumCompletedReconcileAgeMs = 7 * 24 * 60 * 60 * 1000;
+const optionalHealthCheckIds = new Set<AdminHealthCheckId>([
+  'mail',
+  'queue',
+  'reconcile',
+]);
 
 type CheckOutcome = {
   status: AdminHealthStatus;
   reason: string | null;
+  reasonCode?: AdminHealthReasonCode | null;
 };
 
 @Injectable()
@@ -45,40 +52,45 @@ export class HealthService {
   async getAdminHealth(): Promise<AdminHealthResponse> {
     const checks = await Promise.all([
       this.runCheck('application', '/admin/status', () =>
-        Promise.resolve({ status: 'ok', reason: null }),
+        Promise.resolve({ status: 'ok', reason: null, reasonCode: null }),
       ),
       this.runCheck(
         'database',
-        '/admin/system/platform',
+        '/admin/status',
         async () => {
           await this.prisma.$queryRaw`select 1`;
-          return { status: 'ok', reason: null };
+          return { status: 'ok', reason: null, reasonCode: null };
         },
         'Database connection failed',
+        'DATABASE_CONNECTION_FAILED',
       ),
       this.runCheck(
         'storage',
-        '/admin/system/storage',
+        '/admin/system/platform#storage',
         () => this.checkStorage(),
         'Storage profile check failed',
+        'STORAGE_PROFILE_CHECK_FAILED',
       ),
       this.runCheck(
         'mail',
-        '/admin/system/platform',
+        '/admin/system/platform#mail',
         () => this.checkMail(),
         'Mail configuration check failed',
+        'MAIL_CHECK_FAILED',
       ),
       this.runCheck(
         'queue',
-        '/admin/system/platform',
+        '/admin/status',
         () => this.checkQueue(),
         'Queue connection failed',
+        'QUEUE_CHECK_FAILED',
       ),
       this.runCheck(
         'reconcile',
-        '/admin/system/lifecycle',
+        '/admin/system/lifecycle#reconcile',
         () => this.checkReconcile(),
         'Reconciliation status check failed',
+        'RECONCILE_CHECK_FAILED',
       ),
     ]);
     return {
@@ -103,11 +115,15 @@ export class HealthService {
       this.storage.getSettings(),
     ]);
     if (!configured) {
-      return { status: 'error', reason: 'Storage is not configured' };
+      return {
+        status: 'error',
+        reason: 'Storage is not configured',
+        reasonCode: 'STORAGE_NOT_CONFIGURED',
+      };
     }
     if (settings.storageProvider === 'object') {
       await this.storage.testSettings({});
-      return { status: 'ok', reason: null };
+      return { status: 'ok', reason: null, reasonCode: null };
     }
     if (
       settings.storageProvider === 'local' &&
@@ -124,9 +140,10 @@ export class HealthService {
         reason:
           settings.physicalCapacityReason ??
           'Local storage capacity could not be determined',
+        reasonCode: 'STORAGE_CAPACITY_UNKNOWN',
       };
     }
-    return { status: 'ok', reason: null };
+    return { status: 'ok', reason: null, reasonCode: null };
   }
 
   private async checkMail(): Promise<CheckOutcome> {
@@ -134,34 +151,51 @@ export class HealthService {
       await this.settings.getMailSettings(),
     );
     if (!mail.enabled) {
-      return { status: 'unknown', reason: 'Mail delivery is disabled' };
+      return {
+        status: 'unknown',
+        reason: 'Mail delivery is disabled',
+        reasonCode: 'MAIL_DISABLED',
+      };
     }
     if (!mail.configured) {
-      return { status: 'warning', reason: 'Mail settings are incomplete' };
+      return {
+        status: 'warning',
+        reason: 'Mail settings are incomplete',
+        reasonCode: 'MAIL_INCOMPLETE',
+      };
     }
     if (!mail.verifiedAt) {
       return {
         status: 'warning',
         reason: 'Mail settings have not been verified',
+        reasonCode: 'MAIL_UNVERIFIED',
       };
     }
     await this.mail.verifyCurrentTransport();
-    return { status: 'ok', reason: null };
+    return { status: 'ok', reason: null, reasonCode: null };
   }
 
   private async checkQueue(): Promise<CheckOutcome> {
     const profile = this.queue.getProfile();
     if (!profile.configured) {
-      return { status: 'unknown', reason: 'Queue is not configured' };
+      return {
+        status: 'unknown',
+        reason: 'Queue is not configured',
+        reasonCode: 'QUEUE_NOT_CONFIGURED',
+      };
     }
     const host = this.config.get<string>('redis.host')?.trim();
     const port = Number(this.config.get<number>('redis.port'));
     const password = this.config.get<string>('redis.password')?.trim() || null;
     if (!host || !Number.isInteger(port) || port < 1 || port > 65_535) {
-      return { status: 'warning', reason: 'Queue endpoint is incomplete' };
+      return {
+        status: 'warning',
+        reason: 'Queue endpoint is incomplete',
+        reasonCode: 'QUEUE_INCOMPLETE',
+      };
     }
     await this.pingRedis(host, port, password);
-    return { status: 'ok', reason: null };
+    return { status: 'ok', reason: null, reasonCode: null };
   }
 
   private async checkReconcile(): Promise<CheckOutcome> {
@@ -179,6 +213,7 @@ export class HealthService {
       return {
         status: 'unknown',
         reason: 'No reconciliation task has been run',
+        reasonCode: 'RECONCILE_NEVER_RUN',
       };
     }
     if (task.status === 'failed') {
@@ -187,10 +222,15 @@ export class HealthService {
         reason: task.failureCode
           ? `Last reconciliation failed (${task.failureCode})`
           : 'Last reconciliation failed',
+        reasonCode: 'RECONCILE_FAILED',
       };
     }
     if (task.status === 'running') {
-      return { status: 'warning', reason: 'Reconciliation is running' };
+      return {
+        status: 'warning',
+        reason: 'Reconciliation is running',
+        reasonCode: 'RECONCILE_RUNNING',
+      };
     }
     if (task.status === 'completed') {
       const completedAt = task.finishedAt ?? task.startedAt;
@@ -201,13 +241,15 @@ export class HealthService {
         return {
           status: 'warning',
           reason: 'Last reconciliation is older than seven days',
+          reasonCode: 'RECONCILE_STALE',
         };
       }
-      return { status: 'ok', reason: null };
+      return { status: 'ok', reason: null, reasonCode: null };
     }
     return {
       status: 'unknown',
       reason: 'Reconciliation returned an unknown status',
+      reasonCode: 'RECONCILE_UNKNOWN',
     };
   }
 
@@ -281,6 +323,7 @@ export class HealthService {
     settingsPath: string | null,
     check: () => Promise<CheckOutcome>,
     failureReason = 'Health check failed',
+    failureReasonCode: AdminHealthReasonCode = 'CHECK_FAILED',
   ): Promise<AdminHealthCheck> {
     const startedAt = Date.now();
     try {
@@ -288,6 +331,7 @@ export class HealthService {
       return {
         id,
         ...outcome,
+        reasonCode: outcome.reasonCode ?? null,
         checkedAt: new Date().toISOString(),
         durationMs: Date.now() - startedAt,
         settingsPath,
@@ -299,6 +343,7 @@ export class HealthService {
         checkedAt: new Date().toISOString(),
         durationMs: Date.now() - startedAt,
         reason: failureReason,
+        reasonCode: failureReasonCode,
         settingsPath,
       };
     }
@@ -308,7 +353,14 @@ export class HealthService {
     if (checks.some((check) => check.status === 'error')) return 'error';
     if (checks.some((check) => check.status === 'warning')) return 'warning';
     if (checks.every((check) => check.status === 'unknown')) return 'unknown';
-    if (checks.some((check) => check.status === 'unknown')) return 'warning';
+    if (
+      checks.some(
+        (check) =>
+          check.status === 'unknown' && !optionalHealthCheckIds.has(check.id),
+      )
+    ) {
+      return 'warning';
+    }
     return 'ok';
   }
 }

@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Optional,
   Param,
   Patch,
@@ -48,7 +50,7 @@ export class SiteSettingsController {
 
   @Get()
   async getSettings(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.getAdminSettings();
   }
 
@@ -63,7 +65,7 @@ export class SiteSettingsController {
 
   @Get('translations')
   async getTranslations(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.getTranslationSettings();
   }
 
@@ -105,6 +107,7 @@ export class SetupController {
   }
 
   @Post('verify-database')
+  @HttpCode(HttpStatus.OK)
   async verifyDatabase(
     @Body() dto: VerifyDatabaseDto,
     @Headers(setupTokenHeader) setupToken?: string,
@@ -134,7 +137,7 @@ export class OAuthSettingsController {
 
   @Get()
   async getSettings(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.toOAuthResponse(
       await this.settingsService.getOAuthSettings(),
     );
@@ -142,11 +145,12 @@ export class OAuthSettingsController {
 
   @Get('providers')
   async listProviders(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.listOAuthProviders();
   }
 
   @Post('providers/test')
+  @HttpCode(HttpStatus.OK)
   async testProvider(
     @Body() dto: UpdateOAuthSettingsDto,
     @Headers('authorization') authorization?: string,
@@ -174,6 +178,7 @@ export class OAuthSettingsController {
   }
 
   @Post('providers/:id/activate')
+  @HttpCode(HttpStatus.OK)
   async activateProvider(
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
@@ -215,7 +220,7 @@ export class PasskeySettingsController {
 
   @Get()
   async getSettings(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requireAdminSession(authorization);
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.settingsService.getPasskeySettings();
   }
 

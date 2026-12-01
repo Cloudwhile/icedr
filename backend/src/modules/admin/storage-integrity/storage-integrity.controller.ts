@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -61,7 +62,7 @@ export class StorageIntegrityController {
     @Query() query: ListStorageIntegrityTasksQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.listTasks(query);
   }
 
@@ -70,7 +71,7 @@ export class StorageIntegrityController {
     @Param('taskId') taskId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.getTask(taskId);
   }
 
@@ -80,7 +81,7 @@ export class StorageIntegrityController {
     @Query() query: ListStorageIntegrityResultsQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.listResults({
       limit: query.limit,
       offset: query.offset,
@@ -90,6 +91,7 @@ export class StorageIntegrityController {
   }
 
   @Post('tasks/:taskId/retry')
+  @HttpCode(200)
   async retryTask(
     @Param('taskId') taskId: string,
     @Body() dto: RetryStorageIntegrityTaskDto,
@@ -103,12 +105,26 @@ export class StorageIntegrityController {
     return this.tasks.retryTask(taskId, dto.resultIds, session.user.id);
   }
 
+  @Post('tasks/:taskId/cancel')
+  @HttpCode(200)
+  async cancelTask(
+    @Param('taskId') taskId: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.tasks.cancelTask(taskId, session.user.id);
+  }
+
   @Get('summary')
   async getSummary(
     @Query() query: StorageIntegritySummaryQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.getSummary(query.scope, query.workspaceId);
   }
 
@@ -117,7 +133,7 @@ export class StorageIntegrityController {
     @Query() query: ListStorageIntegrityTargetsQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.listTargets(query);
   }
 
@@ -127,7 +143,7 @@ export class StorageIntegrityController {
     @Query() query: StorageIntegrityTargetVersionsQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.tasks.listTargetVersions(nodeId, query.workspaceId);
   }
 }

@@ -1,5 +1,4 @@
 import {
-  ForbiddenException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -32,7 +31,7 @@ describe('SetupAuthorizationService', () => {
   it.each([
     [undefined, UnauthorizedException],
     ['', UnauthorizedException],
-    ['wrong-token', ForbiddenException],
+    ['wrong-token', UnauthorizedException],
   ])(
     'rejects a missing or invalid bootstrap token (%s)',
     (candidate, exceptionType) => {

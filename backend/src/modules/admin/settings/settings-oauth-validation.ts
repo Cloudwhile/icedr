@@ -65,8 +65,22 @@ export function assertOAuthSettingsValid(
   for (const [label, endpoint] of endpoints) {
     if (!endpoint) continue;
     try {
-      validateOAuthHttpUrl(endpoint, { label, production });
+      const parsed = validateOAuthHttpUrl(endpoint, { label, production });
+      if (
+        label === 'OAuth issuer URL' &&
+        parsed.pathname.toLowerCase().includes('/.well-known/')
+      ) {
+        throw new BadRequestException(
+          'OAuth issuer URL must be the base issuer identifier without /.well-known/ path',
+        );
+      }
+      if (label === 'OAuth redirect URI' && parsed.search) {
+        throw new BadRequestException(
+          'OAuth redirect URI must not include query parameters',
+        );
+      }
     } catch (error) {
+      if (error instanceof BadRequestException) throw error;
       throw new BadRequestException(
         error instanceof Error ? error.message : `${label} is invalid`,
       );

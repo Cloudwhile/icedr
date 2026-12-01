@@ -57,15 +57,22 @@ export class MailService {
     this.assertAllowedMailHost(settings.host);
     try {
       const production = Boolean(this.config.get<boolean>('app.production'));
+      const requireStartTls =
+        !settings.secure && (production || settings.port === 587);
+      const hasAuth = Boolean(settings.username || settings.password);
       const transporter = nodemailer.createTransport({
         host: settings.host,
         port: settings.port,
         secure: settings.secure,
-        ...(!settings.secure && production ? { requireTLS: true } : {}),
-        auth: {
-          user: settings.username,
-          pass: settings.password,
-        },
+        ...(requireStartTls ? { requireTLS: true } : {}),
+        ...(hasAuth
+          ? {
+              auth: {
+                user: settings.username,
+                pass: settings.password,
+              },
+            }
+          : {}),
         lookup: createRestrictedLookup(),
         connectionTimeout: 2_000,
         greetingTimeout: 2_000,
@@ -85,20 +92,42 @@ export class MailService {
     code: string;
     expiresAt: string;
     shareTitle: string;
+    locale?: 'en' | 'zh';
   }) {
     const siteName = await this.resolveSiteName();
     const safeSiteName = this.escapeHtml(siteName);
+    const safeTitle = this.sanitizeHeaderText(input.shareTitle) || siteName;
+    const formattedExpiresAt = this.formatEmailTimestamp(
+      input.expiresAt,
+      input.locale ?? 'en',
+    );
+    if (input.locale === 'zh') {
+      await this.sendMail({
+        to: input.email,
+        subject: `${siteName} 分享验证码：${safeTitle}`,
+        text: [
+          `你的 ${siteName} 分享访问验证码是 ${input.code}。`,
+          `有效期至 ${formattedExpiresAt}。`,
+        ].join('\n'),
+        html: [
+          `<p>你的 ${safeSiteName} 分享访问验证码为：</p>`,
+          `<p style="font-size:24px;font-weight:700;letter-spacing:4px">${this.escapeHtml(input.code)}</p>`,
+          `<p>有效期至 ${this.escapeHtml(formattedExpiresAt)}。</p>`,
+        ].join(''),
+      });
+      return;
+    }
     await this.sendMail({
       to: input.email,
-      subject: `Your ${siteName} access code for ${input.shareTitle}`,
+      subject: `Your ${siteName} access code for ${safeTitle}`,
       text: [
         `Your ${siteName} access code is ${input.code}.`,
-        `It expires at ${input.expiresAt}.`,
+        `It expires at ${formattedExpiresAt}.`,
       ].join('\n'),
       html: [
         `<p>Your ${safeSiteName} access code is:</p>`,
         `<p style="font-size:24px;font-weight:700;letter-spacing:4px">${this.escapeHtml(input.code)}</p>`,
-        `<p>It expires at ${this.escapeHtml(input.expiresAt)}.</p>`,
+        `<p>It expires at ${this.escapeHtml(formattedExpiresAt)}.</p>`,
       ].join(''),
     });
   }
@@ -110,14 +139,21 @@ export class MailService {
     expiresInMinutes: number;
     locale: 'en' | 'zh';
   }) {
-    const siteName = await this.resolveSiteName();
+    const [siteName, settings] = await Promise.all([
+      this.resolveSiteName(),
+      this.settingsService.getMailSettings(),
+    ]);
     const content = this.buildPasswordResetMessage({
       ...input,
       siteName,
-      footer: this.buildMailFooter(siteName, input.locale),
+      footer: this.buildMailFooter(
+        siteName,
+        input.locale,
+        Boolean(settings.replyTo?.trim()),
+      ),
     });
 
-    await this.sendMail({
+    await this.sendWithSettings(settings, {
       to: input.email,
       subject: content.subject,
       text: content.text,
@@ -172,15 +208,22 @@ export class MailService {
 
     try {
       const production = Boolean(this.config.get<boolean>('app.production'));
+      const requireStartTls =
+        !settings.secure && (production || settings.port === 587);
+      const hasAuth = Boolean(settings.username || settings.password);
       const transporter = nodemailer.createTransport({
         host: settings.host,
         port: settings.port,
         secure: settings.secure,
-        ...(!settings.secure && production ? { requireTLS: true } : {}),
-        auth: {
-          user: settings.username,
-          pass: settings.password,
-        },
+        ...(requireStartTls ? { requireTLS: true } : {}),
+        ...(hasAuth
+          ? {
+              auth: {
+                user: settings.username,
+                pass: settings.password,
+              },
+            }
+          : {}),
         lookup: createRestrictedLookup(),
         connectionTimeout: 5_000,
         greetingTimeout: 5_000,
@@ -189,11 +232,11 @@ export class MailService {
       await transporter.sendMail({
         to: message.to,
         from: {
-          name: settings.fromName,
+          name: this.sanitizeHeaderText(settings.fromName) || 'ICEDR',
           address: settings.fromEmail,
         },
         replyTo: settings.replyTo || undefined,
-        subject: message.subject,
+        subject: this.sanitizeHeaderText(message.subject),
         text: message.text,
         html: message.html,
       });
@@ -223,6 +266,23 @@ export class MailService {
   private async resolveSiteName() {
     const site = await this.settingsService.getPublicSiteSettings();
     return site.siteName.trim() || 'ICEDR';
+  }
+
+  private sanitizeHeaderText(value: string) {
+    return value
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private formatEmailTimestamp(iso: string, locale: 'en' | 'zh') {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return `${new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'UTC',
+    }).format(date)} UTC`;
   }
 
   private escapeHtml(value: string) {
@@ -260,7 +320,9 @@ export class MailService {
           '请勿将验证码告诉任何人。',
           '验证码只能使用一次；重新发送后，旧验证码会失效。',
           '如果不是你本人操作，请忽略这封邮件。',
-          input.footer.systemNoticeText,
+          ...(input.footer.systemNoticeText
+            ? [input.footer.systemNoticeText]
+            : []),
           input.footer.copyrightText,
           `${input.footer.termsLabel}: ${input.footer.termsUrl}`,
           `${input.footer.privacyLabel}: ${input.footer.privacyUrl}`,
@@ -293,7 +355,9 @@ export class MailService {
         'Do not share this code with anyone.',
         'This code can be used only once; requesting a new code invalidates the old one.',
         'If you did not request this, you can ignore this email.',
-        input.footer.systemNoticeText,
+        ...(input.footer.systemNoticeText
+          ? [input.footer.systemNoticeText]
+          : []),
         input.footer.copyrightText,
         `${input.footer.termsLabel}: ${input.footer.termsUrl}`,
         `${input.footer.privacyLabel}: ${input.footer.privacyUrl}`,
@@ -423,7 +487,7 @@ export class MailService {
                 </tr>
                 <tr>
                   <td style="padding:18px 24px 22px;background:#f8fafc;border-top:1px solid #eceff3;color:#6b7280;font-size:12px;line-height:1.6;">
-                    <p style="margin:0 0 8px;">${input.footer.systemNotice}</p>
+                    ${input.footer.systemNotice ? `<p style="margin:0 0 8px;">${input.footer.systemNotice}</p>` : ''}
                     <p style="margin:0 0 10px;">${input.footer.copyright}</p>
                     <p style="margin:0;">
                       <a href="${input.footer.termsUrl}" style="color:#5e6ad2;text-decoration:none;">${input.footer.termsLabel}</a>
@@ -443,6 +507,7 @@ export class MailService {
   private buildMailFooter(
     siteName: string,
     locale: 'en' | 'zh',
+    hasReplyTo = false,
   ): MailFooterContent {
     const baseUrl = this.mailWebBaseUrl();
     const year = new Date().getUTCFullYear();
@@ -452,8 +517,12 @@ export class MailService {
 
     if (locale === 'zh') {
       return {
-        systemNotice: `这是一封来自 ${safeSiteName} 的系统邮件，请不要直接回复。`,
-        systemNoticeText: `这是一封来自 ${siteName} 的系统邮件，请不要直接回复。`,
+        systemNotice: hasReplyTo
+          ? ''
+          : `这是一封来自 ${safeSiteName} 的系统邮件，请不要直接回复。`,
+        systemNoticeText: hasReplyTo
+          ? ''
+          : `这是一封来自 ${siteName} 的系统邮件，请不要直接回复。`,
         copyright: `Copyright &copy; ${year} ${safeSiteName}. All rights reserved.`,
         copyrightText: `Copyright (c) ${year} ${siteName}. All rights reserved.`,
         termsLabel: '用户协议',
@@ -464,8 +533,12 @@ export class MailService {
     }
 
     return {
-      systemNotice: `This is an automated system email from ${safeSiteName}. Replies are not monitored.`,
-      systemNoticeText: `This is an automated system email from ${siteName}. Replies are not monitored.`,
+      systemNotice: hasReplyTo
+        ? ''
+        : `This is an automated system email from ${safeSiteName}. Replies are not monitored.`,
+      systemNoticeText: hasReplyTo
+        ? ''
+        : `This is an automated system email from ${siteName}. Replies are not monitored.`,
       copyright: `Copyright &copy; ${year} ${safeSiteName}. All rights reserved.`,
       copyrightText: `Copyright (c) ${year} ${siteName}. All rights reserved.`,
       termsLabel: 'User Agreement',

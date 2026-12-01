@@ -35,6 +35,11 @@ export class WorkspacesRepository implements OnModuleInit {
     return rows.map((row) => this.mapRow(row));
   }
 
+  async findById(id: string) {
+    const row = await this.prisma.workspace.findUnique({ where: { id } });
+    return row ? this.mapRow(row) : null;
+  }
+
   private mapRow(row: Workspace): WorkspaceResponse {
     return {
       id: row.id,

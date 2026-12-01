@@ -86,6 +86,48 @@ export class AdminPoliciesService {
               'Default user quota exceeds the storage policy quota',
             );
           }
+          if (dto.quotaBytes !== undefined && quotaBytes !== null) {
+            const [otherWorkspaces, maxUserQuota] = await Promise.all([
+              typeof transaction.workspace.findMany === 'function'
+                ? transaction.workspace.findMany({
+                    select: {
+                      id: true,
+                      quotaBytes: true,
+                      defaultUserQuotaBytes: true,
+                    },
+                  })
+                : Promise.resolve([]),
+              typeof transaction.user?.aggregate === 'function'
+                ? transaction.user.aggregate({
+                    _max: { storageQuotaBytes: true },
+                  })
+                : Promise.resolve({ _max: { storageQuotaBytes: null } }),
+            ]);
+            for (const ws of otherWorkspaces) {
+              if (ws.quotaBytes !== null && ws.quotaBytes > quotaBytes) {
+                throw new BadRequestException(
+                  'Storage policy quota cannot be lower than an existing workspace quota',
+                );
+              }
+              if (
+                ws.id !== workspaceId &&
+                ws.defaultUserQuotaBytes !== null &&
+                ws.defaultUserQuotaBytes > quotaBytes
+              ) {
+                throw new BadRequestException(
+                  'Storage policy quota cannot be lower than an existing default user quota',
+                );
+              }
+            }
+            if (
+              maxUserQuota._max.storageQuotaBytes !== null &&
+              maxUserQuota._max.storageQuotaBytes > quotaBytes
+            ) {
+              throw new BadRequestException(
+                'Storage policy quota cannot be lower than an existing member quota',
+              );
+            }
+          }
 
           if (dto.quotaBytes !== undefined) {
             await transaction.storageSetting.update({
@@ -217,10 +259,8 @@ export class AdminPoliciesService {
 
   private assertSafeQuota(value: number | null | undefined, field: string) {
     if (value === null || value === undefined) return;
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new BadRequestException(
-        `${field} must be a non-negative safe integer`,
-      );
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new BadRequestException(`${field} must be a positive safe integer`);
     }
   }
 

@@ -130,11 +130,21 @@ export function mergeOAuthProviderSettings(
     userinfoUrl: (dto.userinfoUrl ?? current.userinfoUrl).trim(),
     clientId: (dto.clientId ?? current.clientId).trim(),
     clientSecret:
-      dto.clientSecret === undefined || dto.clientSecret.trim() === ''
-        ? current.clientSecret
-        : dto.clientSecret.trim(),
+      dto.clearClientSecret === true
+        ? ''
+        : dto.clientSecret === undefined || dto.clientSecret.trim() === ''
+          ? current.clientSecret
+          : dto.clientSecret.trim(),
     audience: (dto.audience ?? current.audience).trim(),
-    scopes: (dto.scopes ?? current.scopes).trim() || 'openid email profile',
+    scopes:
+      (dto.scopes ?? current.scopes).trim() ||
+      (providerProfile === 'icetowne-blog'
+        ? 'basic'
+        : providerProfile === 'oauth2'
+          ? providerKey === 'github'
+            ? 'read:user user:email'
+            : ''
+          : 'openid email profile'),
     redirectUri: (dto.redirectUri ?? current.redirectUri).trim(),
     allowSignup: dto.allowSignup ?? current.allowSignup,
     linkByVerifiedEmail: dto.linkByVerifiedEmail ?? current.linkByVerifiedEmail,
@@ -152,10 +162,14 @@ export function applyOAuthProviderActivationRule(
   providers: OAuthSettings[],
   activatedProviderId?: string,
 ) {
+  const isExclusiveKey = (key: OAuthSettings['providerKey']) => key !== 'oidc';
   const activatedProvider = providers.find(
     (provider) => provider.id === activatedProviderId && provider.enabled,
   );
   if (activatedProvider) {
+    if (!isExclusiveKey(activatedProvider.providerKey)) {
+      return providers;
+    }
     const now = new Date().toISOString();
     return providers.map((provider) =>
       provider.id !== activatedProvider.id &&
@@ -167,11 +181,13 @@ export function applyOAuthProviderActivationRule(
   }
   const latestActiveByProvider = new Map<string, string>();
   providers.forEach((provider) => {
-    if (provider.enabled)
+    if (provider.enabled && isExclusiveKey(provider.providerKey)) {
       latestActiveByProvider.set(provider.providerKey, provider.id);
+    }
   });
   return providers.map((provider) =>
     provider.enabled &&
+    isExclusiveKey(provider.providerKey) &&
     latestActiveByProvider.get(provider.providerKey) !== provider.id
       ? { ...provider, enabled: false, updatedAt: new Date().toISOString() }
       : provider,

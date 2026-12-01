@@ -198,25 +198,49 @@ describe('SettingsService setup status', () => {
     });
   });
 
-  it.each([
-    ['http://localhost:13000', 'localhost'],
-    ['http://127.0.0.1:13000', '127.0.0.1'],
-    ['http://[::1]:13000', '::1'],
-  ])('allows loopback development origin %s', async (origin, rpId) => {
+  it('allows localhost development origin http://localhost:13000 and normalizes trailing slash', async () => {
     const setSettings = jest.fn((_parent, _meta, value) =>
       Promise.resolve(value),
     );
     const repository = {
-      get: jest.fn(() => Promise.resolve({ origin, rpId, rpName: 'ICEDR' })),
+      get: jest.fn(() =>
+        Promise.resolve({
+          origin: 'http://localhost:13000/',
+          rpId: 'LOCALHOST.',
+          rpName: 'ICEDR',
+        }),
+      ),
       set: setSettings,
     } as unknown as SettingsRepository;
     const service = createSettingsService(repository);
 
     await expect(service.updatePasskeySettings({})).resolves.toMatchObject({
-      origin,
-      rpId,
+      origin: 'http://localhost:13000',
+      rpId: 'localhost',
     });
   });
+
+  it.each([
+    ['http://127.0.0.1:13000', '127.0.0.1'],
+    ['http://[::1]:13000', '::1'],
+    ['https://app.co.uk', 'co.uk'],
+    ['https://team.github.io', 'github.io'],
+  ])(
+    'rejects non-compliant WebAuthn IP or public-suffix RP ID (%s / %s)',
+    async (origin, rpId) => {
+      const setSettings = jest.fn();
+      const repository = {
+        get: jest.fn(() => Promise.resolve({ origin, rpId, rpName: 'ICEDR' })),
+        set: setSettings,
+      } as unknown as SettingsRepository;
+      const service = createSettingsService(repository);
+
+      await expect(service.updatePasskeySettings({})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(setSettings).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['https://example.com'],

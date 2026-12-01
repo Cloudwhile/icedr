@@ -1,6 +1,5 @@
 import { createHash, timingSafeEqual } from 'crypto';
 import {
-  ForbiddenException,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -71,7 +70,7 @@ export class SetupAuthorizationService {
       });
     }
     if (!this.matchesToken(candidate, configuredToken)) {
-      throw new ForbiddenException({
+      throw new UnauthorizedException({
         code: setupAuthorizationErrorCode.invalid,
         message: 'Setup bootstrap token is invalid',
       });
