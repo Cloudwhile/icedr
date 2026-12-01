@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { BlobReconcileTaskResponse } from './storage-reconcile.dto';
 import {
   blobReconcileTaskStaleMs,
@@ -15,6 +15,8 @@ import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 @Injectable()
 export class StorageReconcileRunner {
+  private reconcileInFlight = false;
+
   constructor(
     private readonly reconcileRepository: StorageReconcileRepository,
     private readonly objectStorage: StorageObjectService,
@@ -22,6 +24,25 @@ export class StorageReconcileRunner {
   ) {}
 
   async reconcileObjects(
+    input: {
+      cleanup?: boolean;
+      staleUploadMinutes?: number;
+      workspaceId?: string;
+    },
+    actorUserId: string,
+  ) {
+    if (this.reconcileInFlight) {
+      throw new ConflictException('Storage reconciliation is already running');
+    }
+    this.reconcileInFlight = true;
+    try {
+      return await this.runReconcileObjects(input, actorUserId);
+    } finally {
+      this.reconcileInFlight = false;
+    }
+  }
+
+  private async runReconcileObjects(
     input: {
       cleanup?: boolean;
       staleUploadMinutes?: number;
@@ -83,11 +104,16 @@ export class StorageReconcileRunner {
         now: scanNow,
         staleBefore,
       };
+      const distributed = await this.settingsUsage.distributedStorageEnabled();
+      const matchesActiveBackend = (objectKey: string) =>
+        distributed
+          ? !objectKey.startsWith('local/')
+          : objectKey.startsWith('local/');
       const storagePrefixes =
         await this.getReconcileStoragePrefixes(workspaceId);
       const [
-        fileReferences,
-        transferReferences,
+        allFileReferences,
+        allTransferReferences,
         uploadSessionCleanupReferences,
         storageObjects,
       ] = await Promise.all([
@@ -103,6 +129,12 @@ export class StorageReconcileRunner {
         ),
         this.listObjectKeysForPrefixes(storagePrefixes),
       ]);
+      const fileReferences = allFileReferences.filter((reference) =>
+        matchesActiveBackend(reference.objectKey),
+      );
+      const transferReferences = allTransferReferences.filter((reference) =>
+        matchesActiveBackend(reference.objectKey),
+      );
 
       const fileReferenceByObjectKey = new Map(
         fileReferences.map((reference) => [reference.objectKey, reference]),
@@ -229,13 +261,39 @@ export class StorageReconcileRunner {
             reference.multipartUploadId &&
             reference.storageFinalizedAt === null
           ) {
-            await this.objectStorage.abortMultipartUpload({
-              objectKey: reference.objectKey,
-              uploadId: reference.multipartUploadId,
-            });
+            await this.objectStorage
+              .abortMultipartUpload({
+                objectKey: reference.objectKey,
+                uploadId: reference.multipartUploadId,
+              })
+              .catch((abortError: unknown) => {
+                const name = abortError instanceof Error ? abortError.name : '';
+                const status =
+                  typeof (
+                    abortError as {
+                      $metadata?: { httpStatusCode?: number };
+                    }
+                  )?.$metadata?.httpStatusCode === 'number'
+                    ? (
+                        abortError as {
+                          $metadata?: { httpStatusCode?: number };
+                        }
+                      ).$metadata?.httpStatusCode
+                    : undefined;
+                if (name === 'NoSuchUpload' || status === 404) {
+                  return undefined;
+                }
+                throw abortError;
+              });
+            await this.reconcileRepository
+              .markUploadSessionMultipartCleaned?.(reference.uploadSessionId)
+              .catch(() => undefined);
           } else {
             await this.objectStorage
               .deleteUploadSessionParts(reference.uploadSessionId)
+              .catch(() => undefined);
+            await this.reconcileRepository
+              .markUploadSessionMultipartCleaned?.(reference.uploadSessionId)
               .catch(() => undefined);
           }
         }

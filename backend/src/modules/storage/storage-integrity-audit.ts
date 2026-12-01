@@ -5,6 +5,7 @@ export type StorageIntegrityAuditAction =
   | 'system.storage_integrity_task_started'
   | 'system.storage_integrity_task_completed'
   | 'system.storage_integrity_task_failed'
+  | 'system.storage_integrity_task_cancelled'
   | 'system.storage_integrity_mismatch_detected'
   | 'system.storage_integrity_failure_detected'
   | 'system.storage_integrity_result_acknowledged'

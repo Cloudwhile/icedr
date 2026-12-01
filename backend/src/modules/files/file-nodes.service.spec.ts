@@ -23,20 +23,10 @@ describe('FileNodesService facade', () => {
     expect(nodes.some((node) => node.id === 'roadmap')).toBe(true);
   });
 
-  it('does not make an archived listing wait for automatic trash cleanup', async () => {
-    let finishCleanup!: (value: {
-      nodes: never[];
-      objectKeysToDelete: never[];
-      versions: never[];
-    }) => void;
-    const cleanupPending = new Promise<{
-      nodes: never[];
-      objectKeysToDelete: never[];
-      versions: never[];
-    }>((resolve) => {
-      finishCleanup = resolve;
-    });
-    const cleanupTrash = jest.fn(() => cleanupPending);
+  it('keeps archived GET listings read-only without triggering destructive trash cleanup (RFC 9110 §9.2.1)', async () => {
+    const cleanupTrash = jest.fn(() =>
+      Promise.resolve({ nodes: [], objectKeysToDelete: [], versions: [] }),
+    );
     Object.assign(repository, {
       cleanupTrash,
       getPolicy: jest.fn(() =>
@@ -54,9 +44,7 @@ describe('FileNodesService facade', () => {
     ).resolves.toBeDefined();
     await Promise.resolve();
 
-    expect(cleanupTrash).toHaveBeenCalledTimes(1);
-    finishCleanup({ nodes: [], objectKeysToDelete: [], versions: [] });
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(cleanupTrash).not.toHaveBeenCalled();
   });
 
   it('treats a null personal owner as an explicit list and usage filter', async () => {

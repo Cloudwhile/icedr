@@ -227,7 +227,10 @@ describe('StorageReconcileRepository', () => {
         transferId: true,
         updatedAt: true,
       },
-      where: { workspaceId: 'workspace-default' },
+      where: {
+        multipartCleanedAt: null,
+        workspaceId: 'workspace-default',
+      },
     });
   });
 

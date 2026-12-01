@@ -28,10 +28,10 @@ export class SharedBandwidthLimiter {
     const now = Date.now();
     const availableAt = Math.max(now, this.nextAvailableAt);
     const reservationEndsAt =
-      availableAt + Math.ceil((bytes / this.bytesPerSecond) * 1000);
+      availableAt + (bytes / this.bytesPerSecond) * 1000;
     this.nextAvailableAt = reservationEndsAt;
-    const waitMs = reservationEndsAt - now;
-    if (waitMs > 0) await abortableDelay(waitMs, signal);
+    const waitMs = Math.floor(reservationEndsAt - now);
+    if (waitMs >= 1) await abortableDelay(waitMs, signal);
   }
 }
 
@@ -41,6 +41,8 @@ export class StorageIntegrityTaskRunner
 {
   private readonly leaseOwner = `integrity_${randomBytes(12).toString('base64url')}`;
   private readonly activeControllers = new Set<AbortController>();
+  private readonly activeTaskControllers = new Map<string, AbortController>();
+  private readonly cancelledTaskIds = new Set<string>();
   private currentLoop: Promise<void> | null = null;
   private destroyed = false;
   private requested = false;
@@ -77,6 +79,11 @@ export class StorageIntegrityTaskRunner
       });
   }
 
+  abortTask(taskId: string) {
+    this.cancelledTaskIds.add(taskId);
+    this.activeTaskControllers.get(taskId)?.abort();
+  }
+
   async waitForIdle() {
     while (this.currentLoop) await this.currentLoop;
   }
@@ -101,6 +108,7 @@ export class StorageIntegrityTaskRunner
   private async runTask(task: StorageIntegrityExecutionTask) {
     const controller = new AbortController();
     this.activeControllers.add(controller);
+    this.activeTaskControllers.set(task.id, controller);
     let leaseLost = false;
     let total = task.targetCount ?? task.progress.total;
     const heartbeat = setInterval(() => {
@@ -198,7 +206,11 @@ export class StorageIntegrityTaskRunner
       if (!completed) throw new LeaseLostError();
       return completed;
     } catch (error) {
-      if (this.destroyed || error instanceof LeaseLostError) {
+      if (
+        this.destroyed ||
+        error instanceof LeaseLostError ||
+        this.cancelledTaskIds.delete(task.id)
+      ) {
         if (this.destroyed) {
           await this.repository
             .requeueOwnedTask(task.id, this.leaseOwner)
@@ -206,14 +218,8 @@ export class StorageIntegrityTaskRunner
         }
         return;
       }
-      const failureCode =
-        error instanceof LeaseLostError
-          ? 'STORAGE_INTEGRITY_LEASE_LOST'
-          : 'STORAGE_INTEGRITY_TASK_FAILED';
-      const failureMessage =
-        error instanceof LeaseLostError
-          ? '完整性巡检任务租约已失效'
-          : '完整性巡检任务执行失败';
+      const failureCode = 'STORAGE_INTEGRITY_TASK_FAILED';
+      const failureMessage = 'Storage integrity task execution failed';
       const progress = await this.repository
         .getProgressFromResults(task.id, total)
         .catch(() => ({ ...task.progress, total }));
@@ -232,6 +238,8 @@ export class StorageIntegrityTaskRunner
     } finally {
       clearInterval(heartbeat);
       this.activeControllers.delete(controller);
+      this.activeTaskControllers.delete(task.id);
+      this.cancelledTaskIds.delete(task.id);
     }
   }
 

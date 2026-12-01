@@ -2,11 +2,12 @@ import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   BadRequestException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { constants as fsConstants } from 'fs';
-import { access, mkdir, stat, statfs } from 'fs/promises';
+import { access, stat, statfs } from 'fs/promises';
 import { dirname, resolve } from 'path';
 import {
   createRestrictedHttpAgent,
@@ -156,6 +157,9 @@ export class StorageSettingsUsageService {
       );
     }
     if (nextDraft.endpoint) this.assertEndpointSafe(nextDraft.endpoint);
+    if (nextDraft.distributedStorageEnabled) {
+      this.assertBucketAndRegionValid(nextDraft);
+    }
     const physicalCapacity = await this.getPhysicalCapacity(nextDraft);
     this.assertStoragePolicyQuotaWithinCapacity(nextDraft, physicalCapacity);
     return { nextDraft, physicalCapacity };
@@ -169,6 +173,7 @@ export class StorageSettingsUsageService {
       dto,
     );
     this.assertEndpointSafe(settings.endpoint);
+    this.assertBucketAndRegionValid(settings);
     const bucket = this.getBucket(settings);
 
     try {
@@ -427,6 +432,34 @@ export class StorageSettingsUsageService {
       dto.defaultUserQuotaBytes,
       'Default user quota exceeds the storage policy quota',
     );
+    const existingWorkspace = await this.prisma.workspace.findUnique({
+      where: { id: dto.workspaceId },
+      select: { defaultUserQuotaBytes: true, quotaBytes: true },
+    });
+    if (!existingWorkspace) {
+      throw new NotFoundException('Workspace was not found');
+    }
+    const nextWorkspaceQuota =
+      dto.quotaBytes === undefined
+        ? existingWorkspace.quotaBytes !== null
+          ? Number(existingWorkspace.quotaBytes)
+          : null
+        : dto.quotaBytes;
+    const nextDefaultUserQuota =
+      dto.defaultUserQuotaBytes === undefined
+        ? existingWorkspace.defaultUserQuotaBytes !== null
+          ? Number(existingWorkspace.defaultUserQuotaBytes)
+          : null
+        : dto.defaultUserQuotaBytes;
+    if (
+      nextWorkspaceQuota !== null &&
+      nextDefaultUserQuota !== null &&
+      nextDefaultUserQuota > nextWorkspaceQuota
+    ) {
+      throw new BadRequestException(
+        'Default user quota exceeds the workspace quota',
+      );
+    }
     const updated = await this.prisma.workspace.update({
       where: { id: dto.workspaceId },
       data: {
@@ -487,6 +520,13 @@ export class StorageSettingsUsageService {
       'User quota exceeds the storage policy quota',
     );
     const userWhere = userId ? { id: userId } : { email: email as string };
+    const existingUser = await this.prisma.user.findUnique({
+      where: userWhere,
+      select: { id: true },
+    });
+    if (!existingUser) {
+      throw new NotFoundException('User not found');
+    }
     const user = await this.prisma.user.update({
       where: userWhere,
       data: {
@@ -554,9 +594,10 @@ export class StorageSettingsUsageService {
   }
 
   async checkLocalWritable() {
-    const root = resolve(this.getLocalRoot());
-    await mkdir(root, { recursive: true });
-    await access(root, fsConstants.W_OK);
+    const existingRoot = await this.resolveExistingCapacityPath(
+      resolve(this.getLocalRoot()),
+    );
+    await access(existingRoot, fsConstants.R_OK | fsConstants.W_OK);
   }
 
   isConfigured(settings: ObjectStorageConnectionSettings) {
@@ -591,8 +632,23 @@ export class StorageSettingsUsageService {
     settings: StorageSettings,
     physicalCapacity: StoragePhysicalCapacity,
   ): StorageSettingsResponse {
+    const configDefaults = this.configStorageSettings();
+    const envFallbackFields: string[] = [];
+    if (!settings.storageProfileExplicit) {
+      if (configDefaults.endpoint) envFallbackFields.push('endpoint');
+      if (configDefaults.bucket) envFallbackFields.push('bucket');
+      if (configDefaults.accessKeyId) envFallbackFields.push('accessKeyId');
+      if (configDefaults.secretAccessKey) {
+        envFallbackFields.push('secretAccessKey');
+      }
+      if (configDefaults.quotaBytes !== null) {
+        envFallbackFields.push('quotaBytes');
+      }
+    }
     return {
       distributedStorageEnabled: settings.distributedStorageEnabled,
+      storageProfileExplicit: Boolean(settings.storageProfileExplicit),
+      envFallbackFields,
       quotaBytes: settings.quotaBytes,
       endpoint: settings.endpoint,
       region: settings.region,
@@ -620,6 +676,7 @@ export class StorageSettingsUsageService {
     return this.normalizeSettings({
       distributedStorageEnabled:
         dto.distributedStorageEnabled ?? current.distributedStorageEnabled,
+      storageProfileExplicit: true,
       endpoint: dto.endpoint ?? current.endpoint,
       region: dto.region ?? current.region,
       bucket: dto.bucket ?? current.bucket,
@@ -640,8 +697,10 @@ export class StorageSettingsUsageService {
     options: { enableConfiguredObjectStorage: boolean },
   ): StorageSettings {
     const configDefaults = this.configStorageSettings();
+    const explicit = Boolean(settings.storageProfileExplicit);
     const next = this.normalizeSettings({
       ...settings,
+      storageProfileExplicit: explicit,
       endpoint: settings.endpoint || configDefaults.endpoint,
       region: settings.region || configDefaults.region,
       bucket: settings.bucket || configDefaults.bucket,
@@ -649,14 +708,21 @@ export class StorageSettingsUsageService {
       secretAccessKey:
         settings.secretAccessKey || configDefaults.secretAccessKey,
       forcePathStyle: settings.forcePathStyle ?? configDefaults.forcePathStyle,
-      quotaBytes: settings.quotaBytes,
+      quotaBytes:
+        settings.quotaBytes !== null
+          ? settings.quotaBytes
+          : !explicit
+            ? configDefaults.quotaBytes
+            : null,
     });
+    const allowEnvAutoEnable =
+      !explicit &&
+      options.enableConfiguredObjectStorage &&
+      this.isConfigured(configDefaults);
     return {
       ...next,
       distributedStorageEnabled:
-        (settings.distributedStorageEnabled ||
-          (options.enableConfiguredObjectStorage &&
-            this.isConfigured(configDefaults))) &&
+        (settings.distributedStorageEnabled || allowEnvAutoEnable) &&
         this.isConfigured(next),
     };
   }
@@ -688,9 +754,37 @@ export class StorageSettingsUsageService {
     };
   }
 
+  private assertBucketAndRegionValid(settings: {
+    bucket: string;
+    region: string;
+  }) {
+    const bucket = settings.bucket.trim();
+    const isValidBucket =
+      bucket.length >= 3 &&
+      bucket.length <= 63 &&
+      /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(bucket) &&
+      !bucket.includes('..') &&
+      !/^(?:\d{1,3}\.){3}\d{1,3}$/.test(bucket);
+    if (!isValidBucket) {
+      throw new BadRequestException(
+        'Object storage bucket name must be a valid RFC 1123 S3 bucket name (3-63 lowercase letters, digits, hyphens, or dots)',
+      );
+    }
+    const region = settings.region.trim();
+    if (
+      !region ||
+      region.length > 63 ||
+      !/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/.test(region)
+    ) {
+      throw new BadRequestException(
+        'Object storage region must contain only lowercase letters, digits, and hyphens',
+      );
+    }
+  }
+
   private normalizeQuotaBytes(quotaBytes: number | null | undefined) {
     if (quotaBytes === null || quotaBytes === undefined) return null;
-    if (!Number.isFinite(quotaBytes) || quotaBytes < 0) {
+    if (!Number.isFinite(quotaBytes) || quotaBytes <= 0) {
       throw new BadRequestException('Storage quota must be a positive number');
     }
     return Math.trunc(quotaBytes);
@@ -766,9 +860,12 @@ export class StorageSettingsUsageService {
         checkedAt,
         known:
           Number.isFinite(availableBytes) && Number.isFinite(capacityBytes),
-        quotaLimitBytes: Number.isFinite(availableBytes)
-          ? usedBytes + availableBytes
-          : null,
+        quotaLimitBytes:
+          Number.isFinite(availableBytes) && Number.isFinite(capacityBytes)
+            ? Math.min(capacityBytes, usedBytes + availableBytes)
+            : Number.isFinite(availableBytes)
+              ? usedBytes + availableBytes
+              : null,
         reason: null,
       };
     } catch {
@@ -918,6 +1015,20 @@ export class StorageSettingsUsageService {
       quotaBytes > storagePolicyQuotaBytes
     ) {
       throw new BadRequestException(message);
+    }
+    if (storagePolicyQuotaBytes === null) {
+      const settings = await this.getResolvedSettings();
+      const physicalCapacity = await this.getPhysicalCapacity(settings);
+      if (
+        physicalCapacity.known &&
+        physicalCapacity.quotaLimitBytes !== null &&
+        quotaBytes > physicalCapacity.quotaLimitBytes
+      ) {
+        throw new BadRequestException({
+          code: 'STORAGE_PHYSICAL_CAPACITY_EXCEEDED',
+          message: 'Quota exceeds physical storage capacity',
+        });
+      }
     }
   }
 

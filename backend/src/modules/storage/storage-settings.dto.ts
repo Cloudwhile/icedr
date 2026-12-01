@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 
 export type StorageSettings = {
   distributedStorageEnabled: boolean;
+  storageProfileExplicit?: boolean;
   quotaBytes: number | null;
   endpoint: string;
   region: string;
@@ -17,6 +18,7 @@ export type StorageSettingsResponse = Omit<
   StorageSettings,
   'secretAccessKey'
 > & {
+  envFallbackFields?: string[];
   physicalAvailableBytes: number | null;
   physicalCapacityBytes: number | null;
   physicalCapacityCheckedAt: string;
@@ -84,7 +86,7 @@ export class UpdateStorageSettingsDto {
   distributedStorageEnabled?: boolean;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;
@@ -119,13 +121,13 @@ export class UpdateWorkspaceQuotaDto {
   workspaceId!: string;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Type(() => Number)
   @IsOptional()
   defaultUserQuotaBytes?: number | null;
@@ -145,7 +147,7 @@ export class UpdateUserStorageQuotaDto {
   userId?: string;
 
   @IsInt()
-  @Min(0)
+  @Min(1)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;

@@ -72,7 +72,7 @@ export class UploadSessionsRepository {
         parentNodeId: input.parentNodeId ?? null,
         mimeType: input.mimeType,
         sizeBytes: BigInt(input.sizeBytes),
-        chunkSizeBytes: input.chunkSizeBytes,
+        chunkSizeBytes: BigInt(input.chunkSizeBytes),
         status: 'running',
         failureCode: null,
         expiresAt: input.expiresAt,

@@ -216,7 +216,10 @@ export class StorageReconcileRepository {
 
   async listUploadSessionCleanupReferences(workspaceId?: string) {
     const rows = await this.prisma.uploadSession.findMany({
-      where: workspaceId ? { workspaceId } : {},
+      where: {
+        ...(workspaceId ? { workspaceId } : {}),
+        multipartCleanedAt: null,
+      },
       select: {
         completionStartedAt: true,
         completionToken: true,
@@ -246,6 +249,14 @@ export class StorageReconcileRepository {
         uploadSessionId: row.id,
       }),
     );
+  }
+
+  async markUploadSessionMultipartCleaned(uploadSessionId: string) {
+    if (typeof this.prisma.uploadSession?.updateMany !== 'function') return;
+    await this.prisma.uploadSession.updateMany({
+      where: { id: uploadSessionId, multipartCleanedAt: null },
+      data: { multipartCleanedAt: new Date() },
+    });
   }
 
   async isUploadSessionCleanupProtected(

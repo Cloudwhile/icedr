@@ -629,8 +629,14 @@ export class FileNodesRepository {
     return this.versionsRepository.listNodeIdsWithVersions();
   }
 
-  pruneVersions(nodeId: string) {
-    return this.versionsRepository.pruneVersions(nodeId);
+  pruneVersions(
+    nodeId: string,
+    preloadedPolicy?: {
+      versionRetentionCount: number;
+      versionRetentionDays: number;
+    },
+  ) {
+    return this.versionsRepository.pruneVersions(nodeId, preloadedPolicy);
   }
 
   filterUnreferencedObjectKeys(objectKeys: Array<string | null>) {

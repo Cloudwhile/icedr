@@ -67,7 +67,7 @@ export class CreateStorageIntegrityTaskDto {
 
   @IsInt()
   @Min(1_048_576)
-  @Max(1_000_000_000)
+  @Max(1_073_741_824)
   @IsOptional()
   bandwidthLimitBytesPerSecond?: number | null;
 

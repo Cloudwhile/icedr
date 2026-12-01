@@ -1,4 +1,9 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+} from '../../common/security/secret-cipher';
 import { PrismaService } from '../../database/prisma.service';
 import type { StorageSetting } from '../../generated/prisma/client';
 import { StorageSettings } from './storage-settings.dto';
@@ -7,6 +12,7 @@ const storageSettingsKey = 'global';
 
 export const defaultStorageSettings: StorageSettings = {
   distributedStorageEnabled: false,
+  storageProfileExplicit: false,
   quotaBytes: null,
   endpoint: '',
   region: 'us-east-1',
@@ -19,7 +25,18 @@ export const defaultStorageSettings: StorageSettings = {
 
 @Injectable()
 export class StorageSettingsRepository implements OnModuleInit {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  private get masterSecret() {
+    return (
+      this.config?.get<string>('auth.securitySecret') ??
+      process.env.AUTH_SECURITY_SECRET ??
+      'icedr-dev-auth-security-secret'
+    );
+  }
 
   async onModuleInit() {
     await this.ensureDefault();
@@ -45,13 +62,18 @@ export class StorageSettingsRepository implements OnModuleInit {
       create: this.toPrismaCreate(settings),
       update: {
         distributedStorageEnabled: settings.distributedStorageEnabled,
+        storageProfileExplicit: settings.storageProfileExplicit ?? true,
         quotaBytes:
           settings.quotaBytes === null ? null : BigInt(settings.quotaBytes),
         endpoint: settings.endpoint,
         region: settings.region,
         bucket: settings.bucket,
         accessKeyId: settings.accessKeyId,
-        secretAccessKey: settings.secretAccessKey,
+        secretAccessKey: encryptSecretValue(
+          settings.secretAccessKey,
+          this.masterSecret,
+          'storage.secretAccessKey',
+        ),
         forcePathStyle: settings.forcePathStyle,
         updatedAt: new Date(),
       },
@@ -71,29 +93,40 @@ export class StorageSettingsRepository implements OnModuleInit {
     return {
       settingKey: storageSettingsKey,
       distributedStorageEnabled: settings.distributedStorageEnabled,
+      storageProfileExplicit: settings.storageProfileExplicit ?? false,
       quotaBytes:
         settings.quotaBytes === null ? null : BigInt(settings.quotaBytes),
       endpoint: settings.endpoint,
       region: settings.region,
       bucket: settings.bucket,
       accessKeyId: settings.accessKeyId,
-      secretAccessKey: settings.secretAccessKey,
+      secretAccessKey: encryptSecretValue(
+        settings.secretAccessKey,
+        this.masterSecret,
+        'storage.secretAccessKey',
+      ),
       forcePathStyle: settings.forcePathStyle,
     };
   }
 
   private mapRow(row: StorageSetting): StorageSettings {
+    const rawQuota =
+      row.quotaBytes !== null && row.quotaBytes !== undefined
+        ? Number(row.quotaBytes)
+        : null;
     return {
       distributedStorageEnabled: row.distributedStorageEnabled,
-      quotaBytes:
-        row.quotaBytes !== null && row.quotaBytes !== undefined
-          ? Number(row.quotaBytes)
-          : null,
+      storageProfileExplicit: Boolean(row.storageProfileExplicit),
+      quotaBytes: rawQuota !== null && rawQuota > 0 ? rawQuota : null,
       endpoint: row.endpoint,
       region: row.region,
       bucket: row.bucket,
       accessKeyId: row.accessKeyId,
-      secretAccessKey: row.secretAccessKey,
+      secretAccessKey: decryptSecretValue(
+        row.secretAccessKey,
+        this.masterSecret,
+        'storage.secretAccessKey',
+      ),
       forcePathStyle: row.forcePathStyle,
       updatedAt: row.updatedAt.toISOString(),
     };

@@ -91,15 +91,19 @@ export class StorageObjectService {
       Key: key,
       ContentType: contentType,
     });
-    const signedUrl = await this.signer(this.createClient(settings), command, {
-      expiresIn: expiresInSeconds,
-    });
+    const signedUrl = await this.signer(
+      this.createPresignClient(settings),
+      command,
+      {
+        expiresIn: expiresInSeconds,
+      },
+    );
 
     return {
       key,
       bucket,
       method: 'PUT' as const,
-      url: this.withPublicObjectEndpoint(signedUrl),
+      url: signedUrl,
       headers: {
         'Content-Type': contentType,
       },
@@ -149,9 +153,13 @@ export class StorageObjectService {
       PartNumber: input.partIndex + 1,
       UploadId: input.uploadId,
     });
-    const signedUrl = await this.signer(this.createClient(settings), command, {
-      expiresIn: expiresInSeconds,
-    });
+    const signedUrl = await this.signer(
+      this.createPresignClient(settings),
+      command,
+      {
+        expiresIn: expiresInSeconds,
+      },
+    );
 
     return {
       expiresAt: new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
@@ -160,7 +168,7 @@ export class StorageObjectService {
       method: 'PUT' as const,
       partIndex: input.partIndex,
       uploadId: input.uploadId,
-      url: this.withPublicObjectEndpoint(signedUrl),
+      url: signedUrl,
     };
   }
 
@@ -192,6 +200,7 @@ export class StorageObjectService {
   }
 
   async completeMultipartUpload(input: {
+    contentType?: string;
     objectKey: string;
     parts: { eTag: string; partIndex: number }[];
     uploadId: string;
@@ -206,6 +215,7 @@ export class StorageObjectService {
         new PutObjectCommand({
           Body: Buffer.alloc(0),
           Bucket: this.getBucket(settings),
+          ContentType: input.contentType || 'application/octet-stream',
           Key: input.objectKey,
         }),
       );
@@ -341,24 +351,15 @@ export class StorageObjectService {
       throw error;
     }
     const etag = this.createLocalStrongEtag(fileStat);
-    const applyRange = matchesIfRange(input.ifRange, {
-      etag,
-      lastModified: fileStat.mtime,
-    });
-    const range = applyRange
-      ? resolveObjectByteRange(input.range, fileStat.size)
-      : null;
 
     return {
       acceptRanges: 'bytes',
-      contentLength: range?.length ?? fileStat.size,
-      contentRange: range
-        ? `bytes ${range.start}-${range.end}/${fileStat.size}`
-        : null,
+      contentLength: fileStat.size,
+      contentRange: null,
       contentType: 'application/octet-stream',
       etag,
       lastModified: fileStat.mtime,
-      statusCode: range ? 206 : 200,
+      statusCode: 200,
     };
   }
 
@@ -728,6 +729,7 @@ export class StorageObjectService {
     try {
       let range = null;
       let totalSize: number | null = null;
+      let rangeIfMatch: string | undefined;
       if (input.range?.trim()) {
         const head = await client.send(
           new HeadObjectCommand({ Bucket: bucket, Key: input.objectKey }),
@@ -741,12 +743,16 @@ export class StorageObjectService {
         range = applyRange
           ? resolveObjectByteRange(input.range, totalSize)
           : null;
+        if (range && head.ETag) {
+          rangeIfMatch = head.ETag;
+        }
       }
       const response = await client.send(
         new GetObjectCommand({
           Bucket: bucket,
           Key: input.objectKey,
           Range: range ? `bytes=${range.start}-${range.end}` : undefined,
+          ...(rangeIfMatch ? { IfMatch: rangeIfMatch } : {}),
         }),
         { abortSignal: input.signal },
       );
@@ -809,24 +815,15 @@ export class StorageObjectService {
       const totalSize = this.normalizeObjectSize(head.ContentLength);
       const etag = head.ETag ?? null;
       const lastModified = head.LastModified ?? null;
-      const applyRange = matchesIfRange(input.ifRange, {
-        etag,
-        lastModified,
-      });
-      const range = applyRange
-        ? resolveObjectByteRange(input.range, totalSize)
-        : null;
 
       return {
         acceptRanges: 'bytes',
-        contentLength: range?.length ?? totalSize,
-        contentRange: range
-          ? `bytes ${range.start}-${range.end}/${totalSize}`
-          : null,
+        contentLength: totalSize,
+        contentRange: null,
         contentType: head.ContentType || 'application/octet-stream',
         etag,
         lastModified,
-        statusCode: range ? 206 : 200,
+        statusCode: 200,
       };
     } catch (error) {
       if (
@@ -898,26 +895,15 @@ export class StorageObjectService {
     );
   }
 
-  private withPublicObjectEndpoint(signedUrl: string) {
+  private createPresignClient(settings: ObjectStorageConnectionSettings) {
     const publicEndpoint = this.getPublicObjectEndpoint();
-    if (!publicEndpoint) return signedUrl;
-
-    try {
-      const signed = new URL(signedUrl);
-      const publicUrl = new URL(publicEndpoint);
-      publicUrl.pathname = `${publicUrl.pathname.replace(/\/$/, '')}${signed.pathname}`;
-      const mergedParams = new URLSearchParams(signed.search);
-      new URLSearchParams(publicUrl.search).forEach((value, key) => {
-        if (!mergedParams.has(key)) {
-          mergedParams.set(key, value);
-        }
-      });
-      publicUrl.search = mergedParams.toString();
-      publicUrl.hash = signed.hash || publicUrl.hash;
-      return publicUrl.toString();
-    } catch {
-      return signedUrl;
+    if (!publicEndpoint) {
+      return this.createClient(settings);
     }
+    return this.createClient({
+      ...settings,
+      endpoint: publicEndpoint,
+    });
   }
 
   private getUploadStagingRoot() {

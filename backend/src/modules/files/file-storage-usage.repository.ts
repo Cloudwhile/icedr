@@ -112,15 +112,19 @@ export class FileStorageUsageRepository {
     ]);
     const fileBytes = Number(fileStats._sum.sizeBytes ?? 0);
     const versionBytes = Number(versionStats._sum.sizeBytes ?? 0);
-    const userQuotaBytes =
+    const rawUserQuota =
       user?.storageQuotaBytes !== null && user?.storageQuotaBytes !== undefined
         ? Number(user.storageQuotaBytes)
         : null;
-    const defaultUserQuotaBytes =
+    const userQuotaBytes =
+      rawUserQuota !== null && rawUserQuota > 0 ? rawUserQuota : null;
+    const rawDefaultQuota =
       workspace?.defaultUserQuotaBytes !== null &&
       workspace?.defaultUserQuotaBytes !== undefined
         ? Number(workspace.defaultUserQuotaBytes)
         : null;
+    const defaultUserQuotaBytes =
+      rawDefaultQuota !== null && rawDefaultQuota > 0 ? rawDefaultQuota : null;
     return {
       defaultUserQuotaBytes,
       quotaBytes: userQuotaBytes ?? defaultUserQuotaBytes,

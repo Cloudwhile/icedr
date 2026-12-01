@@ -58,6 +58,25 @@ export class StorageIntegrityTaskService {
     return task;
   }
 
+  async cancelTask(taskId: string, actorUserId: string) {
+    const existing = await this.requireTask(taskId);
+    if (existing.status !== 'queued' && existing.status !== 'running') {
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_TASK_NOT_CANCELLABLE',
+        message: 'Only queued or running integrity tasks can be cancelled',
+      });
+    }
+    const cancelled = await this.repository.cancelTask(taskId, actorUserId);
+    if (!cancelled) {
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_TASK_NOT_CANCELLABLE',
+        message: 'Integrity task is no longer running',
+      });
+    }
+    this.runner.abortTask?.(taskId);
+    return cancelled;
+  }
+
   async enqueueObjectVerification(
     input: EnqueueObjectVerificationInput,
     transaction?: IntegrityTaskTransaction,
@@ -110,10 +129,9 @@ export class StorageIntegrityTaskService {
       if (!Number.isSafeInteger(expectedSizeBytes) || expectedSizeBytes < 0) {
         throw new BadRequestException('文件大小超出完整性任务支持范围');
       }
-      const mode =
-        target.checksumAlgorithm?.trim() || target.checksumValue?.trim()
-          ? ('verify' as const)
-          : ('backfill' as const);
+      const mode = target.checksumValue?.trim()
+        ? ('verify' as const)
+        : ('backfill' as const);
       const persisted = await this.repository.createOrReuseTask(
         {
           ...dto,

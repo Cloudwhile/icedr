@@ -658,6 +658,40 @@ export class StorageIntegrityTaskRepository {
     });
   }
 
+  async cancelTask(taskId: string, actorUserId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.blobIntegrityTask.updateMany({
+        data: {
+          activeKey: null,
+          finishedAt: new Date(),
+          leaseExpiresAt: null,
+          leaseKey: null,
+          leaseOwner: null,
+          status: 'cancelled',
+        },
+        where: {
+          id: taskId,
+          status: { in: ['queued', 'running'] },
+        },
+      });
+      if (updated.count !== 1) return null;
+      const row = await tx.blobIntegrityTask.findUnique({
+        where: { id: taskId },
+      });
+      if (!row) return null;
+      await recordStorageIntegrityAudit(tx, {
+        action: 'system.storage_integrity_task_cancelled',
+        actorUserId,
+        mode: row.mode as 'backfill' | 'verify',
+        result: 'success',
+        scope: row.scope as 'all' | 'workspace',
+        taskId,
+        workspaceId: row.workspaceId,
+      });
+      return this.mapTask(row);
+    });
+  }
+
   async getSummary(
     scope: 'all' | 'workspace',
     workspaceId?: string,

@@ -629,8 +629,14 @@ export class FileNodeVersionsRepository {
     return rows.map((row) => row.nodeId);
   }
 
-  async pruneVersions(nodeId: string) {
-    const policy = await this.getPolicy();
+  async pruneVersions(
+    nodeId: string,
+    preloadedPolicy?: {
+      versionRetentionCount: number;
+      versionRetentionDays: number;
+    },
+  ) {
+    const policy = preloadedPolicy ?? (await this.getPolicy());
     const cutoff = new Date(
       Date.now() - policy.versionRetentionDays * 24 * 60 * 60 * 1000,
     );

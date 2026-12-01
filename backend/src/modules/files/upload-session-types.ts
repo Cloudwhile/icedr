@@ -106,7 +106,7 @@ export function mapUploadSession(row: PrismaUploadSession): UploadSession {
     parentNodeId: row.parentNodeId,
     mimeType: row.mimeType,
     sizeBytes: Number(row.sizeBytes),
-    chunkSizeBytes: row.chunkSizeBytes,
+    chunkSizeBytes: Number(row.chunkSizeBytes),
     status: lifecycle.status,
     failureCode: lifecycle.errorCode,
     expiresAt: lifecycle.expiresAt,

@@ -78,6 +78,12 @@ export class FileUploadPolicyService {
     ) {
       const maxS3Parts = 10_000;
       const maxS3PartBytes = 5 * 1024 * 1024 * 1024;
+      const maxS3ObjectBytes = 5 * 1024 * 1024 * 1024 * 1024;
+      if (options.fileSizeBytes > maxS3ObjectBytes) {
+        throw new BadRequestException(
+          'Upload file exceeds maximum S3 single object size (5 TiB)',
+        );
+      }
       const requiredMinimum = Math.ceil(options.fileSizeBytes / maxS3Parts);
       if (requiredMinimum > maxS3PartBytes) {
         throw new BadRequestException(
@@ -266,7 +272,10 @@ export class FileUploadPolicyService {
             workspaceId,
           },
         );
-        throw new BadRequestException('Storage space is insufficient');
+        throw new BadRequestException({
+          code: 'STORAGE_QUOTA_EXCEEDED',
+          message: 'Storage space is insufficient',
+        });
       }
       if (storagePolicyQuotaBytes && storagePolicyQuotaBytes > 0) {
         const globalUsedBytes = getGlobalUsage
@@ -291,7 +300,10 @@ export class FileUploadPolicyService {
               workspaceId,
             },
           );
-          throw new BadRequestException('Storage space is insufficient');
+          throw new BadRequestException({
+            code: 'STORAGE_QUOTA_EXCEEDED',
+            message: 'Storage space is insufficient',
+          });
         }
       }
       return;
@@ -357,7 +369,10 @@ export class FileUploadPolicyService {
             workspaceId,
           },
         );
-        throw new BadRequestException('Storage space is insufficient');
+        throw new BadRequestException({
+          code: 'STORAGE_QUOTA_EXCEEDED',
+          message: 'Storage space is insufficient',
+        });
       }
     }
   }

@@ -124,6 +124,7 @@ export class StorageIntegrityTargetRepository {
       objectKey: { not: null },
       sizeBytes: { not: null },
       createdAt: { lte: task.snapshotAt },
+      checksumValue: task.mode === 'backfill' ? null : { not: null },
       ...(task.workspaceId ? { workspaceId: task.workspaceId } : {}),
       ...(task.target?.nodeId ? { id: task.target.nodeId } : {}),
       ...(task.targetObjectKey ? { objectKey: task.targetObjectKey } : {}),
@@ -136,7 +137,6 @@ export class StorageIntegrityTargetRepository {
               : { sizeBytes: BigInt(task.targetExpectedSizeBytes) }),
           }
         : {}),
-      checksumValue: task.mode === 'backfill' ? null : { not: null },
     };
   }
 
@@ -168,6 +168,7 @@ export class StorageIntegrityTargetRepository {
 
   private versionWhere(task: StorageIntegrityExecutionTask) {
     return {
+      checksumValue: task.mode === 'backfill' ? null : { not: null },
       ...(task.targetObjectKey ? {} : { createdAt: { lte: task.snapshotAt } }),
       ...(task.workspaceId ? { node: { workspaceId: task.workspaceId } } : {}),
       ...(task.target?.versionId ? { id: task.target.versionId } : {}),
@@ -182,7 +183,6 @@ export class StorageIntegrityTargetRepository {
               : { sizeBytes: BigInt(task.targetExpectedSizeBytes) }),
           }
         : {}),
-      checksumValue: task.mode === 'backfill' ? null : { not: null },
     };
   }
 

@@ -82,9 +82,6 @@ export class FileNodesService {
   ) {
     const state = this.normalizeListState(options.state);
     const spaceScope = this.normalizeSpaceScope(options.spaceScope);
-    if (state !== 'active') {
-      this.cleanupExpiredTrashIfDue();
-    }
     return this.fileNodesRepository.list(workspaceId, parentNodeId, state, {
       ownerUserId: spaceScope === 'personal' ? options.ownerUserId : undefined,
       spaceScope,
@@ -602,9 +599,13 @@ export class FileNodesService {
     if (
       typeof this.fileNodesRepository.listNodeIdsWithVersions === 'function'
     ) {
+      const policy = await this.fileNodesRepository.getPolicy();
       const nodeIds = await this.fileNodesRepository.listNodeIdsWithVersions();
       for (const nodeId of nodeIds) {
-        const objectKeys = await this.fileNodesRepository.pruneVersions(nodeId);
+        const objectKeys = await this.fileNodesRepository.pruneVersions(
+          nodeId,
+          policy,
+        );
         if (objectKeys.length > 0) {
           await this.deleteStoredObjects(objectKeys);
           prunedObjects += objectKeys.length;
@@ -810,7 +811,7 @@ export class FileNodesService {
       throw new NotFoundException('File version not found');
     }
     const additionalQuotaBytes = targetVersion
-      ? Math.max(0, targetVersion.sizeBytes - (activeNode.sizeBytes ?? 0))
+      ? Math.max(0, targetVersion.sizeBytes)
       : 0;
     if (
       additionalQuotaBytes > 0 &&
@@ -870,6 +871,13 @@ export class FileNodesService {
     const deleted = await this.fileNodesRepository.cleanupTrash(cutoff);
     await this.deleteStoredObjects(deleted.objectKeysToDelete);
     if (options.forceAudit || deleted.nodes.length > 0) {
+      const workspaceIds = [
+        ...new Set(
+          deleted.nodes
+            .map((node) => node.workspaceId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
       await this.fileNodesRepository.recordAudit(
         'file.trash_cleaned',
         'trash-cleanup',
@@ -881,6 +889,7 @@ export class FileNodesService {
             trashRetentionDays: policy.trashRetentionDays,
           },
           nodeId: null,
+          workspaceId: workspaceIds.length === 1 ? workspaceIds[0] : null,
         },
       );
     }

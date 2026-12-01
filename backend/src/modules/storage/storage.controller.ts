@@ -4,6 +4,8 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Patch,
   Post,
   Query,
@@ -34,7 +36,7 @@ export class StorageController {
 
   @Get('settings')
   async getSettings(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.storageService.getSettings();
   }
 
@@ -60,7 +62,7 @@ export class StorageController {
     @Query('workspaceId') workspaceId = 'workspace-default',
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'read');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.storageService.getUsageBreakdown(workspaceId);
   }
 
@@ -95,7 +97,7 @@ export class StorageController {
     @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     let parsedLimit: number | undefined;
     if (limit !== undefined && limit.trim() !== '') {
       const normalized = limit.trim();
@@ -111,6 +113,7 @@ export class StorageController {
   }
 
   @Post('reconcile')
+  @HttpCode(HttpStatus.OK)
   async reconcileObjects(
     @Body() dto: RunBlobReconcileDto,
     @Headers('authorization') authorization?: string,
@@ -137,6 +140,7 @@ export class StorageController {
   }
 
   @Post('settings/test')
+  @HttpCode(HttpStatus.OK)
   async testSettings(
     @Body() dto: UpdateStorageSettingsDto,
     @Headers('authorization') authorization?: string,
