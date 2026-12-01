@@ -31,7 +31,7 @@ export function LinksModule({ error, links, onCloseLink, onCopyLink, palette, so
     : null;
   const activeLinks = links.filter((link) => (link.status ?? (link.revokedAt ? "revoked" : "active")) === "active");
   const riskLinks = links.filter((link) => link.riskLevel === "high");
-  const expiringSoonLinks = activeLinks.filter((link) => link.expiresDays > 0 && link.expiresDays <= 7);
+  const expiringSoonLinks = activeLinks.filter((link) => isLinkExpiringSoon(link));
   const protectedLinks = links.filter((link) => Boolean(link.policy.allowedDomain || link.policy.waitValue > 0));
   const protectedTokens = new Set(protectedLinks.map((link) => link.token));
   const totalVisits = links.reduce((sum, link) => sum + (link.visitCount ?? 0), 0);
@@ -113,8 +113,12 @@ export function LinksModule({ error, links, onCloseLink, onCopyLink, palette, so
                       </div>
 
                       <div className="drive-link-policy-cell" role="cell">
-                        <MetaIcon icon={link.allowDownload ? "download" : "visible"}>
-                          {link.allowDownload ? t("links.allowDownload") : t("links.previewOnly")}
+                        <MetaIcon icon={link.allowDownload ? "download" : link.allowPreview ? "visible" : "file"}>
+                          {link.allowDownload
+                            ? t("links.allowDownload")
+                            : link.allowPreview
+                              ? t("links.previewOnly")
+                              : t("links.listOnly")}
                         </MetaIcon>
                         {protectedTokens.has(link.token) ? (
                           <StatusPill palette={palette} tone="secure" className="drive-module-protected-pill">
@@ -233,6 +237,20 @@ export function LinksModule({ error, links, onCloseLink, onCopyLink, palette, so
 }
 
 export { TransfersModule, type TransfersModuleProps } from "./drive-transfers";
+
+function isLinkExpiringSoon(link: RegisteredShare, nowMs = Date.now()) {
+  if (link.expiresDays <= 0) return false;
+  const createdMs = Date.parse(link.createdAt);
+  if (!Number.isFinite(createdMs)) {
+    return link.expiresDays <= 7;
+  }
+  const durationMs =
+    link.policy.expiresUnit === "hours" && link.policy.expiresValue > 0
+      ? link.policy.expiresValue * 60 * 60 * 1000
+      : link.expiresDays * 24 * 60 * 60 * 1000;
+  const remainingMs = createdMs + durationMs - nowMs;
+  return remainingMs > 0 && remainingMs <= 7 * 24 * 60 * 60 * 1000;
+}
 
 function LinkSummaryMetric({
   icon,

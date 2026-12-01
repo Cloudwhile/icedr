@@ -805,13 +805,6 @@ function AdminPanelGate({
                       scope={scope}
                       timeZone={timeZone}
                     />
-                  ) : activeSystemSection === "storage" && !workspaceId ? (
-                    <div className="admin-inline-alert" role="alert">
-                      <span>
-                        <LocalIcon name="info" size={16} />
-                        {t("admin.workspaceScopeRequired")}
-                      </span>
-                    </div>
                   ) : (
                     <>
                       {activeSystemSection === "storage" && storageQuery.error ? (
@@ -823,13 +816,13 @@ function AdminPanelGate({
                         </div>
                       ) : null}
                       <DriveSystemSettings
-                        key={workspaceId ?? "system"}
+                        key={workspaceId ?? "workspace-default"}
                         section={activeSystemSection}
                         locale={locale}
                         onStorageUsageUpdated={() => void storageQuery.refresh()}
                         palette={palette}
                         storageUsage={storageUsage}
-                        workspaceId={workspaceId}
+                        workspaceId={workspaceId ?? "workspace-default"}
                       />
                     </>
                   )

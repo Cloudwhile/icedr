@@ -2,6 +2,7 @@ import { StrictMode, type ReactNode } from "react";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { palettes } from "@/features/file/model";
+import { consumeOAuthStepUpCode } from "@/features/auth/oauth-browser-flow";
 import { OAuthCallbackRoute } from "./oauth-callback-client";
 
 const mocks = vi.hoisted(() => ({
@@ -83,9 +84,10 @@ describe("OAuthCallbackRoute", () => {
 
     await waitFor(() => {
       expect(mocks.replace).toHaveBeenCalledWith(
-        "/settings?oauthStepUpCode=step-up%2Fcode%2Bvalue&tab=security",
+        "/settings?oauthStepUp=1&tab=security",
       );
     });
+    expect(consumeOAuthStepUpCode()).toBe("step-up/code+value");
     expect(mocks.setStoredAuthToken).not.toHaveBeenCalled();
   });
 

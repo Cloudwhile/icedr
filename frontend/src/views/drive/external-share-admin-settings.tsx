@@ -830,30 +830,6 @@ export function ExternalShareAdminSettingsPanel({
             palette={palette}
           />
         </SettingItem>
-        <SettingItem palette={palette} undoAction={undoActions.auditAnomaly}>
-          <PolicyCheck
-            checked={audit.anomaly}
-            label={t("admin.anomalyDetection")}
-            onToggle={() =>
-              commitWorkspaceForm("auditAnomaly", {
-                audit: { ...audit, anomaly: !audit.anomaly },
-              })
-            }
-            palette={palette}
-          />
-        </SettingItem>
-        <SettingItem palette={palette} undoAction={undoActions.auditAlerts}>
-          <PolicyCheck
-            checked={audit.alerts}
-            label={t("admin.riskAlerts")}
-            onToggle={() =>
-              commitWorkspaceForm("auditAlerts", {
-                audit: { ...audit, alerts: !audit.alerts },
-              })
-            }
-            palette={palette}
-          />
-        </SettingItem>
       </AdminSection>
     </div>
   );

@@ -1,6 +1,6 @@
 import { getIntlLocale, type Locale } from "@/features/file/model";
 
-export type QuotaUnit = "B" | "KB" | "MB" | "GB" | "TB";
+export type QuotaUnit = "B" | "KiB" | "MiB" | "GiB" | "TiB";
 
 export type QuotaDraftState = {
   source: number | null;
@@ -14,14 +14,14 @@ export const quotaUnits: Array<{
   value: QuotaUnit;
 }> = [
   { factor: 1, key: "settings.quotaUnitBytes", value: "B" },
-  { factor: 1024, key: "settings.quotaUnitKilobytes", value: "KB" },
-  { factor: 1024 ** 2, key: "settings.quotaUnitMegabytes", value: "MB" },
-  { factor: 1024 ** 3, key: "settings.quotaUnitGigabytes", value: "GB" },
-  { factor: 1024 ** 4, key: "settings.quotaUnitTerabytes", value: "TB" },
+  { factor: 1024, key: "settings.quotaUnitKilobytes", value: "KiB" },
+  { factor: 1024 ** 2, key: "settings.quotaUnitMegabytes", value: "MiB" },
+  { factor: 1024 ** 3, key: "settings.quotaUnitGigabytes", value: "GiB" },
+  { factor: 1024 ** 4, key: "settings.quotaUnitTerabytes", value: "TiB" },
 ];
 
 export function createQuotaDraftState(source: number | null): QuotaDraftState {
-  if (source === null) return { source, unit: "GB", value: "" };
+  if (source === null) return { source, unit: "GiB", value: "" };
   const unit = chooseQuotaUnit(source);
   const factor = getQuotaUnitFactor(unit);
   return { source, unit, value: formatQuotaInputValue(source / factor) };
@@ -56,9 +56,9 @@ export function parseQuotaBytes(
   const trimmed = value.trim();
   if (!trimmed) return null;
   const amount = Number(trimmed);
-  if (!Number.isFinite(amount) || amount < 0) return undefined;
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
   const bytes = Math.round(amount * getQuotaUnitFactor(unit));
-  if (!Number.isSafeInteger(bytes) || bytes < 0) return undefined;
+  if (!Number.isSafeInteger(bytes) || bytes <= 0) return undefined;
   return bytes;
 }
 

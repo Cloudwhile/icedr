@@ -74,9 +74,25 @@ export function hasUploadStorageCapacity(
   usage: StorageUsage | null,
   pendingBytes: number,
   incomingBytes: number,
+  replacedBytes = 0,
 ) {
-  if (!usage || usage.quotaBytes === null) return true;
-  return usage.usedBytes + Math.max(0, pendingBytes) + Math.max(0, incomingBytes) <= usage.quotaBytes;
+  if (!usage) return true;
+  const effectiveDelta = Math.max(0, incomingBytes - Math.max(0, replacedBytes));
+  if (
+    usage.quotaBytes !== null &&
+    usage.usedBytes + Math.max(0, pendingBytes) + effectiveDelta > usage.quotaBytes
+  ) {
+    return false;
+  }
+  if (
+    usage.storagePolicyQuotaBytes !== null &&
+    usage.storagePolicyQuotaBytes !== undefined &&
+    usage.usedBytes + Math.max(0, pendingBytes) + effectiveDelta >
+      usage.storagePolicyQuotaBytes
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function createLocalUploadTransferId(counter: number) {

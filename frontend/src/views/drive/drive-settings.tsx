@@ -104,6 +104,7 @@ function DriveSettingsContent({
     const next = new URLSearchParams(searchParams);
     next.set("tab", tab);
     next.delete("oauthStepUpCode");
+    next.delete("oauthStepUp");
     router.replace(`/settings?${next.toString()}`);
   };
 

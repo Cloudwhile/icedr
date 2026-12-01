@@ -18,9 +18,12 @@ import { UsageBreakdownList } from "@/components/admin/usage-breakdown-list";
 import { AppSelect } from "@/components/ui/app-select";
 import { EChart, type EChartOption } from "@/components/ui/e-chart";
 import { useTranslations } from "@/i18n/react";
-import type {
-  FilePolicySettings,
-  StorageUsageBreakdown,
+import {
+  cleanupExpiredTrash,
+  runStorageReconcile,
+  type FilePolicySettings,
+  type StorageReconcileTask,
+  type StorageUsageBreakdown,
 } from "@/lib/drive-api";
 import {
   formatFileSize,
@@ -85,7 +88,7 @@ export function StoragePolicySection({
 }) {
   const t = useTranslations();
   const userQuotaEmailId = useId();
-  const [savedUserQuotaSnapshot, setSavedUserQuotaSnapshot] = useState("::GB");
+  const [savedUserQuotaSnapshot, setSavedUserQuotaSnapshot] = useState("::GiB");
   const currentUserQuotaSnapshot = `${userQuotaEmail.trim()}:${userQuotaDraft.trim()}:${userQuotaUnit}`;
   const hasUserQuotaInput =
     Boolean(userQuotaEmail.trim()) || Boolean(userQuotaDraft.trim());
@@ -104,8 +107,8 @@ export function StoragePolicySection({
   const handleDiscardUserQuota = () => {
     onUserQuotaEmailChange("");
     onUserQuotaDraftChange("");
-    onUserQuotaUnitChange("GB");
-    setSavedUserQuotaSnapshot("::GB");
+    onUserQuotaUnitChange("GiB");
+    setSavedUserQuotaSnapshot("::GiB");
   };
 
   return (
@@ -362,7 +365,107 @@ export function LifecyclePolicySection({
           value={formatSystemDate(policy.updatedAt, locale)}
         />
       </div>
+      <LifecycleMaintenanceControls locale={locale} palette={palette} />
     </SettingsBlock>
+  );
+}
+
+function LifecycleMaintenanceControls({
+  locale,
+  palette,
+}: {
+  locale: Locale;
+  palette: Palette;
+}) {
+  const t = useTranslations();
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [reconcileTask, setReconcileTask] =
+    useState<StorageReconcileTask | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const handleReconcile = async (cleanup: boolean) => {
+    setBusyAction(cleanup ? "reconcile-cleanup" : "reconcile-dry");
+    setStatusMessage(null);
+    try {
+      const task = await runStorageReconcile({ cleanup });
+      setReconcileTask(task);
+      setStatusMessage(
+        t("settings.reconcileCompleted", {
+          missing: task.summary.missingObjects,
+          orphans: task.summary.orphanObjects,
+          deleted: task.summary.deletedObjects,
+        }),
+      );
+    } catch {
+      setStatusMessage(t("settings.reconcileFailed"));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleTrashCleanup = async () => {
+    setBusyAction("trash-cleanup");
+    setStatusMessage(null);
+    try {
+      const result = await cleanupExpiredTrash();
+      setStatusMessage(
+        t("settings.trashCleanupCompleted", {
+          count: result.deleted,
+        }),
+      );
+    } catch {
+      setStatusMessage(t("settings.trashCleanupFailed"));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <div id="reconcile" className="drive-system-maintenance">
+      <div className="drive-system-maintenance-actions">
+        <ToolButton
+          showLabel
+          disabled={busyAction !== null}
+          isPending={busyAction === "reconcile-dry"}
+          label={t("settings.runReconcileScan")}
+          onClick={() => void handleReconcile(false)}
+          palette={palette}
+          visual="surface"
+        >
+          <LocalIcon name="search" size={16} />
+        </ToolButton>
+        <ToolButton
+          showLabel
+          disabled={busyAction !== null}
+          isPending={busyAction === "reconcile-cleanup"}
+          label={t("settings.runReconcileCleanup")}
+          onClick={() => void handleReconcile(true)}
+          palette={palette}
+          visual="surface"
+        >
+          <LocalIcon name="refresh" size={16} />
+        </ToolButton>
+        <ToolButton
+          showLabel
+          disabled={busyAction !== null}
+          isPending={busyAction === "trash-cleanup"}
+          label={t("settings.runTrashCleanup")}
+          onClick={() => void handleTrashCleanup()}
+          palette={palette}
+          visual="surface"
+        >
+          <LocalIcon name="trash" size={16} />
+        </ToolButton>
+      </div>
+      {statusMessage ? (
+        <p className="drive-system-maintenance-status" role="status">
+          {statusMessage}
+          {reconcileTask
+            ? ` (${formatSystemDate(reconcileTask.finishedAt, locale)})`
+            : ""}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -586,7 +689,7 @@ function UsageTrendSummary({
             <caption>{title}</caption>
             <thead>
               <tr>
-                <th scope="col">{t("files.modified")}</th>
+                <th scope="col">{t("settings.usageDate")}</th>
                 <th scope="col">{t("settings.usedStorage")}</th>
                 <th scope="col">{t("settings.fileCount")}</th>
               </tr>
@@ -624,6 +727,7 @@ function buildSystemUsageTrendOption(
   const dateFormatter = new Intl.DateTimeFormat(getIntlLocale(locale), {
     month: "2-digit",
     day: "2-digit",
+    timeZone: "UTC",
   });
   const normalizedPoints =
     points.length > 0 ? points : [{ bytes: 0, count: 0, date: "--" }];

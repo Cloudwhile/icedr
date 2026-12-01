@@ -160,14 +160,17 @@ describe("LinksModule focused share", () => {
   });
 
   it("reports download permissions honestly, counts active expiring-soon links, and confirms before closing", () => {
+    const nowIso = new Date().toISOString();
     const activeDownloadShare = createShare("share-download", {
       allowDownload: true,
+      createdAt: nowIso,
       expiresDays: 5,
       status: "active",
       title: "Budget.xlsx",
     });
     const previewOnlyShare = createShare("share-preview", {
       allowDownload: false,
+      createdAt: nowIso,
       expiresDays: 30,
       status: "active",
       title: "Draft.pdf",

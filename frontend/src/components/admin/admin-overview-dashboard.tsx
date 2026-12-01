@@ -357,7 +357,7 @@ export function AdminOverviewDashboard({
               {resolvedHealth ? t(`admin.healthStatus.${resolvedHealth.status}`) : "--"}
             </strong>
           </div>
-          {(resolvedHealth?.checks ?? []).slice(0, 5).map((check) => (
+          {(resolvedHealth?.checks ?? []).map((check) => (
             <div className="admin-system-row" key={check.id}>
               <span>{t(`admin.healthCheck.${check.id}`)}</span>
               <strong data-tone={healthTone(check.status)}>
@@ -372,7 +372,7 @@ export function AdminOverviewDashboard({
         <OverviewHeader
           icon="lock_keyhole"
           onAction={resolvedData?.audit.recentRiskEvents.length ? () =>
-            onOpenAudit({ ...auditWindowFilters, result: "failed" })
+            onOpenAudit(auditWindowFilters)
           : undefined}
           palette={palette}
           title={t("admin.recentRiskActivity")}

@@ -398,6 +398,7 @@ export function AdminAuditPanel({
                   createdTo: parseZonedDateTimeLocal(
                     event.target.value,
                     timeZone,
+                    { endOfMinute: true },
                   ),
                 })
               }

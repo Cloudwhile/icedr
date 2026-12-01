@@ -93,6 +93,14 @@ export function VisitorShareBrowser({
     }
     return trail;
   }, [folderId, registeredShare, sourceItems]);
+  const hasDuplicateRootCrumb =
+    registeredShare.rootItemIds.length === 1 &&
+    folderBreadcrumbs.length > 0 &&
+    folderBreadcrumbs[0]?.id === registeredShare.rootItemIds[0] &&
+    folderBreadcrumbs[0]?.name === collectionTitle;
+  const displayedBreadcrumbs = hasDuplicateRootCrumb
+    ? folderBreadcrumbs.slice(1)
+    : folderBreadcrumbs;
   const showFooterAction =
     !folderId &&
     totalItems > visibleItems.length &&
@@ -141,13 +149,19 @@ export function VisitorShareBrowser({
               <nav aria-label={t("share.contentPreview")} className="external-share-breadcrumbs">
                 <button
                   className="external-share-breadcrumb-btn"
-                  onClick={() => onOpenFolder(null)}
+                  onClick={() =>
+                    onOpenFolder(
+                      hasDuplicateRootCrumb && displayedBreadcrumbs.length > 0
+                        ? folderBreadcrumbs[0]!.id
+                        : null,
+                    )
+                  }
                   type="button"
                 >
                   {collectionTitle}
                 </button>
-                {folderBreadcrumbs.map((crumb, index) => {
-                  const isCurrent = index === folderBreadcrumbs.length - 1;
+                {displayedBreadcrumbs.map((crumb, index) => {
+                  const isCurrent = index === displayedBreadcrumbs.length - 1;
                   return (
                     <span key={crumb.id} className="external-share-breadcrumb-item">
                       <span aria-hidden="true">/</span>

@@ -252,10 +252,10 @@ describe("AdminStorageIntegrityPanel", () => {
     expect(screen.getByText("sha256:expected")).toBeInTheDocument();
     expect(screen.getByText("sha256:actual")).toBeInTheDocument();
     expect(screen.getByTestId("integrity-expected-size")).toHaveTextContent(
-      "1 KB",
+      "1 KiB",
     );
     expect(screen.getByTestId("integrity-actual-size")).toHaveTextContent(
-      "2 KB",
+      "2 KiB",
     );
     expect(
       screen.queryByRole("button", { name: /delete|storageIntegrity\.delete/i }),
@@ -537,7 +537,7 @@ describe("AdminStorageIntegrityPanel", () => {
       name: "storageIntegrity.bandwidthMib",
     });
 
-    expect(bandwidth).toHaveAttribute("max", "953");
+    expect(bandwidth).toHaveAttribute("max", "1024");
 
     fireEvent.change(batchSize, { target: { value: "0" } });
     expect(batchSize).toBeInvalid();
@@ -556,7 +556,7 @@ describe("AdminStorageIntegrityPanel", () => {
     expect(createStorageIntegrityTask).not.toHaveBeenCalled();
 
     fireEvent.change(batchSize, { target: { value: "100" } });
-    fireEvent.change(bandwidth, { target: { value: "954" } });
+    fireEvent.change(bandwidth, { target: { value: "1025" } });
     expect(bandwidth).toBeInvalid();
     fireEvent.click(
       screen.getByRole("button", { name: "storageIntegrity.start" }),

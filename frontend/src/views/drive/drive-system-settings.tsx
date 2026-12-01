@@ -97,7 +97,7 @@ export function DriveSystemSettings({
     useState<StorageUsageBreakdown | null>(null);
   const [userQuotaEmail, setUserQuotaEmail] = useState("");
   const [userQuotaDraft, setUserQuotaDraft] = useState("");
-  const [userQuotaUnit, setUserQuotaUnit] = useState<QuotaUnit>("GB");
+  const [userQuotaUnit, setUserQuotaUnit] = useState<QuotaUnit>("GiB");
   const quotaSource = storageSettings.quotaBytes;
   const defaultUserQuotaSource = storageUsage?.defaultUserQuotaBytes ?? null;
   const [quotaDraftState, setQuotaDraftState] = useState<QuotaDraftState>(() =>

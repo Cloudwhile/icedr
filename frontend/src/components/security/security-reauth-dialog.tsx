@@ -351,7 +351,7 @@ function getAvailableMethods(
   return [
     methods.password ? ("password" as const) : null,
     methods.passkey ? ("passkey" as const) : null,
-    methods.oauth ? ("oauth" as const) : null,
+    (methods.oauthStepUp ?? methods.oauth) ? ("oauth" as const) : null,
     methods.recoveryCodes > 0 ? ("recovery" as const) : null,
   ].filter((method): method is ReauthenticationMethod => Boolean(method));
 }

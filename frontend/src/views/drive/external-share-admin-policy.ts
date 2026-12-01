@@ -15,7 +15,7 @@ export type IdentityExperience = {
 function formatSpeedLimit(
   speedLimit: {
     value: number;
-    unit: "KB/s" | "MB/s";
+    unit: "KB/s" | "MB/s" | "KiB/s" | "MiB/s";
   } | null,
   t: DriveTranslator,
 ) {
@@ -35,6 +35,15 @@ export function buildAnonymousPolicyExperience(
   policy: ExternalSharePolicy,
   t: DriveTranslator,
 ): IdentityExperience {
+  if (anonymousPolicy === "blocked") {
+    return {
+      hasSpeedLimit: false,
+      label: t("share.visitor.blocked"),
+      sessionLabel: t("share.visitor.blocked"),
+      speedLabel: "--",
+      waitSeconds: 0,
+    };
+  }
   const speedLimit =
     policy.speedValue > 0
       ? {
@@ -47,9 +56,7 @@ export function buildAnonymousPolicyExperience(
     label:
       anonymousPolicy === "public"
         ? t("share.visitor.public")
-        : anonymousPolicy === "blocked"
-          ? t("share.visitor.blocked")
-          : t("share.visitor.emailVerified"),
+        : t("share.visitor.emailVerified"),
     sessionLabel: policy.downloadLimit || t("share.noDownloadLimit"),
     speedLabel: formatSpeedLimit(speedLimit, t),
     waitSeconds: formatPolicyWaitSeconds(policy),
@@ -61,14 +68,12 @@ export function buildOAuthPolicyExperience(
   t: DriveTranslator,
 ): IdentityExperience {
   return {
-    hasSpeedLimit: true,
+    hasSpeedLimit: false,
     label: authSettings?.oauthConfigured
       ? t("share.visitor.oauth")
-      : t("share.visitor.oauthUnavailable"),
-    sessionLabel: authSettings?.oauthConfigured
-      ? t("share.oauthSession")
-      : t("share.configurationRequired"),
-    speedLabel: t("share.policyLimit"),
+      : t("share.visitor.icaUser"),
+    sessionLabel: t("share.oauthSession"),
+    speedLabel: t("share.unlimited"),
     waitSeconds: 0,
   };
 }

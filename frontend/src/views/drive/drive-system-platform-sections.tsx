@@ -368,7 +368,11 @@ export function PlatformStorageSection({
             {t("admin.storageSwitchWarning")}
           </SettingStatusLine>
         </InlineConfigPanel>
-      ) : null}
+      ) : (
+        <SettingStatusLine icon="info" palette={palette} tone="neutral">
+          {t("admin.storageSwitchWarning")}
+        </SettingStatusLine>
+      )}
     </SystemConfigBlock>
   );
 }

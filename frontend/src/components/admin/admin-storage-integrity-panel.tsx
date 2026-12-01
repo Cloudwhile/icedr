@@ -355,6 +355,22 @@ export function AdminStorageIntegrityPanel({
               </h2>
               <p>{t("storageIntegrity.currentTaskHint")}</p>
             </div>
+            {controller.task &&
+            (controller.task.status === "queued" ||
+              controller.task.status === "running") ? (
+              <ToolButton
+                showLabel
+                disabled={controller.operationPending}
+                isPending={controller.operationPending}
+                label={t("actions.cancel")}
+                onClick={() => void controller.cancel()}
+                palette={palette}
+                tone="danger"
+                visual="surface"
+              >
+                <LocalIcon name="cross" size={16} />
+              </ToolButton>
+            ) : null}
             {controller.task && canRetry(controller.task) ? (
               <ToolButton
                 showLabel
@@ -807,6 +823,16 @@ function IntegrityResults({
                       </time>
                     </span>
                   ) : null}
+                  {item.errorCode || item.errorMessage ? (
+                    <small
+                      className="admin-integrity-error-detail"
+                      title={item.errorMessage ?? item.errorCode ?? undefined}
+                    >
+                      {[item.errorCode, item.errorMessage]
+                        .filter(Boolean)
+                        .join(": ")}
+                    </small>
+                  ) : null}
                 </div>
               </td>
               <td
@@ -1015,7 +1041,7 @@ const resultFilterOptions: StorageIntegrityResultFilter[] = [
   "mismatch",
   "failed",
 ];
-const maxBandwidthMib = Math.floor(1_000_000_000 / (1024 * 1024));
+const maxBandwidthMib = Math.floor(1_073_741_824 / (1024 * 1024));
 const emptyIntegrityTarget: StorageIntegrityTarget = {};
 
 function canRetry(task: StorageIntegrityTask) {
@@ -1101,6 +1127,9 @@ function translateControllerError(
     return t("storageIntegrity.retryReusedTask");
   if (error === "acknowledge-failed") {
     return t("storageIntegrity.acknowledgeFailed");
+  }
+  if (error && error !== "load-failed") {
+    return error;
   }
   return t("storageIntegrity.loadFailed");
 }

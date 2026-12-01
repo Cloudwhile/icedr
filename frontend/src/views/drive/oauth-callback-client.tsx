@@ -19,6 +19,7 @@ import { LocalIcon, Surface } from "./drive-primitives";
 import {
   clearOAuthBrowserFlow,
   getOAuthLoginReturnTo,
+  storeOAuthStepUpCode,
 } from "@/features/auth/oauth-browser-flow";
 
 export function OAuthCallbackRoute() {
@@ -77,8 +78,11 @@ function OAuthCallbackPage({ palette }: { palette: Palette }) {
         if (cancelled || completed.current) return;
         completed.current = true;
         if ("flow" in result) {
+          if (result.code) {
+            storeOAuthStepUpCode(result.code);
+          }
           const search = new URLSearchParams({
-            oauthStepUpCode: result.code,
+            oauthStepUp: "1",
             tab: "security",
           });
           router.replace(`/settings?${search.toString()}`);

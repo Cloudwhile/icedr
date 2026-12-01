@@ -52,7 +52,10 @@ import {
   type PasskeySensitiveAction,
 } from "./passkey-manager-state";
 import "./passkey-manager.css";
-import { clearOAuthBrowserFlow } from "@/features/auth/oauth-browser-flow";
+import {
+  clearOAuthBrowserFlow,
+  consumeOAuthStepUpCode,
+} from "@/features/auth/oauth-browser-flow";
 
 export function PasskeyManager({
   initialMethodStatus = null,
@@ -70,7 +73,9 @@ export function PasskeyManager({
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useTranslations();
-  const oauthStepUpCode = searchParams.get("oauthStepUpCode") ?? "";
+  const oauthStepUpCode =
+    searchParams.get("oauthStepUpCode") ||
+    (searchParams.get("oauthStepUp") === "1" ? "__stepup__" : "");
   const oauthExchangeStartedRef = useRef<string | null>(null);
   const [authSettings, setAuthSettings] = useState<AuthSettings | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PasskeyRecord | null>(null);
@@ -225,7 +230,11 @@ export function PasskeyManager({
       });
       return;
     }
-    void exchangeOAuthStepUpCode(oauthStepUpCode)
+    const resolvedStepUpCode =
+      oauthStepUpCode === "__stepup__"
+        ? consumeOAuthStepUpCode() || undefined
+        : oauthStepUpCode;
+    void exchangeOAuthStepUpCode(resolvedStepUpCode)
       .then((stepUp) => {
         if (action.kind === "add-passkey") {
           setPendingOAuthStepUp({ action, stepUp });
@@ -987,6 +996,7 @@ function clearOAuthStepUpQuery(
 ) {
   const next = new URLSearchParams(searchParams);
   next.delete("oauthStepUpCode");
+  next.delete("oauthStepUp");
   next.set("tab", "security");
   router.replace(`/settings?${next.toString()}`);
 }

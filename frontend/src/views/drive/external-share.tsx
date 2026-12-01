@@ -13,10 +13,11 @@ import { ExternalSharePageLoading } from "@/components/common/ui/loading-state";
 import { findDriveItem, formatDriveItemModified, formatFileSize, getItemKind, sumDriveItemSizes, palettes, type DriveItem, type Locale, type Palette, type ThemeMode } from "@/features/file/model";
 import { createSharedDriveItemBlobUrl, createSharedPreviewIntent, downloadSharedDriveItem, fetchPreviewIntentStatus, type PreviewIntentResponse } from "@/features/file/actions";
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
+import { storeAuthPostLoginRedirect } from "@/features/auth/auth-navigation";
 import { canOpenFilePreview } from "@/features/file/open-with";
 import { usePreviewLifecycle } from "@/features/file/use-preview-lifecycle";
 import { formatShareEmailCooldownMessage, resolveShareEmailAccessError, type ShareEmailAccessAction, type ShareEmailAccessCooldown } from "@/features/share/email-access-errors";
-import { createShareAccountAccessSession, createShareAnonymousAccessSession, fetchCurrentUser, getDriveApiErrorMessage, isAuthExpiredApiError, resolvePublicSiteName, sendShareEmailCode, verifyShareEmailCode, type AuthUser, type PublicSiteSettings, type ShareAccessSession } from "@/lib/drive-api";
+import { createShareAccountAccessSession, createShareAnonymousAccessSession, DriveApiError, fetchCurrentUser, getDriveApiErrorMessage, isAuthExpiredApiError, resolvePublicSiteName, sendShareEmailCode, verifyShareEmailCode, type AuthUser, type PublicSiteSettings, type ShareAccessSession } from "@/lib/drive-api";
 import { ThemeActions } from "./drive-shell";
 import { ItemIcon, LocalIcon, ToolButton } from "./drive-primitives";
 import { collectShareDescendants, fetchRegisteredShare, getRegisteredShareParent, getShareItems, getVisibleRegisteredShareItems, type RegisteredShare, type RegisteredShareItem } from "@/features/share/registry";
@@ -54,7 +55,7 @@ type IdentityExperience = {
 type AccessPolicyExperience = IdentityExperience;
 function formatSpeedLimit(speedLimit: {
   value: number;
-  unit: "KB/s" | "MB/s";
+  unit: "KB/s" | "MB/s" | "KiB/s" | "MiB/s";
 } | null, t: DriveTranslator) {
   return speedLimit ? `${speedLimit.value} ${speedLimit.unit}` : t("share.unlimited");
 }
@@ -328,7 +329,13 @@ function ExternalSharePreview({
       }
     : emailStatus;
   const accessSessionRequired = getShareAccessRequired(registeredShare);
-  const requiresEmailVerification = registeredShare.downloadPolicy?.requiresEmailVerification ?? Boolean(registeredShare.policy.allowedDomain);
+  const requiresAuthenticatedAccount = Boolean(
+    registeredShare.downloadPolicy?.requiresAuthenticatedAccount,
+  );
+  const requiresEmailVerification =
+    !requiresAuthenticatedAccount &&
+    (registeredShare.downloadPolicy?.requiresEmailVerification ??
+      Boolean(registeredShare.policy.allowedDomain));
   const contentLocked = isShareContentLocked(registeredShare);
   const primaryAccessItem = getPrimaryShareAccessItem(visibleItems, sourceItems, registeredShare);
   const primaryAccessAction: VisitorAccessAction | null = registeredShare.allowDownload ? "download" : registeredShare.allowPreview ? "preview" : null;
@@ -409,6 +416,29 @@ function ExternalSharePreview({
       cancelled = true;
     };
   }, []);
+  const resetExpiredAccessSession = useCallback((error: unknown) => {
+    if (
+      !(error instanceof DriveApiError) ||
+      (error.status !== 403 &&
+        error.code !== "SHARE_ACCESS_SESSION_INVALID" &&
+        error.code !== "SHARE_ACCESS_SESSION_REQUIRED" &&
+        error.code !== "SHARE_ACCOUNT_REQUIRED")
+    ) {
+      return false;
+    }
+    refreshingAccessSessionId.current = null;
+    setAccessSessionId(null);
+    setAccessSession(null);
+    setVisitorLevel("anonymous");
+    setRemaining(0);
+    setWaitUntilMs(null);
+    const nextAuthMethod: AuthMethod =
+      requiresAuthenticatedAccount || currentUser ? "account" : "email";
+    setAuthMethod(nextAuthMethod);
+    setStage(nextAuthMethod === "account" ? "choose" : "email");
+    setAuthOpen(true);
+    return true;
+  }, [currentUser, requiresAuthenticatedAccount]);
   const refreshShareContent = useCallback(async () => {
     if (!accessSessionId || remaining > 0 || refreshingAccessSessionId.current === accessSessionId) return;
     refreshingAccessSessionId.current = accessSessionId;
@@ -420,12 +450,13 @@ function ExternalSharePreview({
       }
     } catch (error) {
       refreshingAccessSessionId.current = null;
+      resetExpiredAccessSession(error);
       showVisitorFeedback({
         message: getDriveApiErrorMessage(error, t, { fallbackKey: "share.unavailable", scope: "share" }),
         tone: "error",
       });
     }
-  }, [accessSessionId, onRefreshShare, remaining, showVisitorFeedback, t]);
+  }, [accessSessionId, onRefreshShare, remaining, resetExpiredAccessSession, showVisitorFeedback, t]);
   useEffect(() => {
     if (!contentLocked || !accessSessionId || remaining > 0) return;
     const timer = window.setTimeout(() => {
@@ -491,7 +522,10 @@ function ExternalSharePreview({
   };
   const goUp = () => setFolderId(getRegisteredShareParent(registeredShare, folderId, sourceItems));
   const redirectToLogin = () => {
-    router.replace(`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`);
+    storeAuthPostLoginRedirect(
+      `${window.location.pathname}${window.location.search}${window.location.hash}`,
+    );
+    router.replace("/login");
   };
   const executeVisitorAction = (
     targetItem: DriveItem | null,
@@ -530,6 +564,7 @@ function ExternalSharePreview({
     void actionPromise
       .then(() => setAuthOpen(false))
       .catch((error) => {
+        resetExpiredAccessSession(error);
         showVisitorFeedback({
           message: getDriveApiErrorMessage(error, t, {
             fallbackKey: targetAction === "download" ? "share.downloadFailed" : "preview.notConfigured",
@@ -582,6 +617,45 @@ function ExternalSharePreview({
     if (Boolean(accessSessionId) && remaining > 0) {
       setStage("waiting");
       setAuthOpen(true);
+      return;
+    }
+    if (requiresAuthenticatedAccount) {
+      if (!currentUser) {
+        setAuthOpen(true);
+        setCode("");
+        setEmailStatus(null);
+        setAuthMethod("account");
+        setStage("choose");
+        return;
+      }
+      if (authBusy) return;
+      setAuthBusy(true);
+      void createShareAccountAccessSession(registeredShare.token)
+        .then((session) => {
+          const waitInfo = computeRemainingSeconds(session);
+          setAccessSessionId(session.sessionId);
+          setAccessSession(session);
+          setVisitorLevel("ica");
+          setRemaining(waitInfo.seconds);
+          setWaitUntilMs(waitInfo.seconds > 0 ? waitInfo.targetMs : null);
+          if (waitInfo.seconds > 0) {
+            setStage("waiting");
+            setAuthOpen(true);
+          } else {
+            setStage("download");
+            executeVisitorAction(item, action, session.sessionId);
+          }
+        })
+        .catch((error) => {
+          showVisitorFeedback({
+            message: getDriveApiErrorMessage(error, t, { fallbackKey: "share.icaUnavailable", scope: "share" }),
+            tone: "error",
+          });
+          setAuthMethod("account");
+          setStage("choose");
+          setAuthOpen(true);
+        })
+        .finally(() => setAuthBusy(false));
       return;
     }
     if (!requiresEmailVerification) {
@@ -705,7 +779,9 @@ function ExternalSharePreview({
     ? t("share.unlockedHint")
     : !accessSessionRequired
       ? t("share.ready")
-      : t("share.verificationHint");
+      : requiresAuthenticatedAccount
+        ? t("share.accountRequired")
+        : t("share.verificationHint");
   const accessBannerButtonLabel = registeredShare.allowDownload
     ? verified || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
     : verified || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
@@ -761,7 +837,7 @@ function ExternalSharePreview({
         minWidth: "0px"
       }}>
           <div className="external-share-workbench">
-            <ShareSummary collection={collection} expiresLabel={expiresLabel} palette={palette} totalItems={shareContentCount} totalSize={totalSize} />
+            <ShareSummary collection={collection} expiresLabel={expiresLabel} locked={contentLocked} palette={palette} totalItems={shareContentCount} totalSize={totalSize} />
             <section className="external-share-access">
               <p>{accessBannerMessage}</p>
               <ActionButton
@@ -789,7 +865,7 @@ function ExternalSharePreview({
         />
       </div>
 
-      <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy || actionBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
+      <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} allowEmailAuth={!requiresAuthenticatedAccount} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy || actionBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
       <SharePreviewDialog accessSessionId={accessSessionId} onClose={() => setPreview(null)} open={Boolean(preview)} palette={palette} preview={preview} locale={locale} shareToken={registeredShare.token} />
       {feedback ? <div aria-live={feedback.tone === "error" ? "assertive" : "polite"} className="external-share-feedback" data-tone={feedback.tone} role={feedback.tone === "error" ? "alert" : "status"}>
           <span className="external-share-feedback-icon" aria-hidden="true">

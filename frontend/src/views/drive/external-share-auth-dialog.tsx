@@ -29,6 +29,7 @@ export function ShareAuthDialog({
   accessItem,
   action,
   accountConfigured,
+  allowEmailAuth = true,
   authMethod,
   busy,
   code,
@@ -58,6 +59,7 @@ export function ShareAuthDialog({
   accessItem: DriveItem | null;
   action: VisitorAccessAction;
   accountConfigured: boolean;
+  allowEmailAuth?: boolean;
   authMethod: AuthMethod;
   busy: boolean;
   code: string;
@@ -91,7 +93,9 @@ export function ShareAuthDialog({
   };
   const canSendCode = isValidEmailAddress(email.trim()) && !busy && sendCooldownSeconds <= 0;
   const canVerifyCode = code.length === 6 && !busy && verifyCooldownSeconds <= 0;
-  const showAuthMethodSelector = stage === "choose" || stage === "email" || stage === "code";
+  const effectiveAuthMethod: AuthMethod = allowEmailAuth ? authMethod : "account";
+  const showAuthMethodSelector =
+    allowEmailAuth && (stage === "choose" || stage === "email" || stage === "code");
   const actionLabel = action === "download" ? t("actions.download") : t("share.openPreview");
 
   return (
@@ -148,7 +152,7 @@ export function ShareAuthDialog({
                 <AuthStatusNotice
                   palette={palette}
                   status={{
-                    message: t("share.visitorAccessHint"),
+                    message: allowEmailAuth ? t("share.visitorAccessHint") : t("share.accountRequired"),
                     tone: "info",
                   }}
                 />
@@ -173,15 +177,15 @@ export function ShareAuthDialog({
                     },
                   ]}
                   palette={palette}
-                  value={authMethod}
+                  value={effectiveAuthMethod}
                 />
               ) : null}
 
-              {authMethod === "email" && emailStatus ? (
+              {effectiveAuthMethod === "email" && emailStatus ? (
                 <AuthStatusNotice palette={palette} status={emailStatus} />
               ) : null}
 
-              <MotionPresence show={authMethod === "account" && stage === "choose"} preset="surface">
+              <MotionPresence show={effectiveAuthMethod === "account" && stage === "choose"} preset="surface">
                 <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                   <AuthStatusNotice
                     palette={palette}
@@ -204,7 +208,7 @@ export function ShareAuthDialog({
                 </div>
               </MotionPresence>
 
-              <MotionPresence show={authMethod === "email" && stage === "email"} preset="surface">
+              <MotionPresence show={effectiveAuthMethod === "email" && stage === "email"} preset="surface">
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -237,7 +241,7 @@ export function ShareAuthDialog({
                 </form>
               </MotionPresence>
 
-              <MotionPresence show={authMethod === "email" && stage === "code"} preset="surface">
+              <MotionPresence show={effectiveAuthMethod === "email" && stage === "code"} preset="surface">
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();

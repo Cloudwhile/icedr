@@ -25,7 +25,11 @@ import {
   isValidPasswordLength,
   validateAuthSubmission,
 } from "@/features/auth/auth-input-validation";
-import { resolveAuthNextTarget } from "@/features/auth/auth-navigation";
+import {
+  clearAuthPostLoginRedirect,
+  readAuthPostLoginRedirect,
+  resolveAuthNextTarget,
+} from "@/features/auth/auth-navigation";
 import { clearOAuthBrowserFlow, getOAuthLoginReturnTo } from '@/features/auth/oauth-browser-flow';
 import {
   assertPasskeyRequestContext,
@@ -80,9 +84,19 @@ function AuthPage({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const next = resolveAuthNextTarget(searchParams.get("next") || "/");
-  const [initialOAuthCode] = useState(() => searchParams.get("oauthCode") || "");
-  const oauthCode = searchParams.get("oauthCode") || initialOAuthCode;
+  const queryNext = searchParams.get("next");
+  const next = resolveAuthNextTarget(
+    queryNext || readAuthPostLoginRedirect() || "/",
+  );
+  const [initialOAuthCode] = useState(
+    () =>
+      searchParams.get("oauthCode") ||
+      (searchParams.get("oauthCallback") === "1" ? "__cookie__" : ""),
+  );
+  const oauthCode =
+    searchParams.get("oauthCode") ||
+    (searchParams.get("oauthCallback") === "1" ? "__cookie__" : "") ||
+    initialOAuthCode;
   const oauthCompleted = useRef(false);
   const queryEmail = searchParams.get("email") || "";
   const queryResetCode = normalizeAuthCodeValue(searchParams.get("code") || searchParams.get("token") || "", passwordResetCodeLength);
@@ -175,6 +189,7 @@ function AuthPage({
     token: string;
   }, returnTo = next) => {
     setStoredAuthToken(session.token);
+    clearAuthPostLoginRedirect();
     router.replace(returnTo);
   }, [next, router]);
   useEffect(() => {
@@ -253,15 +268,16 @@ function AuthPage({
     const returnTo = getOAuthLoginReturnTo();
     const callbackUrl = new URL(window.location.href);
     callbackUrl.searchParams.delete("oauthCode");
+    callbackUrl.searchParams.delete("oauthCallback");
     window.history.replaceState(window.history.state, "", `${callbackUrl.pathname}${callbackUrl.search}${callbackUrl.hash}`);
     let cancelled = false;
     window.queueMicrotask(() => {
       if (cancelled) return;
       setBusy(true);
       setStatusMode(mode);
-      void exchangeOAuthCode({
-        code: oauthCode
-      }).then(session => {
+      void exchangeOAuthCode(
+        oauthCode === "__cookie__" ? {} : { code: oauthCode },
+      ).then(session => {
         if (!cancelled && !oauthCompleted.current) {
           oauthCompleted.current = true;
           clearOAuthBrowserFlow();
@@ -891,8 +907,8 @@ function AuthLinks({
   palette: Palette;
 }) {
   const t = useTranslations();
-  const loginHref = `/login?next=${encodeURIComponent(next)}`;
-  const registerHref = `/register?next=${encodeURIComponent(next)}`;
+  const loginHref = next.startsWith("/share/s/") ? "/login" : `/login?next=${encodeURIComponent(next)}`;
+  const registerHref = next.startsWith("/share/s/") ? "/register" : `/register?next=${encodeURIComponent(next)}`;
   const linkVars = {
     "--auth-link-color": palette.subtle,
     "--auth-link-hover": palette.primaryText ?? palette.primaryHover

@@ -94,7 +94,7 @@ export function AdminHealthCenter({
             </span>
             <div className="admin-health-check-copy">
               <strong>{t(`admin.healthCheck.${check.id}`)}</strong>
-              <span>{check.reason || t(`admin.healthStatus.${check.status}`)}</span>
+              <span>{formatHealthReason(check, t)}</span>
               <small>
                 {check.checkedAt
                   ? `${t("admin.healthDuration", {
@@ -155,9 +155,28 @@ const defaultChecks = ([
   durationMs: 0,
   id,
   reason: null,
+  reasonCode: null as string | null,
   settingsPath: null,
   status: "unknown" as const,
 }));
+
+function formatHealthReason(
+  check: {
+    reason: string | null;
+    reasonCode?: string | null;
+    status: AdminHealthStatus;
+  },
+  t: ReturnType<typeof useTranslations>,
+) {
+  if (check.reasonCode) {
+    const key = `admin.healthReason.${check.reasonCode}`;
+    const translated = t(key);
+    if (translated && translated !== key) {
+      return translated;
+    }
+  }
+  return check.reason || t(`admin.healthStatus.${check.status}`);
+}
 
 function checkIcon(id: AdminHealthCheckId) {
   const icons = {

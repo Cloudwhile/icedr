@@ -19,7 +19,7 @@ export function ExternalShareSidePanel({
   experience,
   expiresLabel,
   registeredShare,
-  totalItems,
+  totalItems: _totalItems,
   totalSize,
 }: {
   collectionItems: DriveItem[];
@@ -60,20 +60,32 @@ export function ExternalShareSidePanel({
           <h2>{t("share.shareInformation")}</h2>
         </div>
         <div className="external-share-fact-list">
-          <FactRow label={t("settings.fileCount")} value={String(registeredShare.contentSummary?.fileCount ?? totalItems)} />
-          <FactRow label={t("settings.folderCount")} value={String(registeredShare.contentSummary?.folderCount ?? 0)} />
-          <FactRow label={t("share.totalSize")} value={totalSize === "--" ? rootSize : totalSize} />
-          {registeredShare.contentSummary?.unavailableCount ? (
-            <FactRow label={t("share.unavailableItems")} value={String(registeredShare.contentSummary.unavailableCount)} />
-          ) : null}
-          {registeredShare.contentSummary?.changedCount ? (
-            <FactRow label={t("share.changedItems")} value={String(registeredShare.contentSummary.changedCount)} />
-          ) : null}
+          {registeredShare.contentSummary ? (
+            <>
+              <FactRow label={t("settings.fileCount")} value={String(registeredShare.contentSummary.fileCount)} />
+              <FactRow label={t("settings.folderCount")} value={String(registeredShare.contentSummary.folderCount)} />
+              <FactRow label={t("share.totalSize")} value={totalSize === "--" ? rootSize : totalSize} />
+              {registeredShare.contentSummary.unavailableCount ? (
+                <FactRow label={t("share.unavailableItems")} value={String(registeredShare.contentSummary.unavailableCount)} />
+              ) : null}
+              {registeredShare.contentSummary.changedCount ? (
+                <FactRow label={t("share.changedItems")} value={String(registeredShare.contentSummary.changedCount)} />
+              ) : null}
+            </>
+          ) : (
+            <FactRow label={t("share.contentPreview")} value={t("share.lockedContentSummary")} />
+          )}
           <FactRow label={t("share.expires")} value={expiresLabel} />
           <FactRow label={t("preview.createdAt")} value={createdAt} />
-          <FactRow label={t("share.visits")} value={String(registeredShare.visitCount ?? 0)} />
-          <FactRow label={t("share.downloads")} value={String(registeredShare.downloadCount ?? 0)} />
-          <FactRow label={t("share.lastAccess")} value={lastAccessAt} />
+          {typeof registeredShare.visitCount === "number" ? (
+            <FactRow label={t("share.visits")} value={String(registeredShare.visitCount)} />
+          ) : null}
+          {typeof registeredShare.downloadCount === "number" ? (
+            <FactRow label={t("share.downloads")} value={String(registeredShare.downloadCount)} />
+          ) : null}
+          {registeredShare.lastAccessAt !== undefined ? (
+            <FactRow label={t("share.lastAccess")} value={lastAccessAt} />
+          ) : null}
         </div>
       </section>
     </aside>

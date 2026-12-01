@@ -320,7 +320,9 @@ export function OAuthAdminSettingsPage({
     if (!draft) return null;
     return {
       ...toOAuthProviderInput(draft, secret, enabled),
-      ...(secretCleared && !secret.trim() ? { clientSecret: "" } : {}),
+      ...(secretCleared && !secret.trim()
+        ? { clientSecret: "", clearClientSecret: true }
+        : {}),
     };
   };
 
