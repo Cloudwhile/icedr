@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type CSSProperties } from "react";
+import { useId, useMemo, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { ProgressMeter } from "@/components/ui/progress-meter";
 import { LocalIcon } from "@/components/ui/app-icon";
@@ -37,6 +37,7 @@ export function DriveUploadHud({
   rows,
 }: DriveUploadHudProps) {
   const t = useTranslations();
+  const progressDescId = useId();
   const progressSummary = useMemo(() => summarizeUploadProgress(rows), [rows]);
   const visibleRows = progressSummary.activeRows.slice(0, 6);
   const canRenderPortal = typeof document !== "undefined";
@@ -58,6 +59,7 @@ export function DriveUploadHud({
       >
         {visibleRows.length > 0 ? (
           <button
+            aria-describedby={progressDescId}
             aria-label={t("nav.transfers")}
             className="drive-upload-hud-main"
             data-total-upload-count={progressSummary.activeRows.length}
@@ -65,7 +67,7 @@ export function DriveUploadHud({
             onClick={onOpenTransfers}
             type="button"
           >
-            <div className="drive-upload-hud-topline">
+            <div className="drive-upload-hud-topline" id={progressDescId}>
               <span className="drive-upload-hud-icon">
                 <LocalIcon name={primaryRow && resolveTaskLifecycleStatus(primaryRow) === "paused" ? "pause" : "upload"} size={16} />
               </span>
@@ -80,6 +82,7 @@ export function DriveUploadHud({
               ariaLabel={t("transfers.title")}
               color={palette.primary}
               className="drive-upload-hud-meter"
+              decorative
               palette={palette}
               style={{ "--progress-track": palette.hairlineStrong } as CSSProperties}
               value={overallProgress}

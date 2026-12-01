@@ -9,6 +9,7 @@ export type ProgressMeterProps = {
   ariaLabel?: string;
   className?: string;
   color?: string;
+  decorative?: boolean;
   max?: number;
   palette: Palette;
   style?: CSSProperties;
@@ -19,25 +20,49 @@ export function ProgressMeter({
   ariaLabel = "Progress",
   className,
   color,
+  decorative = false,
   max = 100,
   palette,
   style,
   value,
 }: ProgressMeterProps) {
+  const safeMax = max > 0 ? max : 100;
+  const clampedValue = Math.max(0, Math.min(safeMax, value));
+  const mergedStyle = {
+    "--progress-fill": color ?? palette.primary,
+    "--progress-track": palette.surface2,
+    ...style,
+  } as CSSProperties;
+
+  if (decorative) {
+    const percent = Math.round((clampedValue / safeMax) * 1000) / 10;
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("icedr-progress-meter", className)}
+        style={mergedStyle}
+      >
+        <span className="progress-bar__track" data-slot="track" style={{ display: "block" }}>
+          <span
+            className="progress-bar__fill"
+            data-slot="fill"
+            style={{ display: "block", height: "100%", width: `${percent}%` }}
+          />
+        </span>
+      </span>
+    );
+  }
+
   return (
     <ProgressBar
       aria-label={ariaLabel}
-      aria-valuemax={max}
+      aria-valuemax={safeMax}
       aria-valuemin={0}
-      aria-valuenow={value}
+      aria-valuenow={clampedValue}
       className={cn("icedr-progress-meter", className)}
-      maxValue={max}
-      style={{
-        "--progress-fill": color ?? palette.primary,
-        "--progress-track": palette.surface2,
-        ...style,
-      } as CSSProperties}
-      value={value}
+      maxValue={safeMax}
+      style={mergedStyle}
+      value={clampedValue}
     >
       <ProgressBar.Track>
         <ProgressBar.Fill />

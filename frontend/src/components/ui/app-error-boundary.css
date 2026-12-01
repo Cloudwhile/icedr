@@ -47,16 +47,18 @@
 }
 
 .icedr-app-error-copy h1,
+.icedr-app-error-copy h2,
 .icedr-app-error-copy p,
 .icedr-app-error-detail {
   margin: 0;
 }
 
-.icedr-app-error-copy h1 {
+.icedr-app-error-copy h1,
+.icedr-app-error-copy h2 {
   color: var(--app-error-ink);
   font-size: var(--text-ui-xl);
   font-weight: var(--font-weight-bold);
-  line-height: var(--text-ui-xl-line-height);
+  line-height: 1.25;
 }
 
 .icedr-app-error-copy p {

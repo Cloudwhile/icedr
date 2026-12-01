@@ -62,6 +62,9 @@ export function AppMenu({ ariaLabel = "Actions", children, className, items, pal
           if (event.button !== 0) return;
           event.stopPropagation();
           ignoreNextClickRef.current = true;
+          window.setTimeout(() => {
+            ignoreNextClickRef.current = false;
+          }, 0);
           toggleMenu();
         }}
         onTriggerKeyDown={(event) => {

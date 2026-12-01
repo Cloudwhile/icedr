@@ -77,7 +77,35 @@ export function FileOpenWithDialog({
           <span className="icedr-truncate">{item?.name ?? "--"}</span>
         </div>
 
-        <div className="icedr-open-with-list" role="radiogroup" aria-label={t("preview.openWith")}>
+        <div
+          className="icedr-open-with-list"
+          role="radiogroup"
+          aria-label={t("preview.openWith")}
+          onKeyDown={(event) => {
+            if (!options.length) return;
+            const currentIndex = Math.max(
+              0,
+              options.findIndex((option) => option.value === selectedValue),
+            );
+            let nextIndex: number | null = null;
+            if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+              nextIndex = (currentIndex + 1) % options.length;
+            } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+              nextIndex = (currentIndex - 1 + options.length) % options.length;
+            } else if (event.key === "Home") {
+              nextIndex = 0;
+            } else if (event.key === "End") {
+              nextIndex = options.length - 1;
+            }
+            if (nextIndex === null) return;
+            const nextOption = options[nextIndex];
+            if (!nextOption) return;
+            event.preventDefault();
+            setSelection({ itemId: item?.id ?? null, value: nextOption.value });
+            const radios = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+            radios[nextIndex]?.focus({ preventScroll: true });
+          }}
+        >
           {options.map((option) => (
             <button
               type="button"
@@ -87,6 +115,7 @@ export function FileOpenWithDialog({
               onClick={() => setSelection({ itemId: item?.id ?? null, value: option.value })}
               role="radio"
               aria-checked={selectedValue === option.value}
+              tabIndex={selectedValue === option.value ? 0 : -1}
             >
               <LocalIcon name={option.icon} size={18} />
               <span>{t(option.labelKey)}</span>

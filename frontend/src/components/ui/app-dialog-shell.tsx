@@ -44,7 +44,7 @@ export function AppDialogShell({
 }: AppDialogShellProps) {
   return (
     <Modal.Backdrop
-      className="icedr-dialog-backdrop"
+      className="icedr-dialog-backdrop drive-portal-theme"
       isDismissable={isDismissable}
       isKeyboardDismissDisabled={isKeyboardDismissDisabled}
       isOpen={open}

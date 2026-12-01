@@ -2,7 +2,8 @@
 
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toSafePdfBlobUrl } from "@/features/file/download-actions";
 import { getPreviewRenderMode } from "@/features/file/open-with";
 import { formatDriveItemModified, formatFileSize, getItemKind, sumDriveItemSizes, type DriveItem, type Locale, type Palette } from "@/features/file/model";
 import { ItemIcon, LocalIcon } from "@/components/ui/app-icon";
@@ -52,12 +53,21 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
     return DOMPurify.sanitize(marked.parse(activeContent || "", { async: false }) as string);
   }, [activeContent, renderMode]);
 
+  const [mediaLoadErrorUrl, setMediaLoadErrorUrl] = useState<string | null>(null);
+  const itemRef = useRef(item);
   useEffect(() => {
-    if (!item || !canRenderBlob) return;
+    itemRef.current = item;
+  }, [item]);
+  const itemKey = item ? `${item.id}:${item.modifiedAt ?? ""}:${item.sizeBytes ?? ""}` : "";
+
+  useEffect(() => {
+    const currentItem = itemRef.current;
+    if (!currentItem || !canRenderBlob) return;
     let cancelled = false;
     let createdUrl: string | null = null;
+    let safePdfUrl: string | null = null;
 
-    void loadBlobUrl(item).then(async (url) => {
+    void loadBlobUrl(currentItem).then(async (url) => {
       createdUrl = url;
       if (cancelled) {
         URL.revokeObjectURL(url);
@@ -66,32 +76,76 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
 
       if (canRenderText) {
         const response = await fetch(url);
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
         if (!response.ok) throw new Error("Preview failed");
         const content = await response.text();
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        URL.revokeObjectURL(url);
+        createdUrl = null;
         setState({
           content,
           error: false,
           html: "",
-          itemId: item.id,
+          itemId: currentItem.id,
           loading: false,
-          url,
+          url: null,
         });
         return;
       }
 
       if (renderMode === "docx") {
         const response = await fetch(url);
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
         if (!response.ok) throw new Error("Preview failed");
         const arrayBuffer = await response.arrayBuffer();
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
         const { default: mammoth } = await import("mammoth/mammoth.browser");
         const result = await mammoth.convertToHtml({ arrayBuffer });
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        URL.revokeObjectURL(url);
+        createdUrl = null;
         setState({
           content: "",
           error: false,
           html: DOMPurify.sanitize(result.value),
-          itemId: item.id,
+          itemId: currentItem.id,
           loading: false,
-          url,
+          url: null,
+        });
+        return;
+      }
+
+      if (renderMode === "pdf") {
+        const verifiedPdfUrl = await toSafePdfBlobUrl(url);
+        URL.revokeObjectURL(url);
+        createdUrl = null;
+        if (cancelled) {
+          URL.revokeObjectURL(verifiedPdfUrl);
+          return;
+        }
+        safePdfUrl = verifiedPdfUrl;
+        setState({
+          content: "",
+          error: false,
+          html: "",
+          itemId: currentItem.id,
+          loading: false,
+          url: verifiedPdfUrl,
         });
         return;
       }
@@ -100,18 +154,25 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
         content: "",
         error: false,
         html: "",
-        itemId: item.id,
+        itemId: currentItem.id,
         loading: false,
         url,
       });
     }).catch(() => {
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+        createdUrl = null;
+      }
+      if (safePdfUrl) {
+        URL.revokeObjectURL(safePdfUrl);
+        safePdfUrl = null;
+      }
       if (!cancelled) {
-        if (createdUrl) URL.revokeObjectURL(createdUrl);
         setState({
           content: "",
           error: true,
           html: "",
-          itemId: item.id,
+          itemId: currentItem.id,
           loading: false,
           url: null,
         });
@@ -121,8 +182,9 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
     return () => {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
+      if (safePdfUrl) URL.revokeObjectURL(safePdfUrl);
     };
-  }, [canRenderBlob, canRenderText, item, loadBlobUrl, renderMode]);
+  }, [canRenderBlob, canRenderText, itemKey, loadBlobUrl, renderMode]);
 
   useEffect(() => {
     return () => {
@@ -134,7 +196,7 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
     return <PreviewFallback icon="visible" message={t("preview.notConfigured")} palette={palette} title={t("preview.title")} />;
   }
 
-  if (!canRenderBlob || error) {
+  if (!canRenderBlob || error || (activeUrl && mediaLoadErrorUrl === activeUrl)) {
     return <PreviewMetadataFallback item={item} locale={locale} palette={palette} statusLabel={statusLabel} t={t} timeZone={timeZone} />;
   }
 
@@ -145,7 +207,12 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
   if (renderMode === "image" && activeUrl) {
     return (
       <div className="icedr-readonly-preview-frame">
-        <img alt={item.name} src={activeUrl} className="icedr-readonly-preview-image" />
+        <img
+          alt={item.name}
+          className="icedr-readonly-preview-image"
+          onError={() => setMediaLoadErrorUrl(activeUrl)}
+          src={activeUrl}
+        />
       </div>
     );
   }
@@ -153,7 +220,15 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
   if (renderMode === "video" && activeUrl) {
     return (
       <div className="icedr-readonly-preview-frame">
-        <video className="icedr-readonly-preview-image" controls playsInline preload="metadata" src={activeUrl} title={item.name} />
+        <video
+          className="icedr-readonly-preview-image"
+          controls
+          onError={() => setMediaLoadErrorUrl(activeUrl)}
+          playsInline
+          preload="metadata"
+          src={activeUrl}
+          title={item.name}
+        />
       </div>
     );
   }
@@ -162,7 +237,7 @@ export function ReadOnlyFilePreview({ item, loadBlobUrl, locale, palette, status
     return <iframe className="icedr-readonly-preview-frame icedr-readonly-preview-iframe" src={activeUrl} title={item.name} />;
   }
 
-  if (renderMode === "docx" && activeHtml) {
+  if (renderMode === "docx") {
     return (
       <div className="icedr-readonly-preview-document">
         <div className="icedr-preview-document" dangerouslySetInnerHTML={{ __html: activeHtml }} />

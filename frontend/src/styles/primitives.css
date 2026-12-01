@@ -149,7 +149,6 @@
   border-radius: var(--radius-md);
   display: inline-flex;
   gap: 2px;
-  overflow: hidden;
   padding: 3px;
 }
 
@@ -158,6 +157,12 @@
   color: var(--segmented-tool-color, var(--muted));
   height: 34px;
   min-width: 40px;
+}
+
+.icedr-segmented-tool:focus-visible,
+.icedr-segmented-tool[data-focus-visible="true"] {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .icedr-segmented-tool.icedr-segmented-tool-labeled {
@@ -228,7 +233,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   line-height: 1.5;
   max-width: min(280px, calc(100vw - 24px));
   padding: 6px 10px;
-  pointer-events: none;
+  pointer-events: auto;
   position: fixed;
   z-index: var(--z-tooltip, 230);
 }
@@ -237,8 +242,24 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   transform: translate(-50%, -100%);
 }
 
+.icedr-tooltip-content[data-placement="top"][data-align="start"] {
+  transform: translate(0, -100%);
+}
+
+.icedr-tooltip-content[data-placement="top"][data-align="end"] {
+  transform: translate(-100%, -100%);
+}
+
 .icedr-tooltip-content[data-placement="bottom"] {
   transform: translate(-50%, 0);
+}
+
+.icedr-tooltip-content[data-placement="bottom"][data-align="start"] {
+  transform: translate(0, 0);
+}
+
+.icedr-tooltip-content[data-placement="bottom"][data-align="end"] {
+  transform: translate(-100%, 0);
 }
 
 .icedr-tooltip-content[data-placement="left"] {
@@ -258,7 +279,10 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   color: var(--menu-color, var(--foreground));
   display: flex;
   flex-direction: column;
+  max-height: calc(100dvh - 16px);
   min-width: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   position: fixed;
   z-index: var(--z-menu, 220);
@@ -402,6 +426,15 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   outline-offset: -1px;
 }
 
+.icedr-inline-rename-wrap {
+  align-items: center;
+  display: inline-flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  width: 100%;
+}
+
 .icedr-inline-rename-input {
   appearance: none;
   background: var(--rename-bg, var(--ui-control-surface, var(--surface)));
@@ -410,6 +443,7 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   box-shadow: 0 0 0 3px var(--rename-focus, var(--ui-focus-ring));
   color: var(--rename-color, var(--foreground));
   display: block;
+  flex: 1 1 auto;
   font-size: var(--text-ui-sm);
   font-weight: var(--font-weight-medium);
   line-height: 1.4;
@@ -419,6 +453,31 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
   outline-offset: -1px;
   padding: 2px 8px;
   width: 100%;
+}
+
+.icedr-inline-rename-btn {
+  align-items: center;
+  background: var(--ui-control-surface, var(--surface));
+  border: 1px solid var(--ui-control-border, var(--border));
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-secondary);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  width: 30px;
+}
+
+.icedr-inline-rename-btn[data-tone="primary"] {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+
+.icedr-inline-rename-btn:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
 }
 
 .icedr-inline-rename-input::selection {
@@ -498,6 +557,11 @@ button.icedr-surface-panel:where(:not(:disabled, [aria-disabled="true"], [data-d
 
   .icedr-context-menu-button {
     min-height: 42px;
+  }
+
+  .icedr-inline-rename-btn {
+    height: 38px;
+    width: 38px;
   }
 }
 

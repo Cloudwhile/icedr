@@ -82,11 +82,15 @@
   --ui-focus-outline: #4652bd;
   --ui-focus-ring: rgba(83, 95, 199, 0.28);
   --ui-danger: #dc2626;
+  --ui-danger-solid: #dc2626;
+  --ui-danger-solid-hover: #b91c1c;
   --ui-on-danger: #ffffff;
   --ui-danger-ring: rgba(220, 38, 38, 0.18);
   --ui-warning: #d97706;
   --ui-on-warning: #211400;
   --ui-success: #168a34;
+  --ui-success-solid: #15803d;
+  --ui-success-solid-hover: #166534;
   --ui-info: #0284c7;
   --ui-secure: #5b639c;
   --ui-control-border: #848a98;
@@ -156,6 +160,8 @@
   --ui-focus-outline: #8b97ff;
   --ui-focus-ring: rgba(139, 151, 255, 0.36);
   --ui-danger: #ef4444;
+  --ui-danger-solid: #dc2626;
+  --ui-danger-solid-hover: #b91c1c;
   --ui-danger-text: #fca5a5;
   --ui-on-danger: #ffffff;
   --ui-danger-ring: rgba(239, 68, 68, 0.34);
@@ -163,6 +169,8 @@
   --ui-warning-text: #fcd34d;
   --ui-on-warning: #211400;
   --ui-success: #22c55e;
+  --ui-success-solid: #15803d;
+  --ui-success-solid-hover: #166534;
   --ui-success-text: #6ee7a0;
   --ui-info: #38bdf8;
   --ui-info-text: #7dd3fc;

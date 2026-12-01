@@ -2,7 +2,8 @@
 
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { registerNavigationBlocker } from "@/compat/navigation";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
 import { DrivePreviewMetadataPanel, type PreviewMediaMetadata } from "./drive-preview-metadata-panel";
 import { AppDialogShell } from "./app-dialog-shell";
@@ -114,7 +115,17 @@ export function DriveFilePreviewDialog({
   const effectiveWorkspaceId = workspaceId ?? activeItem?.workspaceId ?? undefined;
   const effectiveOpenWith = activeItem ? resolveFileOpenWith(activeItem, openWith ?? null) : null;
   const workspacePreview = isWorkspacePreview(activeItem, effectiveOpenWith);
+  const isTextEditable = Boolean(activeItem && isTextEditableFile(activeItem));
   const previewItemId = open && activeItem && previewAvailable ? activeItem.id : null;
+
+  useEffect(() => {
+    if (!open || !editStatus.dirty) return;
+    return registerNavigationBlocker(() => {
+      pendingLeave.current = onClose;
+      setConfirmClose(true);
+      return false;
+    });
+  }, [editStatus.dirty, onClose, open]);
   const createPreviewLifecycleIntent = useCallback((signal: AbortSignal) => {
     if (!previewItemId) return Promise.reject(new Error("Preview item is unavailable"));
     return createFilePreviewIntent(previewItemId, { signal });
@@ -215,7 +226,7 @@ export function DriveFilePreviewDialog({
             "--preview-bg": palette.canvas,
             "--preview-border": palette.hairline,
             "--preview-border-strong": palette.hairlineStrong,
-            "--preview-focus": palette.focusRing,
+            "--preview-focus": palette.focusOutline,
             "--preview-muted": palette.subtle,
             "--preview-panel": palette.surface1,
             "--preview-panel-strong": palette.surface2,
@@ -226,11 +237,6 @@ export function DriveFilePreviewDialog({
       >
         <header className="icedr-file-preview-header">
           <div className="icedr-file-preview-identity">
-            {workspacePreview ? (
-              <button className="icedr-file-preview-back" type="button" aria-label={t("preview.back")} onClick={requestClose}>
-                <LocalIcon name="arrow_left" size={18} />
-              </button>
-            ) : null}
             <span className="icedr-file-preview-icon">
               {activeItem ? (
                 <ItemIcon item={activeItem} palette={palette} size={24} />
@@ -253,7 +259,7 @@ export function DriveFilePreviewDialog({
               <ToolButton disabled={!previousItem || editStatus.pending} label={t("preview.previous")} palette={palette} onClick={() => navigate(previousItem)} visual="surface"><LocalIcon name="arrow_left" size={17} /></ToolButton>
               <ToolButton disabled={!nextItem || editStatus.pending} label={t("preview.next")} palette={palette} onClick={() => navigate(nextItem)} visual="surface"><LocalIcon name="arrow_right" size={17} /></ToolButton>
             </> : null}
-            <ToolButton disabled={!activeItem} label={t("actions.download")} palette={palette} onClick={downloadActiveItem} showLabel={!workspacePreview} tone="accent" visual="solid">
+            <ToolButton disabled={!activeItem} label={t("actions.download")} palette={palette} onClick={downloadActiveItem} showLabel={!workspacePreview} tone={isTextEditable ? "neutral" : "accent"} visual={isTextEditable ? "surface" : "solid"}>
               <LocalIcon name="download" size={17} />
             </ToolButton>
             <ToolButton disabled={!activeItem} label={t("actions.copyLink")} palette={palette} onClick={copyActivePreviewLink} visual="surface">
@@ -322,12 +328,20 @@ export function DriveFilePreviewDialog({
 
 function readMediaDetailsPreference() {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(mediaDetailsPreferenceKey) === "true";
+  try {
+    return window.localStorage.getItem(mediaDetailsPreferenceKey) === "true";
+  } catch {
+    return false;
+  }
 }
 
 function writeMediaDetailsPreference(open: boolean) {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(mediaDetailsPreferenceKey, open ? "true" : "false");
+  try {
+    window.localStorage.setItem(mediaDetailsPreferenceKey, open ? "true" : "false");
+  } catch {
+    // Ignore storage quota/private-mode errors.
+  }
 }
 
 function resolveFileOpenWith(item: DriveItem, requestedOpenWith: FileOpenWithApp | null) {
@@ -390,8 +404,9 @@ function DriveFilePreviewContent({
     html: string;
     itemId: string | null;
     openWith: string;
+    status: "loading" | "ready" | "error";
     url: string | null;
-  }>({ html: "", itemId: null, openWith: "", url: null });
+  }>({ html: "", itemId: null, openWith: "", status: "loading", url: null });
   const [mediaMetadataState, setMediaMetadataState] = useState<PreviewMediaMetadataState>({
     itemId: null,
     openWith: "",
@@ -404,29 +419,42 @@ function DriveFilePreviewContent({
   const mediaError = mediaState.itemId === previewItem.id && mediaState.openWith === openWith && mediaState.error;
   const mediaMetadata =
     mediaMetadataState.itemId === previewItem.id && mediaMetadataState.openWith === openWith ? mediaMetadataState : {};
-  const documentHtml = documentState.itemId === previewItem.id && documentState.openWith === openWith ? documentState.html : "";
-  const documentUrl = documentState.itemId === previewItem.id && documentState.openWith === openWith ? documentState.url : null;
+  const documentMatches = documentState.itemId === previewItem.id && documentState.openWith === openWith;
+  const documentHtml = documentMatches ? documentState.html : "";
+  const documentUrl = documentMatches ? documentState.url : null;
+  const documentStatus: "loading" | "ready" | "error" = documentMatches ? documentState.status : "loading";
+  const previewItemRef = useRef(previewItem);
+  useEffect(() => {
+    previewItemRef.current = previewItem;
+  }, [previewItem]);
+  const previewItemKey = `${previewItem.id}:${previewItem.modifiedAt ?? ""}:${previewItem.sizeBytes ?? ""}`;
 
   useEffect(() => {
     if (!["image", "video"].includes(openWith)) return;
     let cancelled = false;
-    void createWorkspaceDriveItemSourceUrl(previewItem, workspaceId ?? undefined)
+    const currentItem = previewItemRef.current;
+    void createWorkspaceDriveItemSourceUrl(currentItem, workspaceId ?? undefined)
       .then((url) => {
-        if (!cancelled) setMediaState({ error: false, itemId: previewItem.id, openWith, url });
+        if (!cancelled) setMediaState({ error: false, itemId: currentItem.id, openWith, url });
       })
       .catch(() => {
-        if (!cancelled) setMediaState({ error: true, itemId: previewItem.id, openWith, url: null });
+        if (!cancelled) setMediaState({ error: true, itemId: currentItem.id, openWith, url: null });
       });
     return () => {
       cancelled = true;
     };
-  }, [openWith, previewItem, workspaceId]);
+  }, [openWith, previewItemKey, workspaceId]);
 
   useEffect(() => {
     if (openWith !== "office" || !canPreviewDocument) return;
     let cancelled = false;
     let createdUrl: string | null = null;
-    void createWorkspaceDriveItemBlobUrl(previewItem, workspaceId ?? undefined)
+    const currentItem = previewItemRef.current;
+    void createWorkspaceDriveItemBlobUrl(
+      currentItem,
+      workspaceId ?? undefined,
+      extension === "pdf" ? { expectedMode: "pdf" } : undefined,
+    )
       .then(async (url) => {
         createdUrl = url;
         if (cancelled) {
@@ -435,33 +463,52 @@ function DriveFilePreviewContent({
         }
         if (extension === "docx") {
           const response = await fetch(url);
+          if (cancelled) {
+            URL.revokeObjectURL(url);
+            return;
+          }
           if (!response.ok) throw new Error("Document preview failed");
           const arrayBuffer = await response.arrayBuffer();
+          if (cancelled) {
+            URL.revokeObjectURL(url);
+            return;
+          }
           const { default: mammoth } = await import("mammoth/mammoth.browser");
           const result = await mammoth.convertToHtml({ arrayBuffer });
+          if (cancelled) {
+            URL.revokeObjectURL(url);
+            return;
+          }
           const cleanHtml = DOMPurify.sanitize(result.value);
+          URL.revokeObjectURL(url);
+          createdUrl = null;
           setDocumentState((current) => {
-            if (current.url && current.url !== url) URL.revokeObjectURL(current.url);
-            return { html: cleanHtml, itemId: previewItem.id, openWith, url };
+            if (current.url) URL.revokeObjectURL(current.url);
+            return { html: cleanHtml, itemId: currentItem.id, openWith, status: "ready", url: null };
           });
           return;
         }
         setDocumentState((current) => {
           if (current.url && current.url !== url) URL.revokeObjectURL(current.url);
-          return { html: "", itemId: previewItem.id, openWith, url };
+          return { html: "", itemId: currentItem.id, openWith, status: "ready", url };
         });
       })
       .catch(() => {
+        if (createdUrl) {
+          URL.revokeObjectURL(createdUrl);
+          createdUrl = null;
+        }
+        if (cancelled) return;
         setDocumentState((current) => {
           if (current.url) URL.revokeObjectURL(current.url);
-          return { html: "", itemId: previewItem.id, openWith, url: null };
+          return { html: "", itemId: currentItem.id, openWith, status: "error", url: null };
         });
       });
     return () => {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [canPreviewDocument, extension, openWith, previewItem, workspaceId]);
+  }, [canPreviewDocument, extension, openWith, previewItemKey, workspaceId]);
 
   const previewNode =
     openWith === "image" && isImagePreviewFile(previewItem) ? (
@@ -485,6 +532,7 @@ function DriveFilePreviewContent({
     ) : canPreviewDocument && openWith === "office" ? (
       <OfficePreview
         documentHtml={documentHtml}
+        documentStatus={documentStatus}
         documentUrl={documentUrl}
         extension={extension}
         item={previewItem}
@@ -525,6 +573,7 @@ function DriveFilePreviewContent({
                 else onMediaDetailsOpen();
               } : undefined}
               palette={palette}
+              showZoomControls={!(workspaceMode === "document" && extension === "pdf")}
             >
               {previewNode}
             </PreviewZoomStage>
@@ -575,39 +624,48 @@ function PreviewZoomStage({
   detailsOpen,
   onToggleDetails,
   palette,
+  showZoomControls = true,
 }: {
   children: React.ReactNode;
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
   palette: Palette;
+  showZoomControls?: boolean;
 }) {
   const t = useTranslations();
   const [zoom, setZoom] = useState(100);
   const decreaseZoom = () => setZoom((current) => Math.max(50, current - 10));
   const increaseZoom = () => setZoom((current) => Math.min(160, current + 10));
   const resetZoom = () => setZoom(100);
+  const showToolbar = showZoomControls || Boolean(onToggleDetails);
 
   return (
     <div className="icedr-preview-zoom-stage">
-      <div className="icedr-preview-media-toolbar" aria-label={t("preview.title")}>
-        <ToolButton disabled={zoom <= 50} label={t("preview.zoomOut")} palette={palette} size="sm" onClick={decreaseZoom} visual="surface">
-          <LocalIcon name="minus" size={15} />
-        </ToolButton>
-        <button className="icedr-preview-zoom-value" type="button" onClick={resetZoom} aria-label={t("preview.zoomReset")}>
-          {zoom}%
-        </button>
-        <ToolButton disabled={zoom >= 160} label={t("preview.zoomIn")} palette={palette} size="sm" onClick={increaseZoom} visual="surface">
-          <LocalIcon name="plus" size={15} />
-        </ToolButton>
-        <ToolButton label={t("preview.zoomReset")} palette={palette} size="sm" onClick={resetZoom} visual="surface">
-          <LocalIcon name="expand" size={15} />
-        </ToolButton>
-        {onToggleDetails ? (
-          <ToolButton active={detailsOpen} label={t("app.details")} palette={palette} size="sm" onClick={onToggleDetails} visual="surface">
-            <LocalIcon name="info" size={15} />
-          </ToolButton>
-        ) : null}
-      </div>
+      {showToolbar ? (
+        <div className="icedr-preview-media-toolbar" aria-label={t("preview.title")}>
+          {showZoomControls ? (
+            <>
+              <ToolButton disabled={zoom <= 50} label={t("preview.zoomOut")} palette={palette} size="sm" onClick={decreaseZoom} visual="surface">
+                <LocalIcon name="minus" size={15} />
+              </ToolButton>
+              <button className="icedr-preview-zoom-value" type="button" onClick={resetZoom} aria-label={t("preview.zoomReset")}>
+                {zoom}%
+              </button>
+              <ToolButton disabled={zoom >= 160} label={t("preview.zoomIn")} palette={palette} size="sm" onClick={increaseZoom} visual="surface">
+                <LocalIcon name="plus" size={15} />
+              </ToolButton>
+              <ToolButton label={t("preview.zoomReset")} palette={palette} size="sm" onClick={resetZoom} visual="surface">
+                <LocalIcon name="expand" size={15} />
+              </ToolButton>
+            </>
+          ) : null}
+          {onToggleDetails ? (
+            <ToolButton active={detailsOpen} label={t("app.details")} palette={palette} size="sm" onClick={onToggleDetails} visual="surface">
+              <LocalIcon name="info" size={15} />
+            </ToolButton>
+          ) : null}
+        </div>
+      ) : null}
       <div className="icedr-preview-canvas">
         <div className="icedr-preview-zoom-surface" style={{ "--preview-zoom": zoom / 100 } as CSSProperties}>
           {children}
@@ -718,7 +776,9 @@ function ImagePreview({
   palette: Palette;
 }) {
   const [metadata, setMetadata] = useState<PreviewMediaMetadata>({});
+  const [loadErrorUrl, setLoadErrorUrl] = useState<string | null>(null);
   const aspectRatio = metadata.width && metadata.height ? `${metadata.width} / ${metadata.height}` : undefined;
+  const failed = error || Boolean(imageUrl && loadErrorUrl === imageUrl);
 
   return (
     <div
@@ -728,9 +788,10 @@ function ImagePreview({
         "--preview-media-aspect-ratio": aspectRatio,
       } as CSSProperties}
     >
-      {imageUrl ? (
+      {imageUrl && !failed ? (
         <img
           alt={item.name}
+          onError={() => setLoadErrorUrl(imageUrl)}
           onLoad={(event) => {
             const image = event.currentTarget;
             const nextMetadata = {
@@ -744,7 +805,7 @@ function ImagePreview({
           src={imageUrl}
           className="icedr-preview-media-object"
         />
-      ) : error ? (
+      ) : failed ? (
         <span className="icedr-preview-media-error">{errorLabel}</span>
       ) : (
         <PreviewLoadingPane message={loadingLabel} palette={palette} />
@@ -771,7 +832,9 @@ function VideoPreview({
   videoUrl: string | null;
 }) {
   const [metadata, setMetadata] = useState<PreviewMediaMetadata>({});
+  const [loadErrorUrl, setLoadErrorUrl] = useState<string | null>(null);
   const aspectRatio = metadata.width && metadata.height ? `${metadata.width} / ${metadata.height}` : undefined;
+  const failed = error || Boolean(videoUrl && loadErrorUrl === videoUrl);
 
   return (
     <div
@@ -781,10 +844,11 @@ function VideoPreview({
         "--preview-media-aspect-ratio": aspectRatio,
       } as CSSProperties}
     >
-      {videoUrl ? (
+      {videoUrl && !failed ? (
         <video
           className="icedr-preview-media-object"
           controls
+          onError={() => setLoadErrorUrl(videoUrl)}
           onLoadedMetadata={(event) => {
             const video = event.currentTarget;
             const nextMetadata = {
@@ -801,7 +865,7 @@ function VideoPreview({
           src={videoUrl}
           title={item.name}
         />
-      ) : error ? (
+      ) : failed ? (
         <span className="icedr-preview-media-error">{errorLabel}</span>
       ) : (
         <PreviewLoadingPane message={loadingLabel} palette={palette} />
@@ -812,6 +876,7 @@ function VideoPreview({
 
 function OfficePreview({
   documentHtml,
+  documentStatus,
   documentUrl,
   extension,
   item,
@@ -819,12 +884,28 @@ function OfficePreview({
   t,
 }: {
   documentHtml: string;
+  documentStatus: "loading" | "ready" | "error";
   documentUrl: string | null;
   extension: string;
   item: DriveItem;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
 }) {
+  if (documentStatus === "loading" && (extension === "pdf" || extension === "docx")) {
+    return <PreviewLoadingPane message={t("app.loading")} palette={palette} />;
+  }
+
+  if (documentStatus === "error") {
+    return (
+      <PreviewStatusPane
+        item={item}
+        message={t("preview.notConfiguredHint")}
+        palette={palette}
+        title={t("preview.contentLoadFailed")}
+      />
+    );
+  }
+
   if (extension === "pdf" && documentUrl) {
     return (
       <iframe
@@ -835,16 +916,12 @@ function OfficePreview({
     );
   }
 
-  if (extension === "docx" && documentHtml) {
+  if (extension === "docx" && documentStatus === "ready") {
     return (
       <div className="icedr-preview-document-shell">
         <div className="icedr-preview-document" dangerouslySetInnerHTML={{ __html: documentHtml }} />
       </div>
     );
-  }
-
-  if ((extension === "pdf" || extension === "docx") && !documentUrl && !documentHtml) {
-    return <PreviewLoadingPane message={t("app.loading")} palette={palette} />;
   }
 
   return (
@@ -878,10 +955,11 @@ function TextPreviewEditor({
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const deferredContent = useDeferredValue(content);
   const markdownHtml = useMemo(() => {
     if (!isMarkdown) return "";
-    return DOMPurify.sanitize(marked.parse(content || "", { async: false }) as string);
-  }, [content, isMarkdown]);
+    return DOMPurify.sanitize(marked.parse(deferredContent || "", { async: false }) as string);
+  }, [deferredContent, isMarkdown]);
 
   return (
     <div
@@ -890,7 +968,7 @@ function TextPreviewEditor({
         "--preview-editor-bg": palette.surface1,
         "--preview-editor-border": palette.hairline,
         "--preview-editor-columns": isMarkdown ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
-        "--preview-editor-focus": palette.focusRing,
+        "--preview-editor-focus": palette.focusOutline,
         "--preview-editor-muted": palette.subtle,
         "--preview-editor-panel": palette.surface2,
         "--preview-editor-text": palette.ink,

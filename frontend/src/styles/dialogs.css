@@ -167,6 +167,7 @@ button.directory-picker-toggle:hover {
 
 .directory-picker-toggle:focus-visible,
 .directory-picker-button:focus-visible,
+.directory-picker-cancel:focus-visible,
 .directory-picker-confirm:focus-visible {
   outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
@@ -175,8 +176,27 @@ button.directory-picker-toggle:hover {
 .directory-picker-actions {
   border-top: 1px solid var(--dialog-border, var(--border));
   display: flex;
+  gap: 8px;
   justify-content: flex-end;
   padding-top: 14px;
+}
+
+.directory-picker-cancel {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--dialog-border, var(--border));
+  border-radius: var(--radius-md);
+  color: inherit;
+  display: inline-flex;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+}
+
+.directory-picker-cancel:hover {
+  background: var(--ui-surface-subtle);
 }
 
 .directory-picker-confirm {
@@ -356,16 +376,25 @@ button.directory-picker-toggle:hover {
   background: color-mix(in srgb, var(--ui-text-tertiary) 8%, transparent);
 }
 
-.icedr-confirmation-actions button[data-tone="danger"],
+.icedr-confirmation-actions button[data-tone="danger"] {
+  background: var(--ui-danger-solid, #dc2626);
+  border-color: var(--ui-danger-solid, #dc2626);
+  color: var(--ui-on-danger, #ffffff);
+}
+
 .icedr-confirmation-actions button[data-tone="warning"] {
   background: var(--confirmation-accent);
   border-color: var(--confirmation-accent);
   color: var(--confirmation-foreground);
 }
 
-.icedr-confirmation-actions button[data-tone="danger"]:hover:not(:disabled),
+.icedr-confirmation-actions button[data-tone="danger"]:hover:not(:disabled) {
+  background: var(--ui-danger-solid-hover, #b91c1c);
+  border-color: var(--ui-danger-solid-hover, #b91c1c);
+}
+
 .icedr-confirmation-actions button[data-tone="warning"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--confirmation-accent) 82%, var(--ui-canvas));
+  background: color-mix(in srgb, var(--confirmation-accent) 88%, #000000);
 }
 
 .icedr-confirmation-actions button:disabled {

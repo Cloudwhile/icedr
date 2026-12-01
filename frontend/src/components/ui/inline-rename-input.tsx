@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
+import { LocalIcon } from "./app-icon";
 import type { Palette } from "@/features/file/model";
 
 export type InlineRenameInputProps = {
   ariaLabel: string;
+  cancelLabel?: string;
+  confirmLabel?: string;
   onCancel: () => void;
   onCommit: (value: string) => boolean | Promise<boolean>;
   palette: Palette;
@@ -15,6 +18,8 @@ export type InlineRenameInputProps = {
 
 export function InlineRenameInput({
   ariaLabel,
+  cancelLabel = "Cancel",
+  confirmLabel = "Confirm",
   onCancel,
   onCommit,
   palette,
@@ -39,7 +44,7 @@ export function InlineRenameInput({
     return () => window.cancelAnimationFrame(frame);
   }, [selectBaseName, value]);
 
-  const commit = async () => {
+  const commit = async (refocusOnFailure = true) => {
     if (finishedRef.current || committing) return;
     finishedRef.current = true;
     setCommitting(true);
@@ -49,7 +54,9 @@ export function InlineRenameInput({
 
     finishedRef.current = false;
     setCommitting(false);
-    inputRef.current?.focus({ preventScroll: true });
+    if (refocusOnFailure) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
   };
 
   const cancel = () => {
@@ -65,7 +72,7 @@ export function InlineRenameInput({
 
     if (event.key === "Enter") {
       event.preventDefault();
-      void commit();
+      void commit(true);
       return;
     }
 
@@ -76,28 +83,65 @@ export function InlineRenameInput({
   };
 
   return (
-    <input
-      aria-label={ariaLabel}
-      className="icedr-inline-rename-input"
-      disabled={committing}
-      onBlur={() => void commit()}
-      onChange={(event) => setCurrentValue(event.target.value)}
+    <span
+      className="icedr-inline-rename-wrap"
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
-      onKeyDown={handleKeyDown}
       onPointerDown={(event) => event.stopPropagation()}
-      ref={inputRef}
-      style={{
-        "--rename-bg": palette.surface1,
-        "--rename-border": palette.primary,
-        "--rename-color": palette.ink,
-        "--rename-focus": palette.focusRing,
-        "--rename-selection": palette.selected,
-      } as CSSProperties}
-      type="text"
-      value={currentValue}
-    />
+    >
+      <input
+        aria-label={ariaLabel}
+        className="icedr-inline-rename-input"
+        disabled={committing}
+        onBlur={() => void commit(false)}
+        onChange={(event) => setCurrentValue(event.target.value)}
+        onKeyDown={handleKeyDown}
+        ref={inputRef}
+        style={{
+          "--rename-bg": palette.surface1,
+          "--rename-border": palette.primary,
+          "--rename-color": palette.ink,
+          "--rename-focus": palette.focusRing,
+          "--rename-selection": palette.selected,
+        } as CSSProperties}
+        type="text"
+        value={currentValue}
+      />
+      <button
+        aria-label={confirmLabel}
+        className="icedr-inline-rename-btn"
+        data-tone="primary"
+        disabled={committing}
+        onClick={(event) => {
+          event.stopPropagation();
+          void commit(true);
+        }}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        type="button"
+      >
+        <LocalIcon name="tick" size={14} />
+      </button>
+      <button
+        aria-label={cancelLabel}
+        className="icedr-inline-rename-btn"
+        disabled={committing}
+        onClick={(event) => {
+          event.stopPropagation();
+          cancel();
+        }}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        type="button"
+      >
+        <LocalIcon name="cross" size={14} />
+      </button>
+    </span>
   );
 }
 

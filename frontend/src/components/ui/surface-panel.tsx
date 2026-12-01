@@ -31,7 +31,7 @@ export function SurfacePanel({
     style: {
       "--surface-bg": selected ? palette.selected : palette.surface1,
       "--surface-border": selected ? palette.primary : palette.hairline,
-      "--surface-focus": palette.focusRing,
+      "--surface-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
       "--surface-selected-shadow": `inset 0 0 0 1px ${palette.focusRing}`,
       ...style,
     } as CSSProperties,

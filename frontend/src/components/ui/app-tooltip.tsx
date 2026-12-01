@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties, MutableRefObject, ReactNode } from "react";
 import { cn } from "./cn";
@@ -25,6 +34,7 @@ const viewportPadding = 8;
 
 type TooltipChildProps = {
   children: ReactNode;
+  describedBy?: string;
   onClose: () => void;
   onOpen: () => void;
   triggerRef: MutableRefObject<HTMLSpanElement | null>;
@@ -33,7 +43,7 @@ type TooltipChildProps = {
 export function AppTooltip({
   children,
   className,
-  closeDelay = 80,
+  closeDelay = 120,
   content,
   delay = 450,
   isDisabled,
@@ -41,7 +51,9 @@ export function AppTooltip({
   placement,
   showArrow = true,
 }: AppTooltipProps) {
+  const tooltipId = useId();
   const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
@@ -53,6 +65,10 @@ export function AppTooltip({
     window.clearTimeout(timerRef.current);
     timerRef.current = null;
   };
+
+  const cancelClose = useCallback(() => {
+    clearTimer(closeTimerRef);
+  }, []);
 
   const close = useCallback(() => {
     clearTimer(openTimerRef);
@@ -76,6 +92,9 @@ export function AppTooltip({
     if (!trigger) return;
 
     const rect = trigger.getBoundingClientRect();
+    const tooltipRect = contentRef.current?.getBoundingClientRect();
+    const halfWidth = tooltipRect ? tooltipRect.width / 2 : 0;
+    const tooltipHeight = tooltipRect ? tooltipRect.height : 0;
     const xCenter = rect.left + rect.width / 2;
     const yCenter = rect.top + rect.height / 2;
     let nextX = xCenter;
@@ -94,15 +113,38 @@ export function AppTooltip({
     if (effectivePlacement.endsWith("start")) nextX = rect.left;
     if (effectivePlacement.endsWith("end")) nextX = rect.right;
 
+    const minX = effectivePlacement.startsWith("top") || effectivePlacement.startsWith("bottom")
+      ? effectivePlacement.endsWith("start")
+        ? viewportPadding
+        : effectivePlacement.endsWith("end")
+          ? viewportPadding + (tooltipRect?.width ?? 0)
+          : viewportPadding + halfWidth
+      : viewportPadding;
+    const maxX = effectivePlacement.startsWith("top") || effectivePlacement.startsWith("bottom")
+      ? effectivePlacement.endsWith("start")
+        ? window.innerWidth - viewportPadding - (tooltipRect?.width ?? 0)
+        : effectivePlacement.endsWith("end")
+          ? window.innerWidth - viewportPadding
+          : window.innerWidth - viewportPadding - halfWidth
+      : window.innerWidth - viewportPadding;
+    const minY = effectivePlacement.startsWith("top")
+      ? viewportPadding + tooltipHeight
+      : viewportPadding;
+    const maxY = effectivePlacement.startsWith("bottom")
+      ? window.innerHeight - viewportPadding - tooltipHeight
+      : window.innerHeight - viewportPadding;
+
     setPosition({
-      x: Math.max(viewportPadding, Math.min(nextX, window.innerWidth - viewportPadding)),
-      y: Math.max(viewportPadding, Math.min(nextY, window.innerHeight - viewportPadding)),
+      x: Math.max(minX, Math.min(nextX, Math.max(minX, maxX))),
+      y: Math.max(minY, Math.min(nextY, Math.max(minY, maxY))),
     });
   }, [effectivePlacement]);
 
   useLayoutEffect(() => {
     if (!open) return;
     resolvePosition();
+    const frame = window.requestAnimationFrame(resolvePosition);
+    return () => window.cancelAnimationFrame(frame);
   }, [open, resolvePosition]);
 
   useEffect(() => {
@@ -139,7 +181,12 @@ export function AppTooltip({
 
   return (
     <>
-      <TooltipTrigger onClose={close} onOpen={openTooltip} triggerRef={triggerRef}>
+      <TooltipTrigger
+        describedBy={open ? tooltipId : undefined}
+        onClose={close}
+        onOpen={openTooltip}
+        triggerRef={triggerRef}
+      >
         {children}
       </TooltipTrigger>
       {open && position ? createPortal(
@@ -148,6 +195,10 @@ export function AppTooltip({
           data-align={alignment}
           data-arrow={showArrow ? "true" : undefined}
           data-placement={basePlacement}
+          id={tooltipId}
+          onPointerEnter={cancelClose}
+          onPointerLeave={close}
+          ref={contentRef}
           role="tooltip"
           style={{
             "--tooltip-border": palette.hairlineStrong,
@@ -166,7 +217,16 @@ export function AppTooltip({
   );
 }
 
-function TooltipTrigger({ children, onClose, onOpen, triggerRef }: TooltipChildProps) {
+function TooltipTrigger({ children, describedBy, onClose, onOpen, triggerRef }: TooltipChildProps) {
+  const child =
+    describedBy && isValidElement<{ "aria-describedby"?: string }>(children)
+      ? cloneElement(children, {
+          "aria-describedby": children.props["aria-describedby"]
+            ? `${children.props["aria-describedby"]} ${describedBy}`
+            : describedBy,
+        })
+      : children;
+
   return (
     <span
       className="icedr-tooltip-trigger"
@@ -183,7 +243,7 @@ function TooltipTrigger({ children, onClose, onOpen, triggerRef }: TooltipChildP
       onPointerLeave={onClose}
       ref={triggerRef}
     >
-      {children}
+      {child}
     </span>
   );
 }

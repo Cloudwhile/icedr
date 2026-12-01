@@ -16,6 +16,38 @@ export type DriveItemPreviewProps = {
   palette: Palette;
 };
 
+const maxConcurrentThumbnailRequests = 6;
+let activeThumbnailRequests = 0;
+const pendingThumbnailQueue: Array<() => void> = [];
+
+function scheduleThumbnailRequest<T>(
+  task: () => Promise<T>,
+  isCancelled: () => boolean,
+): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      if (isCancelled()) {
+        resolve(null);
+        return;
+      }
+      activeThumbnailRequests += 1;
+      void task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeThumbnailRequests = Math.max(0, activeThumbnailRequests - 1);
+          const next = pendingThumbnailQueue.shift();
+          if (next) next();
+        });
+    };
+
+    if (activeThumbnailRequests < maxConcurrentThumbnailRequests) {
+      start();
+    } else {
+      pendingThumbnailQueue.push(start);
+    }
+  });
+}
+
 export function DriveItemPreview({
   className,
   iconSize = 36,
@@ -35,7 +67,10 @@ export function DriveItemPreview({
     }
 
     let cancelled = false;
-    void createWorkspaceDriveItemSourceUrl(item, item.workspaceId)
+    void scheduleThumbnailRequest(
+      () => createWorkspaceDriveItemSourceUrl(item, item.workspaceId),
+      () => cancelled,
+    )
       .then((url) => {
         if (!cancelled) setSourceUrl({ itemId: item.id, url });
       })
@@ -60,10 +95,25 @@ export function DriveItemPreview({
       data-extension={extension || undefined}
     >
       {previewableImage && activeUrl ? (
-        <img alt="" className="drive-item-preview-media" decoding="async" loading="lazy" src={activeUrl} />
+        <img
+          alt=""
+          className="drive-item-preview-media"
+          decoding="async"
+          loading="lazy"
+          onError={() => setSourceUrl({ itemId: item.id, url: null })}
+          src={activeUrl}
+        />
       ) : null}
       {previewableVideo && activeUrl ? (
-        <video aria-label={item.name} className="drive-item-preview-media" muted playsInline preload="metadata" src={activeUrl} />
+        <video
+          aria-label={item.name}
+          className="drive-item-preview-media"
+          muted
+          onError={() => setSourceUrl({ itemId: item.id, url: null })}
+          playsInline
+          preload="metadata"
+          src={activeUrl}
+        />
       ) : null}
       {!hasMedia ? (
         <span className="drive-item-preview-icon" aria-hidden="true">

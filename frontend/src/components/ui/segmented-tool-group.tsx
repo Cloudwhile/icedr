@@ -47,7 +47,6 @@ export function SegmentedToolGroup<T extends string>({
       style={{
         "--segmented-bg": "transparent",
         "--segmented-border": palette.controlBorder,
-        "--segmented-focus": palette.focusRing,
         "--segmented-separator": "transparent",
       } as CSSProperties}
       onSelectionChange={(keys) => {
@@ -65,7 +64,7 @@ export function SegmentedToolGroup<T extends string>({
           key={option.value}
           style={{
             "--segmented-tool-active-bg": palette.selected,
-            "--segmented-tool-active-color": palette.primaryHover,
+            "--segmented-tool-active-color": palette.primaryText ?? palette.primaryHover,
             "--segmented-tool-color": palette.subtle,
             "--segmented-tool-hover-bg": palette.surface2,
             "--segmented-tool-hover-color": palette.ink,

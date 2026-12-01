@@ -126,6 +126,11 @@ export function AppContextMenu({
         return;
       }
 
+      if (event.key === "Tab") {
+        close(false);
+        return;
+      }
+
       if (!enabledItems.length) return;
 
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -184,9 +189,8 @@ export function AppContextMenu({
         "--menu-border": palette.hairlineStrong,
         "--menu-color": palette.ink,
         "--menu-checked-color": palette.primaryText ?? palette.primaryHover,
-        "--menu-danger": palette.danger,
+        "--menu-danger": palette.dangerText ?? palette.danger,
         "--menu-hover": palette.surface3,
-        "--menu-focus": palette.focusRing,
         "--menu-shadow": palette.shadowPopover,
         left: renderPosition.x,
         top: renderPosition.y,

@@ -17,6 +17,7 @@ type DirectoryNode = {
 
 export type DirectoryPickerDialogProps = {
   actionLabel: string;
+  cancelLabel?: string;
   closeLabel: string;
   currentFolderId: string | null;
   disabledFolderIds?: string[];
@@ -29,8 +30,19 @@ export type DirectoryPickerDialogProps = {
   title: string;
 };
 
-export function DirectoryPickerDialog({
+export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
+  if (!props.open) return null;
+  return (
+    <DirectoryPickerDialogContent
+      key={props.currentFolderId ?? "__root__"}
+      {...props}
+    />
+  );
+}
+
+function DirectoryPickerDialogContent({
   actionLabel,
+  cancelLabel,
   closeLabel,
   currentFolderId,
   disabledFolderIds = [],
@@ -57,8 +69,6 @@ export function DirectoryPickerDialog({
     });
   };
 
-  if (!open) return null;
-
   return (
     <AppDialogShell open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} palette={palette} size="md">
       <AppDialogHeader className="directory-picker-header">
@@ -71,7 +81,7 @@ export function DirectoryPickerDialog({
         </ToolButton>
       </AppDialogHeader>
       <AppDialogBody className="directory-picker-body">
-        <div className="directory-picker-tree" role="tree">
+        <div className="directory-picker-tree" role="tree" aria-label={title}>
           <DirectoryPickerRootRow
             active={selectedFolderId === null}
             expanded
@@ -96,6 +106,9 @@ export function DirectoryPickerDialog({
           </div>
         </div>
         <div className="directory-picker-actions">
+          <button {...buttonTypeAttr} className="directory-picker-cancel" onClick={onClose}>
+            <span className="icedr-truncate">{cancelLabel ?? closeLabel}</span>
+          </button>
           <button {...buttonTypeAttr} className="directory-picker-confirm" onClick={() => onConfirm(selectedFolderId)}>
             <LocalIcon name="tick" size={16} />
             <span className="icedr-truncate">{actionLabel}</span>
@@ -120,7 +133,7 @@ function DirectoryPickerRootRow({
   palette: Palette;
 }) {
   return (
-    <div className="directory-picker-row" data-active={active ? "true" : undefined} role="treeitem" aria-expanded={expanded}>
+    <div className="directory-picker-row" data-active={active ? "true" : undefined} role="treeitem" aria-expanded={expanded} aria-selected={active}>
       <span className="directory-picker-toggle">
         <LocalIcon name="arrow_down" size={13} color={palette.subtle} />
       </span>
@@ -154,19 +167,27 @@ function DirectoryPickerItem({
   const expanded = expandedIds.has(node.item.id);
   const hasChildren = node.children.length > 0;
   const disabled = disabledFolderIds.has(node.item.id);
+  const selected = selectedFolderId === node.item.id;
 
   return (
     <>
       <div
         className="directory-picker-row"
-        data-active={selectedFolderId === node.item.id ? "true" : undefined}
+        data-active={selected ? "true" : undefined}
         data-disabled={disabled ? "true" : undefined}
         role="treeitem"
         aria-expanded={hasChildren ? expanded : undefined}
+        aria-selected={selected}
         style={{ "--directory-picker-depth": depth } as React.CSSProperties}
       >
         {hasChildren ? (
-          <button {...buttonTypeAttr} className="directory-picker-toggle" onClick={() => onToggle(node.item.id)}>
+          <button
+            {...buttonTypeAttr}
+            aria-expanded={expanded}
+            aria-label={node.item.name}
+            className="directory-picker-toggle"
+            onClick={() => onToggle(node.item.id)}
+          >
             <LocalIcon name={expanded ? "arrow_down" : "arrow_right"} size={13} color={palette.subtle} />
           </button>
         ) : (

@@ -147,7 +147,11 @@ export function ApiErrorState({
             <LocalIcon color={palette.danger} name="exclamation" size={32} />
           </span>
           <div className="icedr-app-error-copy">
-            <h1 id={titleId}>{title}</h1>
+            {fillViewport ? (
+              <h1 id={titleId}>{title}</h1>
+            ) : (
+              <h2 id={titleId}>{title}</h2>
+            )}
             <p id={descriptionId}>{message}</p>
           </div>
         </div>

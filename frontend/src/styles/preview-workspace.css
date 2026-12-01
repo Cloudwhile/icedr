@@ -1,20 +1,40 @@
 .icedr-dialog-container-media {
-  background: #07090d;
+  --preview-stage-bg: #07090d;
+  --preview-video-bg: #030406;
+  --preview-chrome-bg: rgba(18, 22, 30, 0.94);
+  --preview-toolbar-bg: rgba(18, 22, 30, 0.96);
+  --preview-panel-bg: #11151c;
+  --preview-ink: #f8fafc;
+  --preview-ink-soft: #e5eaf1;
+  --preview-ink-strong: #ffffff;
+  --preview-media-muted: #a8b3c4;
+  --preview-subtle: #9aa6b8;
+  --preview-caption: #8f9bad;
+  --preview-tag-ink: #cbd5e1;
+  --preview-border-subtle: rgba(255, 255, 255, 0.08);
+  --preview-border-default: rgba(255, 255, 255, 0.12);
+  --preview-hover-bg: rgba(255, 255, 255, 0.08);
+  --preview-hover-bg-strong: rgba(255, 255, 255, 0.09);
+  --preview-chip-bg: rgba(255, 255, 255, 0.06);
+  --preview-doc-bg: #ffffff;
+  --preview-doc-ink: #111217;
+  --preview-doc-link: #434fb8;
+  background: var(--preview-stage-bg);
   padding: 0;
 }
 
 .icedr-dialog.icedr-file-preview-dialog-media {
-  background: #07090d;
+  background: var(--preview-stage-bg);
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  color: #f8fafc;
+  color: var(--preview-ink);
   padding: 0;
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-frame {
-  background: #07090d;
-  color: #f8fafc;
+  background: var(--preview-stage-bg);
+  color: var(--preview-ink);
   position: relative;
 }
 
@@ -30,16 +50,16 @@
   padding: 0;
   pointer-events: none;
   position: absolute;
-  z-index: 20;
+  z-index: var(--z-sticky);
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-identity,
 .icedr-file-preview-dialog-media .icedr-file-preview-actions {
   align-items: center;
-  background: rgba(18, 22, 30, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--preview-chrome-bg);
+  border: 1px solid var(--preview-border-default);
   border-radius: var(--radius-md);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--ui-shadow-popover);
   pointer-events: auto;
 }
 
@@ -59,20 +79,20 @@
 
 .icedr-file-preview-dialog-media .icedr-file-preview-back {
   border-radius: var(--radius-sm);
-  color: #a8b3c4;
+  color: var(--preview-media-muted);
   height: 32px;
   margin: 0;
   width: 32px;
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-back:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background: var(--preview-hover-bg);
+  color: var(--preview-ink-strong);
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-icon {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: var(--preview-chip-bg);
+  border-color: var(--preview-border-subtle);
   height: 32px;
   width: 32px;
 }
@@ -85,7 +105,7 @@
 
 .icedr-file-preview-dialog-media .icedr-file-preview-title-block strong,
 .icedr-file-preview-dialog-media .icedr-file-preview-title-block h2 {
-  color: #f8fafc;
+  color: var(--preview-ink);
   font-size: var(--text-ui-sm);
   font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 17px);
@@ -93,9 +113,9 @@
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-title-block span {
-  color: #9aa6b8;
+  color: var(--preview-subtle);
   font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   line-height: max(1.5em, 15px);
 }
 
@@ -105,7 +125,7 @@
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  color: #b8c2d1;
+  color: var(--preview-media-muted);
 }
 
 .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not(.icedr-tool-button-labeled) {
@@ -124,9 +144,9 @@
 .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
 .icedr-file-preview-dialog-media .icedr-preview-media-toolbar .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
 .icedr-file-preview-dialog-media .icedr-preview-metadata-heading .icedr-tool-button:not([data-visual="solid"]):where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--preview-hover-bg-strong);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--preview-ink-strong);
   transform: none;
 }
 
@@ -138,15 +158,15 @@
 .icedr-file-preview-dialog-media .icedr-file-preview-body-media,
 .icedr-file-preview-dialog-media .icedr-preview-media-layout,
 .icedr-file-preview-dialog-media .icedr-preview-media-stage {
-  background: #07090d;
+  background: var(--preview-stage-bg);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-lifecycle {
-  color: #a8b3c4;
+  color: var(--preview-media-muted);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-lifecycle strong {
-  color: #f8fafc;
+  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-media-layout {
@@ -171,29 +191,29 @@
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-media-toolbar {
-  background: rgba(18, 22, 30, 0.96);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.26);
+  background: var(--preview-toolbar-bg);
+  border-color: var(--preview-border-default);
+  box-shadow: var(--ui-shadow-popover);
   min-height: 38px;
   padding: 2px;
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-page-meter {
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #9aa6b8;
+  border-color: var(--preview-border-default);
+  color: var(--preview-subtle);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-page-meter strong {
-  color: #f8fafc;
+  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-zoom-value {
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #f8fafc;
+  border-color: var(--preview-border-default);
+  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-zoom-value:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--preview-hover-bg);
   transform: none;
 }
 
@@ -215,7 +235,7 @@
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.46);
+  box-shadow: var(--ui-shadow-dialog);
   max-height: calc(100dvh - 142px);
   max-width: 100%;
   width: fit-content;
@@ -230,7 +250,7 @@
 }
 
 .icedr-file-preview-dialog-media video.icedr-preview-media-object {
-  background: #030406;
+  background: var(--preview-video-bg);
 }
 
 .icedr-file-preview-dialog-media
@@ -242,11 +262,20 @@
 
 .icedr-file-preview-dialog-media .icedr-preview-document-frame,
 .icedr-file-preview-dialog-media .icedr-preview-document-shell {
-  background: #ffffff;
+  background: var(--preview-doc-bg);
   border: 0;
   border-radius: var(--radius-xs);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+  box-shadow: var(--ui-shadow-dialog);
+  color: var(--preview-doc-ink);
   min-height: calc(100dvh - 142px);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-document-shell .icedr-preview-document {
+  color: var(--preview-doc-ink);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-document-shell .icedr-preview-document a {
+  color: var(--preview-doc-link);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-document-frame {
@@ -255,10 +284,10 @@
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-panel {
   align-self: stretch;
-  background: #11151c;
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: var(--preview-panel-bg);
+  border: 1px solid var(--preview-border-default);
   border-radius: var(--radius-md);
-  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.34);
+  box-shadow: var(--ui-shadow-dialog);
   gap: 10px;
   margin: 74px 16px 16px 0;
   max-height: calc(100dvh - 90px);
@@ -266,14 +295,14 @@
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-tabs {
-  background: #11151c;
-  border-bottom-color: rgba(255, 255, 255, 0.1);
+  background: var(--preview-panel-bg);
+  border-bottom-color: var(--preview-border-subtle);
   gap: 20px;
   min-height: 48px;
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-tabs button {
-  color: #98a4b6;
+  color: var(--preview-subtle);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
   line-height: max(1.5em, 48px);
@@ -285,7 +314,7 @@
 .icedr-file-preview-dialog-media
   .icedr-preview-metadata-tabs
   button[data-active="true"] {
-  color: #f8fafc;
+  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media
@@ -300,7 +329,7 @@
 .icedr-file-preview-dialog-media .icedr-preview-version-card {
   background: transparent;
   border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--preview-border-subtle);
   border-radius: 0;
   box-shadow: none;
 }
@@ -308,7 +337,7 @@
 .icedr-file-preview-dialog-media .icedr-preview-metadata-card:hover,
 .icedr-file-preview-dialog-media .icedr-preview-tags-card:hover,
 .icedr-file-preview-dialog-media .icedr-preview-version-card:hover {
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: var(--preview-border-default);
   box-shadow: none;
   transform: none;
 }
@@ -324,38 +353,38 @@
 .icedr-file-preview-dialog-media .icedr-preview-metadata-title span,
 .icedr-file-preview-dialog-media .icedr-preview-version-heading strong,
 .icedr-file-preview-dialog-media .icedr-preview-tags-heading span {
-  color: #f1f5f9;
+  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-title strong,
 .icedr-file-preview-dialog-media .icedr-preview-version-copy span,
 .icedr-file-preview-dialog-media .icedr-preview-version-empty {
-  color: #8f9bad;
+  color: var(--preview-caption);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-row {
-  border-color: rgba(255, 255, 255, 0.07);
+  border-color: var(--preview-border-subtle);
   grid-template-columns: minmax(82px, 0.7fr) minmax(0, 1fr);
   min-height: 32px;
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-row span {
-  color: #8f9bad;
+  color: var(--preview-caption);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-row strong,
 .icedr-file-preview-dialog-media .icedr-preview-version-copy strong {
-  color: #e5eaf1;
+  color: var(--preview-ink-soft);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-tags-list span {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: var(--preview-chip-bg);
+  border-color: var(--preview-border-subtle);
+  color: var(--preview-tag-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-version-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--preview-hover-bg);
   transform: none;
 }
 
@@ -374,7 +403,7 @@
     right: 16px;
     top: 74px;
     width: min(340px, calc(100% - 32px));
-    z-index: 15;
+    z-index: var(--z-dropdown);
   }
 }
 

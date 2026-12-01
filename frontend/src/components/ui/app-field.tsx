@@ -37,9 +37,9 @@ export function AppField({
       isInvalid={invalid}
       isRequired={required}
       style={{
-        "--field-label-color": invalid ? palette.danger : palette.muted,
+        "--field-label-color": invalid ? (palette.dangerText ?? palette.danger) : palette.muted,
         "--field-description-color": palette.subtle,
-        "--field-error-color": palette.danger,
+        "--field-error-color": palette.dangerText ?? palette.danger,
       } as CSSProperties}
       validationBehavior="aria"
       variant="secondary"

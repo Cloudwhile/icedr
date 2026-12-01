@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useOptionalTranslations } from "@/i18n/react";
 import { LocalIcon } from "./app-icon";
 import { DownloadPreparationStatus } from "./download-preparation-status";
 import {
@@ -27,12 +28,15 @@ export function AppToastProvider() {
 }
 
 function AppToast({ toast }: { toast: AppToastSnapshot }) {
+  const t = useOptionalTranslations();
   const toastRef = useRef<HTMLDivElement | null>(null);
   const countdownRef = useRef<HTMLSpanElement | null>(null);
   const animationFrameRef = useRef(0);
   const startTimeoutRef = useRef(0);
   const phaseRef = useRef<"entering" | "visible" | "exiting" | "closed">("entering");
-  const countdownStartedAtRef = useRef(0);
+  const pausedRef = useRef(false);
+  const elapsedRef = useRef(0);
+  const lastFrameAtRef = useRef(0);
 
   const stopCountdown = useCallback(() => {
     window.clearTimeout(startTimeoutRef.current);
@@ -90,20 +94,26 @@ function AppToast({ toast }: { toast: AppToastSnapshot }) {
   useEffect(() => {
     const toastNode = toastRef.current;
     const duration = Math.max(toastMinimumLifetimeMs, toast.duration);
+    elapsedRef.current = 0;
 
     const startCountdown = () => {
       if (phaseRef.current !== "entering") return;
       setPhase("visible");
       writeProgress(1, "running");
-      countdownStartedAtRef.current = performance.now();
+      lastFrameAtRef.current = performance.now();
       const exitStartsAt = Math.max(0, duration - toastExitDurationMs);
 
       const tick = (now: number) => {
         if (phaseRef.current !== "visible" && phaseRef.current !== "exiting") return;
 
-        const elapsed = Math.max(0, now - countdownStartedAtRef.current);
+        const delta = Math.max(0, now - lastFrameAtRef.current);
+        lastFrameAtRef.current = now;
+        if (!pausedRef.current) {
+          elapsedRef.current += delta;
+        }
+        const elapsed = elapsedRef.current;
         const progress = Math.max(0, 1 - elapsed / duration);
-        writeProgress(progress, progress > 0 ? "running" : "done");
+        writeProgress(progress, progress > 0 ? (pausedRef.current ? "waiting" : "running") : "done");
 
         if (elapsed >= exitStartsAt && phaseRef.current === "visible") {
           setPhase("exiting");
@@ -130,13 +140,28 @@ function AppToast({ toast }: { toast: AppToastSnapshot }) {
     };
   }, [finishToast, setPhase, stopCountdown, toast.duration, writeProgress]);
 
+  const pauseCountdown = () => {
+    pausedRef.current = true;
+  };
+  const resumeCountdown = () => {
+    pausedRef.current = false;
+    lastFrameAtRef.current = performance.now();
+  };
+
   return (
     <div
       ref={toastRef}
-      aria-label={typeof toast.title === "string" ? toast.title : undefined}
       className="icedr-app-toast"
       data-phase="entering"
       data-variant={getToastVariant(toast.tone)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          resumeCountdown();
+        }
+      }}
+      onFocus={pauseCountdown}
+      onMouseEnter={pauseCountdown}
+      onMouseLeave={resumeCountdown}
       role={toast.tone === "error" || toast.tone === "warning" ? "alert" : "status"}
       style={{ viewTransitionName: "none" }}
     >
@@ -151,7 +176,7 @@ function AppToast({ toast }: { toast: AppToastSnapshot }) {
         </span>
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t("actions.close") ?? "Close"}
           className="icedr-app-toast-close"
           onClick={closeToast}
         >

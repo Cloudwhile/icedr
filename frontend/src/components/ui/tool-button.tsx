@@ -56,11 +56,19 @@ export function ToolButton({
   const descriptionId = useId();
   const unavailableReason = (disabled || isDisabled) ? disabledReason : undefined;
   const solid = visual === "solid";
-  const solidColor = tone === "danger" ? palette.danger : tone === "success" ? `color-mix(in srgb, ${palette.success} 92%, black)` : palette.primary;
-  const solidInk = tone === "danger" ? "var(--ui-on-danger)" : palette.onPrimary;
-  const solidHoverBg = tone === "danger" || tone === "success"
-    ? `color-mix(in srgb, ${solidColor} 88%, black)`
-    : palette.primaryHover;
+  const solidColor =
+    tone === "danger"
+      ? "var(--ui-danger-solid, #dc2626)"
+      : tone === "success"
+        ? "var(--ui-success-solid, #15803d)"
+        : palette.primary;
+  const solidInk = tone === "danger" ? "var(--ui-on-danger, #ffffff)" : palette.onPrimary;
+  const solidHoverBg =
+    tone === "danger"
+      ? "var(--ui-danger-solid-hover, #b91c1c)"
+      : tone === "success"
+        ? "var(--ui-success-solid-hover, #166534)"
+        : palette.primaryHover;
 
   return (
     <AppTooltip content={unavailableReason ? `${label}: ${unavailableReason}` : label} isDisabled={showLabel && !unavailableReason} palette={palette} placement={tooltipPlacement}>
