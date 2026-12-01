@@ -86,7 +86,7 @@ export function AuthCodePanel({
       data-invalid={invalid ? "true" : undefined}
       style={{
         "--auth-code-border": palette.hairline,
-        "--auth-code-focus": palette.focusRing,
+        "--auth-code-focus": palette.focusOutline ?? palette.primary,
         "--auth-code-ink": palette.ink,
         "--auth-code-muted": palette.subtle,
         "--auth-code-primary": palette.primaryHover,
@@ -157,6 +157,7 @@ export function AuthPasswordStrengthHint({
         aria-valuemin={0}
         aria-valuemax={4}
         aria-valuenow={strength.score}
+        aria-valuetext={`${t(strength.labelKey)} — ${t(strength.hintKey)}`}
         className="icedr-auth-password-meter"
         style={{
           "--auth-password-bar": strength.barColor,

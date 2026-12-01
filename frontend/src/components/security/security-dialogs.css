@@ -179,8 +179,4 @@
   .icedr-recovery-codes-list li:last-child {
     border-bottom: 0;
   }
-
-  .icedr-security-dialog-heading > div > span {
-    display: none;
-  }
 }

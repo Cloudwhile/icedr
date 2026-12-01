@@ -4,7 +4,7 @@ import { showAppToast } from "@/components/ui/app-toast-store";
 import { clearStoredAuthToken, getStoredAuthToken } from "@/lib/drive-api-client";
 import { createLoginRedirect } from "./auth-session-navigation";
 import { ApiErrorState } from "@/components/ui/app-error-boundary";
-import { usePathname, useRouter } from "@/compat/navigation";
+import { useRouter } from "@/compat/navigation";
 import type { Palette } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
 import {
@@ -26,7 +26,6 @@ export function AuthGate({
 }) {
   const t = useTranslations();
   const router = useRouter();
-  const pathname = usePathname();
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -40,7 +39,9 @@ export function AuthGate({
         const setup = await fetchSetupStatus();
         if (cancelled) return;
         if (setup.needsSetup) {
-          router.replace(`/setup?next=${encodeURIComponent(nextPath)}`);
+          router.replace(`/setup?next=${encodeURIComponent(nextPath)}`, {
+            bypassBlockers: true,
+          });
           return;
         }
       } catch (error) {
@@ -73,7 +74,9 @@ export function AuthGate({
           }
           clearStoredAuthToken();
           if (requestToken) showAppToast({ dedupeKey: "auth-session-expired", duration: 3600, title: t("errors.authExpired"), tone: "warning" });
-          router.replace(createLoginRedirect(nextPath));
+          router.replace(createLoginRedirect(nextPath), {
+            bypassBlockers: true,
+          });
           return;
         }
         setLoadError(getDriveApiErrorMessage(error, t, {
@@ -84,7 +87,7 @@ export function AuthGate({
     return () => {
       cancelled = true;
     };
-  }, [pathname, retryRevision, router, t]);
+  }, [retryRevision, router, t]);
 
   if (loadError) {
     return (

@@ -165,9 +165,12 @@ export function LegalConsentDialog({
           </ToolButton>
         </div>
         <div
+          aria-label={activePageLabel}
           className="icedr-legal-consent-document"
           onScroll={markReadIfAtBottom}
           ref={scrollRef}
+          role="region"
+          tabIndex={0}
         >
           <LegalDocumentColumns documentKey={activePage} palette={palette} />
         </div>

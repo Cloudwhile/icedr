@@ -126,7 +126,13 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
+}
+
+.icedr-legal-consent-document:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
 }
 
 .icedr-legal-consent-dialog > [data-slot="modal-footer"] {

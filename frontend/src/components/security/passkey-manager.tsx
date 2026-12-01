@@ -1,6 +1,6 @@
 "use client";
 
-import { startRegistration } from "@simplewebauthn/browser";
+import { startRegistration, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "@/compat/navigation";
 import { getIntlLocale, type Palette } from "@/features/file/model";
@@ -80,6 +80,10 @@ export function PasskeyManager({
   const [name, setName] = useState("");
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [pendingAction, setPendingAction] = useState<PasskeySensitiveAction | null>(null);
+  const [pendingOAuthStepUp, setPendingOAuthStepUp] = useState<{
+    action: PasskeySensitiveAction;
+    stepUp: AuthenticationStepUp;
+  } | null>(null);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [recoveryCodeSet, setRecoveryCodeSet] = useState<RecoveryCodeSet | null>(null);
   const [recoveryConfirmOpen, setRecoveryConfirmOpen] = useState(false);
@@ -124,6 +128,10 @@ export function PasskeyManager({
       cancelled = true;
     };
   }, [refresh]);
+
+  useEffect(() => () => {
+    WebAuthnAbortService.cancelCeremony();
+  }, []);
 
   const bindingState = getPasskeyBindingState(passkeys, loading, error);
   const defaultName = useMemo(
@@ -218,7 +226,13 @@ export function PasskeyManager({
       return;
     }
     void exchangeOAuthStepUpCode(oauthStepUpCode)
-      .then((stepUp) => completeSensitiveAction(action, stepUp))
+      .then((stepUp) => {
+        if (action.kind === "add-passkey") {
+          setPendingOAuthStepUp({ action, stepUp });
+          return;
+        }
+        return completeSensitiveAction(action, stepUp);
+      })
       .catch((exchangeError) => {
         clearPendingSecurityAction();
         setPendingAction(null);
@@ -617,6 +631,14 @@ export function PasskeyManager({
           </AppDialogBody>
           <AppDialogFooter>
             <ActionButton
+              disabled={Boolean(savingKey)}
+              onClick={() => setRegisterOpen(false)}
+              palette={palette}
+              type="button"
+            >
+              {t("actions.cancel")}
+            </ActionButton>
+            <ActionButton
               disabled={!name.trim()}
               icon={<LocalIcon name="key" size={16} />}
               palette={palette}
@@ -677,6 +699,14 @@ export function PasskeyManager({
             </label>
           </AppDialogBody>
           <AppDialogFooter>
+            <ActionButton
+              disabled={Boolean(savingKey)}
+              onClick={() => setRenameTarget(null)}
+              palette={palette}
+              type="button"
+            >
+              {t("actions.cancel")}
+            </ActionButton>
             <ActionButton
               disabled={!renameValue.trim()}
               icon={<LocalIcon name="tick" size={16} />}
@@ -747,6 +777,73 @@ export function PasskeyManager({
         palette={palette}
         purpose={getSensitiveActionPurpose(pendingAction, t)}
       />
+
+      <AppDialogShell
+        className="drive-passkey-dialog"
+        onOpenChange={(open) => {
+          if (!open) {
+            clearPendingSecurityAction();
+            setPendingOAuthStepUp(null);
+          }
+        }}
+        open={Boolean(pendingOAuthStepUp)}
+        palette={palette}
+        size="sm"
+      >
+        <AppDialogHeader>
+          <div className="drive-passkey-dialog-heading">
+            <LocalIcon name="key" size={18} />
+            <AppDialogTitle>{t("settings.passkeyAdd")}</AppDialogTitle>
+          </div>
+          <ToolButton
+            disabled={Boolean(savingKey)}
+            label={t("actions.close")}
+            onClick={() => {
+              clearPendingSecurityAction();
+              setPendingOAuthStepUp(null);
+            }}
+            palette={palette}
+          >
+            <LocalIcon name="cross" size={16} />
+          </ToolButton>
+        </AppDialogHeader>
+        <AppDialogBody>
+          <p className="drive-passkey-dialog-copy">
+            {t("settings.passkeyAddDescription")}
+          </p>
+        </AppDialogBody>
+        <AppDialogFooter>
+          <ActionButton
+            disabled={Boolean(savingKey)}
+            onClick={() => {
+              clearPendingSecurityAction();
+              setPendingOAuthStepUp(null);
+            }}
+            palette={palette}
+            type="button"
+          >
+            {t("actions.cancel")}
+          </ActionButton>
+          <ActionButton
+            icon={<LocalIcon name="key" size={16} />}
+            isPending={Boolean(
+              pendingOAuthStepUp &&
+                savingKey === getSensitiveActionKey(pendingOAuthStepUp.action),
+            )}
+            onClick={() => {
+              if (!pendingOAuthStepUp) return;
+              const next = pendingOAuthStepUp;
+              setPendingOAuthStepUp(null);
+              void completeSensitiveAction(next.action, next.stepUp);
+            }}
+            palette={palette}
+            tone="primary"
+            type="button"
+          >
+            {t("settings.passkeyContinue")}
+          </ActionButton>
+        </AppDialogFooter>
+      </AppDialogShell>
 
       <RecoveryCodesDialog
         codeSet={recoveryCodeSet}

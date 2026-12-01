@@ -48,7 +48,7 @@ export function AuthCodeInput({
       aria-label={ariaLabel}
       autoComplete="one-time-code"
       className="icedr-auth-otp"
-      inputMode="numeric"
+      inputMode={digitsOnly ? "numeric" : "text"}
       isDisabled={busy}
       isInvalid={invalid}
       maxLength={codeLength}

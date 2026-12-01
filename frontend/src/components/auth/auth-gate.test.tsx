@@ -84,6 +84,7 @@ describe("AuthGate session expiry coordination", () => {
     });
     expect(replaceRoute).toHaveBeenCalledWith(
       "/login?next=%2Fadmin%2Faudit%3Fcursor%3Dnext%23events",
+      { bypassBlockers: true },
     );
     expect(getStoredAuthToken()).toBeNull();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
@@ -97,7 +98,7 @@ describe("AuthGate session expiry coordination", () => {
 
     render(<RootI18nProvider><AuthGate palette={palettes.light}><p>Protected content</p></AuthGate></RootI18nProvider>);
 
-    await waitFor(() => expect(replaceRoute).toHaveBeenCalledWith("/login?next=%2Fadmin%2Faudit%3Fcursor%3Dnext%23events"));
+    await waitFor(() => expect(replaceRoute).toHaveBeenCalledWith("/login?next=%2Fadmin%2Faudit%3Fcursor%3Dnext%23events", { bypassBlockers: true }));
     expect(getStoredAuthToken()).toBeNull();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
@@ -142,6 +143,7 @@ describe("AuthGate session expiry coordination", () => {
     });
     expect(replaceRoute).toHaveBeenCalledWith(
       "/setup?next=%2Fadmin%2Faudit%3Fcursor%3Dnext%23events",
+      { bypassBlockers: true },
     );
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
@@ -230,6 +232,7 @@ describe("AuthGate session expiry coordination", () => {
     expect(replaceRoute).toHaveBeenCalledOnce();
     expect(replaceRoute).toHaveBeenCalledWith(
       "/login?next=%2Fadmin%2Faudit%3Fcursor%3Dnext%23events",
+      { bypassBlockers: true },
     );
   });
 });

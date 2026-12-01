@@ -121,11 +121,13 @@ function SetupPage({
   const [database, setDatabase] = useState<DatabaseProfile>(emptySetupDatabase);
   const [databaseMode, setDatabaseMode] = useState<DatabaseSetupMode>("sqlite");
   const [remoteDatabase, setRemoteDatabase] = useState(emptyRemoteSetupDatabase);
+  const [remoteDatabasePortDraft, setRemoteDatabasePortDraft] = useState<string | null>(null);
   const [remoteDatabaseTouched, setRemoteDatabaseTouched] = useState(false);
   const [site, setSite] = useState<PublicSiteSettings>(defaultPublicSiteSettings);
   const [oauth, setOAuth] = useState<OAuthSettings>(defaultSetupOAuth);
   const [oauthSecret, setOAuthSecret] = useState("");
   const [mail, setMail] = useState<MailSettings>(defaultSetupMailSettings);
+  const [mailPortDraft, setMailPortDraft] = useState<string | null>(null);
   const [mailPassword, setMailPassword] = useState("");
   const [mailTestEmail, setMailTestEmail] = useState("");
   const [mailTestEmailTouched, setMailTestEmailTouched] = useState(false);
@@ -609,12 +611,21 @@ function SetupPage({
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databasePort")} palette={palette}>
-                    <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={String(remoteDatabase.port)} onChange={event => {
+                    <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={remoteDatabasePortDraft ?? String(remoteDatabase.port)} onBlur={() => {
+                      if (remoteDatabasePortDraft === null) return;
+                      const parsed = Number(remoteDatabasePortDraft);
+                      if (remoteDatabasePortDraft.trim() && Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+                        setRemoteDatabase(value => ({ ...value, port: parsed }));
+                      }
+                      setRemoteDatabasePortDraft(null);
+                    }} onChange={event => {
                       setRemoteDatabaseTouched(true);
-                      setRemoteDatabase(value => ({
-                  ...value,
-                  port: Math.max(1, Number(event.target.value.replace(/\D/g, "")) || 5432)
-                }));
+                      const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
+                      setRemoteDatabasePortDraft(digits);
+                      const parsed = Number(digits);
+                      if (digits && Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+                        setRemoteDatabase(value => ({ ...value, port: parsed }));
+                      }
                     }} />
                   </AuthField>
                   <AuthField label={t("setup.databaseName")} palette={palette}>
@@ -667,7 +678,7 @@ function SetupPage({
                 }))} />
                   </AuthField>
                 </div>
-                <AuthField errorText={adminPasswordInvalid ? t("auth.passwordLengthInvalid") : undefined} invalid={adminPasswordInvalid} label={t("auth.password")} palette={palette} required>
+                <AuthField errorText={adminPasswordInvalid ? t("auth.passwordLengthInvalid") : undefined} helperText={t("auth.passwordLengthInvalid")} invalid={adminPasswordInvalid} label={t("auth.password")} palette={palette} required>
                   <AuthInput autoComplete="new-password" invalid={adminPasswordInvalid} maxLength={128} name="password" palette={palette} type="password" value={admin.password} onBlur={() => { if (admin.password) markFieldTouched("admin.password"); }} onChange={event => setAdmin(value => ({
                 ...value,
                 password: event.target.value
@@ -785,11 +796,21 @@ function SetupPage({
                 }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpPort")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={String(mail.port)} onChange={event => setMail(value => ({
-                  ...value,
-                  port: Math.max(1, Number(event.target.value.replace(/\D/g, "")) || 1),
-                  verifiedAt: null
-                }))} />
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={mailPortDraft ?? String(mail.port)} onBlur={() => {
+                        if (mailPortDraft === null) return;
+                        const parsed = Number(mailPortDraft);
+                        if (mailPortDraft.trim() && Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+                          setMail(value => ({ ...value, port: parsed, verifiedAt: null }));
+                        }
+                        setMailPortDraft(null);
+                      }} onChange={event => {
+                        const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
+                        setMailPortDraft(digits);
+                        const parsed = Number(digits);
+                        if (digits && Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+                          setMail(value => ({ ...value, port: parsed, verifiedAt: null }));
+                        }
+                      }} />
                     </AuthField>
                     <AuthField label={t("setup.smtpUsername")} palette={palette} required>
                       <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={mail.username} onChange={event => setMail(value => ({
@@ -938,7 +959,7 @@ function SetupPage({
                     </div>
                   </div>
                 </div>
-                <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={updateLogo} style={{
+                <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={updateLogo} style={{
               display: "none"
             }} />
               </SetupSection> : null}

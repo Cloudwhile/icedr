@@ -1,7 +1,7 @@
 "use client";
 
-import { startAuthentication } from "@simplewebauthn/browser";
-import { useId, useMemo, useState } from "react";
+import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Palette } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
 import {
@@ -55,6 +55,16 @@ export function SecurityReauthDialog({
 }) {
   const t = useTranslations();
   const titleId = useId();
+  const errorId = useId();
+
+  useEffect(() => {
+    if (!open) {
+      WebAuthnAbortService.cancelCeremony();
+    }
+    return () => {
+      WebAuthnAbortService.cancelCeremony();
+    };
+  }, [open]);
   const availableMethods = useMemo(
     () => getAvailableMethods(methods),
     [methods],
@@ -219,8 +229,10 @@ export function SecurityReauthDialog({
                 <label className="icedr-security-dialog-field">
                   <span>{t("auth.password")}</span>
                   <AppInput
+                    aria-describedby={error ? errorId : undefined}
                     autoComplete="current-password"
                     autoFocus
+                    invalid={Boolean(error)}
                     maxLength={128}
                     onChange={(event) => {
                       setPassword(event.target.value);
@@ -243,10 +255,12 @@ export function SecurityReauthDialog({
                 <label className="icedr-security-dialog-field">
                   <span>{t("auth.recoveryCode")}</span>
                   <AppInput
+                    aria-describedby={error ? errorId : undefined}
                     autoCapitalize="characters"
                     autoComplete="one-time-code"
                     autoCorrect="off"
                     autoFocus
+                    invalid={Boolean(error)}
                     maxLength={32}
                     onChange={(event) => {
                       setRecoveryCode(formatRecoveryCode(event.target.value));
@@ -288,13 +302,24 @@ export function SecurityReauthDialog({
             </div>
           )}
           {error ? (
-            <div className="icedr-security-dialog-error" role="alert">
+            <div className="icedr-security-dialog-error" id={errorId} role="alert">
               <LocalIcon name="exclamation" size={15} />
               <span>{error}</span>
             </div>
           ) : null}
         </AppDialogBody>
         <AppDialogFooter>
+          <ToolButton
+            disabled={busy}
+            label={t("actions.cancel")}
+            onClick={close}
+            palette={palette}
+            showLabel
+            type="button"
+            visual="surface"
+          >
+            <LocalIcon name="cross" size={16} />
+          </ToolButton>
           <ToolButton
             disabled={submitDisabled}
             isPending={busy}

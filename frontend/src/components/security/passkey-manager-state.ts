@@ -3,6 +3,11 @@ import type {
   PasskeyRecord,
 } from "@/lib/drive-api";
 import { getStoredAuthToken } from "@/lib/drive-api-client";
+import {
+  safeGetSessionStorage,
+  safeRemoveSessionStorage,
+  safeSetSessionStorage,
+} from "@/lib/safe-storage";
 
 const pendingSecurityActionStorageKey = "icedr.security.pending-action";
 
@@ -31,8 +36,7 @@ export function passkeyRemovalViolatesPolicy(
 }
 
 export function storePendingSecurityAction(action: PasskeySensitiveAction) {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.setItem(
+  safeSetSessionStorage(
     pendingSecurityActionStorageKey,
     JSON.stringify({
       action,
@@ -43,9 +47,8 @@ export function storePendingSecurityAction(action: PasskeySensitiveAction) {
 }
 
 export function readPendingSecurityAction(): PasskeySensitiveAction | null {
-  if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(pendingSecurityActionStorageKey);
+    const raw = safeGetSessionStorage(pendingSecurityActionStorageKey);
     if (!raw) return null;
     const stored = JSON.parse(raw) as {
       action?: unknown;
@@ -68,12 +71,7 @@ export function readPendingSecurityAction(): PasskeySensitiveAction | null {
 }
 
 export function clearPendingSecurityAction() {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(pendingSecurityActionStorageKey);
-  } catch {
-    return;
-  }
+  safeRemoveSessionStorage(pendingSecurityActionStorageKey);
 }
 
 export function parsePendingSecurityAction(

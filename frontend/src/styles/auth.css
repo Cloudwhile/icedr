@@ -150,15 +150,15 @@
   /* Preserve this fixed display/counter size to avoid changing its layout. */
   font-size: 28px;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 36px);
+  line-height: 1.25;
   margin: 0;
 }
 
 .icedr-auth-form-heading p {
   color: var(--ui-text-tertiary);
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 20px);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.5;
   margin: 9px auto 0;
   max-width: 360px;
 }

@@ -26,7 +26,7 @@ export function LegalFooter({
     color: palette.subtle,
     display: "inline-flex",
     fontSize: "var(--text-ui-xs)",
-    fontWeight: "var(--font-weight-semibold)",
+    fontWeight: "var(--font-weight-medium)",
     lineHeight: 1.5,
     minHeight: "28px",
     paddingInline: "2px",

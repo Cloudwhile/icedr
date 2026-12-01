@@ -8,7 +8,7 @@ import { useTranslations } from "@/i18n/react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Locale, type Palette, type ThemeMode } from "@/features/file/model";
 import { clearStoredAuthToken, confirmPasswordReset, defaultPublicSiteSettings, DriveApiError, exchangeOAuthCode, fetchAuthSettings, fetchCurrentUser, fetchIdentityConfig, fetchPublicSiteSettings, fetchSetupStatus, loginLocalUser, logoutLocalUser, registerLocalUser, requestPasswordReset, resolvePublicSiteName, startOAuthLogin, createPasskeyAuthenticationOptions, verifyPasskeyAuthentication, verifyPasswordReset, setStoredAuthToken, type AuthUser, type AuthSettings, type OAuthPublicProvider, type PublicSiteSettings } from "@/lib/drive-api";
-import { browserSupportsWebAuthn, browserSupportsWebAuthnAutofill, startAuthentication } from "@simplewebauthn/browser";
+import { browserSupportsWebAuthn, browserSupportsWebAuthnAutofill, startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { AuthField, AuthInput, AuthPrimaryButton, AuthStatusNotice, type AuthNoticeStatus } from "./auth-form-primitives";
 import { normalizeAuthCodeValue } from "@/components/auth/auth-code-utils";
 import { AuthCodePanel, AuthCurrentUserRow, AuthFormTitleBlock, AuthPasswordStrengthHint } from "@/components/auth/auth-page-parts";
@@ -215,6 +215,7 @@ function AuthPage({
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      WebAuthnAbortService.cancelCeremony();
     };
   }, [authSettings, currentUser, finishSession, mode, oauthCode]);
   useEffect(() => {
@@ -593,7 +594,7 @@ function AuthPage({
     "--auth-accent-hover": palette.primaryHover,
     "--auth-on-accent": palette.onPrimary,
     "--auth-accent-soft": palette.selected,
-    "--auth-focus": palette.focusRing,
+    "--auth-focus": palette.focusOutline ?? palette.primary,
     "--auth-danger": palette.danger,
     "--auth-shadow-card": palette.shadowCard,
     "--auth-shadow-popover": palette.shadowPopover,
@@ -783,7 +784,7 @@ function AuthFormCard({
                     </div> : null}
 
                   {showsPasswordFields ? <div data-auth-form-row>
-                      <AuthField errorText={fieldErrors.password ? t(fieldErrors.password) : undefined} invalid={Boolean(fieldErrors.password)} label={t("auth.password")} palette={palette} required>
+                      <AuthField errorText={fieldErrors.password ? t(fieldErrors.password) : undefined} helperText={mode !== "login" ? t("auth.passwordLengthInvalid") : undefined} invalid={Boolean(fieldErrors.password)} label={t("auth.password")} palette={palette} required>
                         <AuthInput invalid={Boolean(fieldErrors.password)} maxLength={128} name="password" type="password" value={password} onBlur={() => onFieldBlur("password")} onChange={event => onPasswordChange(event.target.value)} palette={palette} autoComplete={mode === "login" ? "current-password" : "new-password"} />
                         {mode === "register" ? <AuthPasswordStrengthHint palette={palette} password={password} /> : null}
                       </AuthField>

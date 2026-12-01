@@ -38,7 +38,7 @@ export function AuthSessionCoordinator() {
             tone: "warning",
           });
         }
-        router.replace(createLoginRedirect(source));
+        router.replace(createLoginRedirect(source), { bypassBlockers: true });
       }),
     [router, t],
   );
