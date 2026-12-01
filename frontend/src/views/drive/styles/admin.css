@@ -438,7 +438,7 @@
   /* Preserve this fixed display/counter size to avoid changing its layout. */
   font-size: 26px;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 31px);
+  line-height: 1.25;
   margin: 0;
 }
 
@@ -446,8 +446,8 @@
   color: var(--drive-ui-muted);
   display: block;
   font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  line-height: max(1.5em, 18px);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.5;
   margin-top: 5px;
 }
 
@@ -601,8 +601,9 @@ button.admin-overview-stat-card:hover {
   color: var(--drive-ui-ink);
   /* Preserve this fixed display/counter size to avoid changing its layout. */
   font-size: 22px;
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 28px);
+  line-height: 1.25;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -657,9 +658,11 @@ button.admin-overview-stat-card:hover {
   color: var(--drive-ui-blue-600);
 }
 
+.admin-overview-card-header h2,
 .admin-overview-card-header strong {
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

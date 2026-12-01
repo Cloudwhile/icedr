@@ -41,7 +41,7 @@ export function UnsavedSettingsBanner({ dirty, sections, dirtySections, onDiscar
         <ToolButton showLabel disabled={pending || !dirty} label={t("admin.discardAllChanges")} onClick={onDiscard} palette={palette} visual="surface">
           <LocalIcon name="undo" size={17} />
         </ToolButton>
-        <ToolButton showLabel disabled={pending || !dirty} isPending={pending} label={t("admin.saveAllChanges")} onClick={() => void onSave().catch(() => undefined)} palette={palette} tone="accent" visual="solid">
+        <ToolButton showLabel disabled={pending || !dirty} isPending={pending} label={t("admin.saveAllChanges")} onClick={() => void onSave().catch(() => undefined)} palette={palette} tone="accent" visual="surface">
           <LocalIcon name="tick" size={17} />
         </ToolButton>
       </div>

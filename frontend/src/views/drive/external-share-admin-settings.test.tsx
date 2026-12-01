@@ -24,9 +24,14 @@ const translationMocks = vi.hoisted(() => ({
 vi.mock("@/lib/drive-api", () => driveApi);
 
 vi.mock("@heroui/react", () => ({
-  TextArea: (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
-    <textarea {...props} />
-  ),
+  TextArea: ({
+    fullWidth: _fullWidth,
+    variant: _variant,
+    ...props
+  }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+    fullWidth?: boolean;
+    variant?: string;
+  }) => <textarea {...props} />,
 }));
 
 vi.mock("@/components/ui/motion", () => ({

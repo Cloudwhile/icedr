@@ -24,14 +24,14 @@ import {
   type AppToastTone,
 } from "@/components/ui/app-toast-store";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
-import type { Palette } from "@/features/file/model";
+import { getIntlLocale, type Locale, type Palette } from "@/features/file/model";
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
 import { validatePasskeySettingsInput } from "@/features/auth/passkey-settings-validation";
 import {
   validateMailSettingsDraft,
   validateObjectStorageDraft,
 } from "@/features/settings/connection-input-validation";
-import { useTranslations } from "@/i18n/react";
+import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import {
   defaultPublicSiteSettings,
   fetchAuthSettings,
@@ -162,7 +162,7 @@ function mailInputFromSettings(
     username: settings.username,
     ...(password ? { password } : {}),
     ...(settings.fromEmail.trim() ? { fromEmail: settings.fromEmail } : {}),
-    ...(settings.replyTo.trim() ? { replyTo: settings.replyTo } : {}),
+    replyTo: settings.replyTo.trim(),
   };
 }
 
@@ -190,6 +190,8 @@ export function DriveSystemPlatformSettings({
   storageSettings,
 }: DriveSystemPlatformSettingsProps) {
   const t = useTranslations();
+  const locale = useLocale();
+  const timeZone = useTimeZone();
   const unsavedBadgeId = useId();
   const siteNameId = useId();
   const minAuthMethodsId = useId();
@@ -281,7 +283,10 @@ export function DriveSystemPlatformSettings({
     ? validatePasskeySettingsInput(passkey)
     : null;
   const mailDirty =
-    settingChanged(savedMail, mail) || Boolean(mailPassword.trim());
+    settingChanged(
+      mailInputFromSettings(savedMail),
+      mailInputFromSettings(mail),
+    ) || Boolean(mailPassword.trim());
   const mailValidation = validateMailSettingsDraft(mail, mailPassword);
   const storageDirty =
     storageSettings.distributedStorageEnabled !== storageChoice ||
@@ -386,15 +391,11 @@ export function DriveSystemPlatformSettings({
       fetchSiteSettings(),
     ]);
     if (authResult.status === "fulfilled") {
-      setAuth(authResult.value);
       setSavedAuth(authResult.value);
     }
     if (siteResult.status === "fulfilled") {
-      setPasskey(siteResult.value.passkey);
       setSavedPasskey(siteResult.value.passkey);
     }
-    setPasskeyTouched(initialPasskeyTouched);
-    setPasskeySubmitAttempted(false);
   }, []);
 
   const saveAuthPolicy = useCallback(async () => {
@@ -748,7 +749,7 @@ export function DriveSystemPlatformSettings({
               </div>
               <input
                 ref={logoInputRef}
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                accept="image/png,image/jpeg,image/webp"
                 onChange={updateLogo}
                 style={{ display: "none" }}
                 type="file"
@@ -922,7 +923,7 @@ export function DriveSystemPlatformSettings({
                 />
                 <SettingsFact
                   label={t("settings.lastUpdated")}
-                  value={formatSystemDate(auth.updatedAt)}
+                  value={formatSystemDate(auth.updatedAt, locale, timeZone)}
                 />
               </div>
             </form>
@@ -1107,12 +1108,13 @@ export function DriveSystemPlatformSettings({
   );
 }
 
-function formatSystemDate(value: string) {
+function formatSystemDate(value: string, locale: Locale, timeZone?: string) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime()) || date.getTime() <= 0)
     return "--";
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }

@@ -306,14 +306,19 @@ export function ExternalShareAdminSettingsPanel({
     setUndoActions((current) => ({ ...current, [key]: action }));
   };
 
-  const applyWorkspaceForm = (settings: WorkspaceShareForm) => {
+  const applyWorkspaceForm = (
+    settings: WorkspaceShareForm,
+    preserveDomainDraft = false,
+  ) => {
     setAnonymousPolicy(settings.anonymousAccess);
-    setEmailRule(settings.emailRule);
     setAllowPermanent(settings.allowPermanent);
     setAudit(settings.audit);
     setDefaultExpiresDays(String(settings.defaultExpiresDays));
     setMaxExpiresDays(String(settings.maxExpiresDays));
-    setDomains(settings.allowedDomains.join("\n"));
+    if (!preserveDomainDraft) {
+      setEmailRule(settings.emailRule);
+      setDomains(settings.allowedDomains.join("\n"));
+    }
   };
 
   const currentWorkspaceForm = (
@@ -335,15 +340,16 @@ export function ExternalShareAdminSettingsPanel({
     previous: WorkspaceShareForm,
     recordUndo = true,
   ) => {
+    const preserveDomainDraft = key !== "emailRule";
     if (saving || !workspaceId || !settingChanged(previous, next)) return;
-    applyWorkspaceForm(next);
+    applyWorkspaceForm(next, preserveDomainDraft);
     setSaving(true);
     void updateWorkspaceShareSettings(workspaceId, next)
       .then((settings) => {
         const saved = workspaceSettingsToForm(settings);
         savedWorkspaceRef.current = saved;
         setSavedWorkspaceSnapshot(saved);
-        applyWorkspaceForm(saved);
+        applyWorkspaceForm(saved, preserveDomainDraft);
         if (recordUndo)
           setUndoAction(key, () =>
             saveWorkspaceForm(key, previous, saved, false),
@@ -352,7 +358,7 @@ export function ExternalShareAdminSettingsPanel({
         showToast(t("admin.saved"), "success");
       })
       .catch(() => {
-        applyWorkspaceForm(previous);
+        applyWorkspaceForm(previous, preserveDomainDraft);
         showToast(t("admin.saveFailed"), "error");
       })
       .finally(() => setSaving(false));
@@ -363,7 +369,10 @@ export function ExternalShareAdminSettingsPanel({
     overrides: Partial<WorkspaceShareForm> = {},
   ) => {
     const previous = savedWorkspaceRef.current ?? currentWorkspaceForm();
-    const next = currentWorkspaceForm(overrides);
+    const next: WorkspaceShareForm = {
+      ...previous,
+      ...overrides,
+    };
     saveWorkspaceForm(key, next, previous);
   };
 
@@ -692,14 +701,22 @@ export function ExternalShareAdminSettingsPanel({
                 inputMode="numeric"
                 palette={palette}
                 value={defaultExpiresDays}
-                onBlur={() =>
+                onBlur={() => {
+                  const parsed = Number(defaultExpiresDays);
+                  if (
+                    !defaultExpiresDays.trim() ||
+                    !Number.isSafeInteger(parsed) ||
+                    parsed < 1
+                  ) {
+                    setDefaultExpiresDays(
+                      String(savedWorkspaceRef.current?.defaultExpiresDays ?? 7),
+                    );
+                    return;
+                  }
                   commitWorkspaceForm("defaultExpiresDays", {
-                    defaultExpiresDays: Math.max(
-                      1,
-                      Number(defaultExpiresDays) || 1,
-                    ),
-                  })
-                }
+                    defaultExpiresDays: parsed,
+                  });
+                }}
                 onChange={(event) =>
                   setDefaultExpiresDays(event.target.value.replace(/\D/g, ""))
                 }
@@ -730,11 +747,22 @@ export function ExternalShareAdminSettingsPanel({
                 inputMode="numeric"
                 palette={palette}
                 value={maxExpiresDays}
-                onBlur={() =>
+                onBlur={() => {
+                  const parsed = Number(maxExpiresDays);
+                  if (
+                    !maxExpiresDays.trim() ||
+                    !Number.isSafeInteger(parsed) ||
+                    parsed < 1
+                  ) {
+                    setMaxExpiresDays(
+                      String(savedWorkspaceRef.current?.maxExpiresDays ?? 30),
+                    );
+                    return;
+                  }
                   commitWorkspaceForm("maxExpiresDays", {
-                    maxExpiresDays: Math.max(1, Number(maxExpiresDays) || 1),
-                  })
-                }
+                    maxExpiresDays: parsed,
+                  });
+                }}
                 onChange={(event) =>
                   setMaxExpiresDays(event.target.value.replace(/\D/g, ""))
                 }

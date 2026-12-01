@@ -79,12 +79,6 @@ export function AdminStorageIntegrityPanel({
     targetState.scopeKey === integrityScopeKey
       ? targetState.target
       : emptyIntegrityTarget;
-  const [confirmation, setConfirmation] = useState({
-    checked: false,
-    scopeKey: integrityScopeKey,
-  });
-  const confirmAll =
-    confirmation.scopeKey === integrityScopeKey && confirmation.checked;
   const globalRun = integrityScope.kind === "all";
 
   const formInput = useMemo<CreateStorageIntegrityTaskInput>(
@@ -113,8 +107,7 @@ export function AdminStorageIntegrityPanel({
     ],
   );
 
-  const startDisabled =
-    controller.operationPending || (globalRun && !confirmAll);
+  const startDisabled = controller.operationPending;
   const progressMax = Math.max(controller.task?.progress.total ?? 0, 1);
   const progressValue = Math.min(
     controller.task?.progress.processed ?? 0,
@@ -174,6 +167,7 @@ export function AdminStorageIntegrityPanel({
         <div
           className="admin-integrity-summary"
           aria-label={t("storageIntegrity.summary")}
+          role="region"
         >
           <SummaryMetric
             count={controller.summary?.counts.unknown}
@@ -241,9 +235,9 @@ export function AdminStorageIntegrityPanel({
               <LocalIcon name="play" size={17} />
             </span>
             <div>
-              <h3 id="integrity-run-heading">
+              <h2 id="integrity-run-heading">
                 {t("storageIntegrity.newTask")}
-              </h3>
+              </h2>
               <p>{t("storageIntegrity.newTaskHint")}</p>
             </div>
           </div>
@@ -326,35 +320,14 @@ export function AdminStorageIntegrityPanel({
               className="admin-integrity-submit"
               data-scope={globalRun ? "global" : "workspace"}
             >
-              {globalRun ? (
-                <label className="admin-integrity-confirm">
-                  <input
-                    aria-label={t("storageIntegrity.confirmAll")}
-                    checked={confirmAll}
-                    onChange={(event) =>
-                      setConfirmation({
-                        checked: event.target.checked,
-                        scopeKey: integrityScopeKey,
-                      })
-                    }
-                    type="checkbox"
-                  />
-                  <LocalIcon name="info" size={16} />
-                  <span>{t("storageIntegrity.confirmAll")}</span>
-                </label>
-              ) : (
-                <span className="admin-integrity-scope-note">
-                  {t("storageIntegrity.workspaceRun")}
-                </span>
-              )}
+              <span className="admin-integrity-scope-note">
+                {globalRun
+                  ? t("storageIntegrity.confirmAll")
+                  : t("storageIntegrity.workspaceRun")}
+              </span>
               <ToolButton
                 showLabel
                 disabled={startDisabled}
-                disabledReason={
-                  globalRun && !confirmAll
-                    ? t("storageIntegrity.confirmAll")
-                    : undefined
-                }
                 isPending={controller.operationPending}
                 label={t("storageIntegrity.start")}
                 palette={palette}
@@ -377,9 +350,9 @@ export function AdminStorageIntegrityPanel({
               <LocalIcon name="file_check" size={17} />
             </span>
             <div>
-              <h3 id="integrity-current-heading">
+              <h2 id="integrity-current-heading">
                 {t("storageIntegrity.currentTask")}
-              </h3>
+              </h2>
               <p>{t("storageIntegrity.currentTaskHint")}</p>
             </div>
             {controller.task && canRetry(controller.task) ? (
@@ -432,9 +405,9 @@ export function AdminStorageIntegrityPanel({
               <LocalIcon name="search" size={17} />
             </span>
             <div>
-              <h3 id="integrity-results-heading">
+              <h2 id="integrity-results-heading">
                 {t("storageIntegrity.findings")}
-              </h3>
+              </h2>
               <p>{t("storageIntegrity.findingsHint")}</p>
             </div>
             <AppSelect
@@ -486,9 +459,9 @@ export function AdminStorageIntegrityPanel({
               <LocalIcon name="time" size={17} />
             </span>
             <div>
-              <h3 id="integrity-history-heading">
+              <h2 id="integrity-history-heading">
                 {t("storageIntegrity.history")}
-              </h3>
+              </h2>
               <p>{t("storageIntegrity.historyHint")}</p>
             </div>
           </div>

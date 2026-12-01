@@ -65,32 +65,38 @@ export function AdminOverviewDashboard({
   workspaces,
 }: AdminOverviewDashboardProps) {
   const t = useTranslations();
+  const resolvedData =
+    data && data.window && data.storage && data.audit ? data : null;
+  const resolvedHealth =
+    health && typeof health.status === "string" && Array.isArray(health.checks)
+      ? health
+      : null;
   const formatter = useMemo(
     () => new Intl.NumberFormat(getIntlLocale(locale)),
     [locale],
   );
-  const trend = useMemo(() => buildTrend(data, locale), [data, locale]);
+  const trend = useMemo(() => buildTrend(resolvedData, locale), [resolvedData, locale]);
   const trendOption = useMemo(
     () => buildTrendOption(trend, palette, t),
     [palette, t, trend],
   );
   const distribution = useMemo(
-    () => buildAuditDistribution(data, formatter, t),
-    [data, formatter, t],
+    () => buildAuditDistribution(resolvedData, formatter, t),
+    [resolvedData, formatter, t],
   );
   const distributionOption = useMemo(
     () => buildDistributionOption(distribution, formatter, palette),
     [distribution, formatter, palette],
   );
   const storageRows = useMemo(
-    () => buildStorageRows(data, locale, t),
-    [data, locale, t],
+    () => buildStorageRows(resolvedData, locale, t),
+    [resolvedData, locale, t],
   );
-  const displayedScope = data?.scope ?? scope;
+  const displayedScope = resolvedData?.scope ?? scope;
   const scopeLabel = formatScope(displayedScope, workspaces, t);
-  const updatedAt = data?.generatedAt ?? lastSuccessfulAt;
-  const windowLabel = data
-    ? formatWindow(data.window.from, data.window.to, locale, timeZone)
+  const updatedAt = resolvedData?.generatedAt ?? lastSuccessfulAt;
+  const windowLabel = resolvedData
+    ? formatWindow(resolvedData.window.from, resolvedData.window.to, locale, timeZone)
     : "--";
   const hasTrend = trend.total.some((value) => value > 0);
   const distributionTotal = useMemo(
@@ -149,11 +155,11 @@ export function AdminOverviewDashboard({
     ),
     [distribution, distributionTotal, t],
   );
-  const auditWindowFilters = data
-    ? { createdFrom: data.window.from, createdTo: data.window.to }
+  const auditWindowFilters = resolvedData
+    ? { createdFrom: resolvedData.window.from, createdTo: resolvedData.window.to }
     : {};
 
-  if (initialLoading && !data) {
+  if (initialLoading && !resolvedData) {
     return (
       <div className="admin-loading-panel" aria-busy="true">
         <span>{t("app.loading")}</span>
@@ -203,17 +209,17 @@ export function AdminOverviewDashboard({
           label={t("admin.workspaceCount")}
           meta={scopeLabel}
           tone="primary"
-          value={data ? formatter.format(data.workspaceCount) : "--"}
+          value={resolvedData ? formatter.format(resolvedData.workspaceCount) : "--"}
         />
         <OverviewMetric
           icon="storage"
           label={t("settings.storageSpace")}
           meta={t("admin.fileCountValue", {
-            count: data ? formatter.format(data.storage.fileCount) : "--",
+            count: resolvedData ? formatter.format(resolvedData.storage.fileCount) : "--",
           })}
           onClick={onOpenStorage}
           tone="info"
-          value={data ? formatFileSize(data.storage.usedBytes, locale) : "--"}
+          value={resolvedData ? formatFileSize(resolvedData.storage.usedBytes, locale) : "--"}
         />
         <OverviewMetric
           icon="audit"
@@ -221,16 +227,16 @@ export function AdminOverviewDashboard({
           meta={windowLabel}
           onClick={() =>
             onOpenAudit(
-              data
+              resolvedData
                 ? {
-                    createdFrom: data.window.from,
-                    createdTo: data.window.to,
+                    createdFrom: resolvedData.window.from,
+                    createdTo: resolvedData.window.to,
                   }
                 : undefined,
             )
           }
           tone="secure"
-          value={data ? formatter.format(data.audit.total) : "--"}
+          value={resolvedData ? formatter.format(resolvedData.audit.total) : "--"}
         />
         <OverviewMetric
           icon="exclamation"
@@ -238,17 +244,17 @@ export function AdminOverviewDashboard({
           meta={windowLabel}
           onClick={() =>
             onOpenAudit(
-              data
+              resolvedData
                 ? {
-                    createdFrom: data.window.from,
-                    createdTo: data.window.to,
+                    createdFrom: resolvedData.window.from,
+                    createdTo: resolvedData.window.to,
                     result: "failed",
                   }
                 : { result: "failed" },
             )
           }
-          tone={data?.audit.failed ? "danger" : "success"}
-          value={data ? formatter.format(data.audit.failed) : "--"}
+          tone={resolvedData?.audit.failed ? "danger" : "success"}
+          value={resolvedData ? formatter.format(resolvedData.audit.failed) : "--"}
         />
       </div>
 
@@ -347,15 +353,15 @@ export function AdminOverviewDashboard({
         <div className="admin-system-list">
           <div className="admin-system-row">
             <span>{t("settings.runningStatus")}</span>
-            <strong data-tone={healthTone(health?.status)}>
-              {health ? t(`admin.healthStatus.${health.status}`) : "--"}
+            <strong data-tone={healthTone(resolvedHealth?.status)}>
+              {resolvedHealth ? t(`admin.healthStatus.${resolvedHealth.status}`) : "--"}
             </strong>
           </div>
-          {(health?.checks ?? []).slice(0, 5).map((check) => (
+          {(resolvedHealth?.checks ?? []).slice(0, 5).map((check) => (
             <div className="admin-system-row" key={check.id}>
               <span>{t(`admin.healthCheck.${check.id}`)}</span>
               <strong data-tone={healthTone(check.status)}>
-                {t(`admin.healthStatus.${check.status}`)} · {check.durationMs} ms
+                {t(`admin.healthStatus.${check.status}`)} · {t("admin.healthDuration", { duration: formatter.format(check.durationMs) })}
               </strong>
             </div>
           ))}
@@ -365,15 +371,15 @@ export function AdminOverviewDashboard({
       <section className="admin-overview-card admin-overview-activity">
         <OverviewHeader
           icon="lock_keyhole"
-          onAction={data?.audit.recentRiskEvents.length ? () =>
+          onAction={resolvedData?.audit.recentRiskEvents.length ? () =>
             onOpenAudit({ ...auditWindowFilters, result: "failed" })
           : undefined}
           palette={palette}
           title={t("admin.recentRiskActivity")}
         />
         <div className="admin-recent-activity-list">
-          {(data?.audit.recentRiskEvents ?? []).length > 0 ? (
-            data!.audit.recentRiskEvents.map((event) => (
+          {(resolvedData?.audit.recentRiskEvents ?? []).length > 0 ? (
+            resolvedData!.audit.recentRiskEvents.map((event) => (
               <button
                 className="admin-recent-activity-row"
                 data-tone="danger"
@@ -385,7 +391,7 @@ export function AdminOverviewDashboard({
                   <LocalIcon name="exclamation" size={14} />
                 </span>
                 <div className="admin-recent-activity-copy">
-                  <span className="icedr-truncate">{event.action}</span>
+                  <span className="icedr-truncate">{formatOverviewAuditAction(event.action, t)}</span>
                   <small className="admin-recent-activity-meta">
                     <span className="icedr-truncate">{event.target || event.id}</span>
                     <span className="icedr-truncate">{event.ipAddress ?? "--"}</span>
@@ -416,11 +422,11 @@ export function AdminOverviewDashboard({
         />
         <div className="admin-overview-context">
           <span>{scopeLabel}</span>
-          <span>{t("admin.generatedAtValue", { time: data ? formatDate(data.generatedAt, locale, timeZone) : "--" })}</span>
+          <span>{t("admin.generatedAtValue", { time: resolvedData ? formatDate(resolvedData.generatedAt, locale, timeZone) : "--" })}</span>
         </div>
         <div className="admin-storage-bars">
           <div className="admin-storage-total">
-            <strong>{data ? formatFileSize(data.storage.usedBytes, locale) : "--"}</strong>
+            <strong>{resolvedData ? formatFileSize(resolvedData.storage.usedBytes, locale) : "--"}</strong>
             <span>{t("settings.usedStorage")}</span>
           </div>
           <div className="admin-storage-breakdown-list">
@@ -477,7 +483,7 @@ function OverviewHeader({ icon, onAction, palette, title }: { icon: LocalIconNam
   const t = useTranslations();
   return (
     <header className="admin-overview-card-header">
-      <span><LocalIcon name={icon} size={15} /><strong>{title}</strong></span>
+      <span><LocalIcon name={icon} size={15} /><h2>{title}</h2></span>
       {onAction ? (
         <ToolButton label={t("links.viewDetails")} onClick={onAction} palette={palette}>
           <LocalIcon name="arrow_right" size={14} />
@@ -602,6 +608,15 @@ function formatDate(value: string, locale: Locale, timeZone: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat(getIntlLocale(locale), { dateStyle: "medium", timeStyle: "short", timeZone }).format(date);
+}
+
+function formatOverviewAuditAction(
+  action: string,
+  t: ReturnType<typeof useTranslations>,
+) {
+  const key = `audit.actions.${action}`;
+  const translated = t(key);
+  return translated === key ? action : translated;
 }
 
 function healthTone(status: AdminHealthStatus | undefined) {

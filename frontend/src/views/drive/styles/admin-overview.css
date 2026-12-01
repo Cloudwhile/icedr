@@ -193,7 +193,7 @@ button.admin-overview-stat-card:hover {
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
   grid-area: value;
-  line-height: max(1.5em, 29px);
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
@@ -269,10 +269,12 @@ button.admin-overview-stat-card:hover {
   width: 28px !important;
 }
 
+.admin-overview-card-header h2,
 .admin-overview-card-header strong {
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 20px);
+  margin: 0;
 }
 
 .admin-overview-card-header button {
@@ -293,7 +295,8 @@ button.admin-overview-stat-card:hover {
 }
 
 .admin-overview-card-header button:hover {
-  color: var(--drive-ui-blue-700);
+  color: var(--ui-accent-text);
+  text-decoration: underline;
 }
 
 .admin-activity-line-chart {

@@ -291,12 +291,38 @@ export function RadioRow({
   tone?: "risk";
 }) {
   const riskColor = palette.dangerText ?? "var(--ui-danger-text)";
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const group = event.currentTarget.closest('[role="radiogroup"]');
+    if (!group) return;
+    const radios = Array.from(
+      group.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'),
+    );
+    if (radios.length < 2) return;
+    const currentIndex = radios.indexOf(event.currentTarget);
+    if (currentIndex < 0) return;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % radios.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + radios.length) % radios.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = radios.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const target = radios[nextIndex];
+    target?.focus({ preventScroll: true });
+    target?.click();
+  };
   return (
     <button
       {...buttonTypeAttr}
       aria-checked={active}
       className="admin-radio-row icedr-has-hover icedr-has-focus-visible"
       onClick={onClick}
+      onKeyDown={handleKeyDown}
       role="radio"
       style={
         {

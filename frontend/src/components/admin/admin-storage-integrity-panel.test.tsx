@@ -213,13 +213,8 @@ describe("AdminStorageIntegrityPanel", () => {
     const start = screen.getByRole("button", {
       name: "storageIntegrity.start",
     });
-    expect(start).toBeDisabled();
+    expect(start).toBeEnabled();
 
-    fireEvent.click(
-      screen.getByRole("checkbox", {
-        name: "storageIntegrity.confirmAll",
-      }),
-    );
     fireEvent.click(start);
     expect(createStorageIntegrityTask).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "storageIntegrity.confirmOperation" }));

@@ -29,6 +29,7 @@
 }
 
 .admin-integrity-commandbar h1,
+.admin-integrity-zone-heading h2,
 .admin-integrity-zone-heading h3 {
   color: var(--drive-ui-ink);
   margin: 0;
@@ -38,7 +39,7 @@
   font-size: var(--text-ui-lg);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.01em;
-  line-height: max(1.5em, 25px);
+  line-height: 1.25;
 }
 
 .admin-integrity-commandbar p,
@@ -95,7 +96,7 @@
   font-size: var(--text-ui-xl);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 29px);
+  line-height: 1.25;
 }
 
 .admin-integrity-summary [data-tone="info"] strong {
@@ -183,6 +184,7 @@
   width: 28px;
 }
 
+.admin-integrity-zone-heading h2,
 .admin-integrity-zone-heading h3 {
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);

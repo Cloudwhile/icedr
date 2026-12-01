@@ -25,7 +25,7 @@
   color: var(--ui-text-primary);
   font-size: var(--text-ui-xl);
   font-weight: var(--font-weight-bold);
-  line-height: 1.5;
+  line-height: 1.25;
   margin: 0;
 }
 
@@ -1169,4 +1169,20 @@
 
 .drive-oauth-test-result[data-tone="risk"] > div > span[data-ok="false"] {
   color: var(--ui-danger-text);
+}
+
+@media (pointer: coarse) {
+  .drive-oauth-policy-toggle {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  .admin-shell .drive-oauth-copy-cell {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+
+  .admin-shell .drive-oauth-copy-cell button {
+    height: 40px;
+    width: 40px;
+  }
 }

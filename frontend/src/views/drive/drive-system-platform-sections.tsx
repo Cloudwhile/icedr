@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   SystemBlockActions,
   SystemConfigBlock,
@@ -42,6 +43,8 @@ export function PlatformDeliverySection({
   savingKey: string | null;
 }) {
   const t = useTranslations();
+  const [portDraft, setPortDraft] = useState<string | null>(null);
+  const displayedPort = portDraft ?? String(mail.port);
   return (
     <SystemConfigBlock
       actions={
@@ -95,15 +98,33 @@ export function PlatformDeliverySection({
           <AuthInput
             inputMode="numeric"
             palette={palette}
-            value={String(mail.port)}
-            onChange={(event) =>
-              onMailChange({
-                port: Math.max(
-                  1,
-                  Number(event.target.value.replace(/\D/g, "")) || 1,
-                ),
-              })
-            }
+            value={displayedPort}
+            onBlur={() => {
+              if (portDraft === null) return;
+              const parsed = Number(portDraft);
+              if (
+                portDraft.trim() &&
+                Number.isSafeInteger(parsed) &&
+                parsed >= 1 &&
+                parsed <= 65535
+              ) {
+                onMailChange({ port: parsed });
+              }
+              setPortDraft(null);
+            }}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
+              setPortDraft(digits);
+              const parsed = Number(digits);
+              if (
+                digits &&
+                Number.isSafeInteger(parsed) &&
+                parsed >= 1 &&
+                parsed <= 65535
+              ) {
+                onMailChange({ port: parsed });
+              }
+            }}
           />
         </AuthField>
         <AuthField label={t("admin.smtpUsername")} palette={palette}>
@@ -238,7 +259,7 @@ export function PlatformStorageSection({
       palette={palette}
       title={t("admin.fileStorage")}
     >
-      <div className="drive-system-control-grid">
+      <div className="drive-system-control-grid" role="radiogroup" aria-label={t("admin.fileStorage")}>
         <RadioRow
           active={storageChoice}
           label={t("admin.objectFileStorage")}

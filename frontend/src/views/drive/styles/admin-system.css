@@ -11,11 +11,9 @@
   align-items: center;
   display: flex;
   justify-content: flex-end;
+  margin-bottom: var(--space-2);
   min-width: 0;
-  position: absolute;
-  right: 0;
-  top: -62px;
-  z-index: 3;
+  position: static;
 }
 
 .admin-shell .drive-system-save-all {
@@ -64,7 +62,7 @@
   gap: 6px;
   min-height: 442px;
   padding: 11px;
-  top: 106px;
+  top: var(--space-4);
 }
 
 .admin-shell .drive-system-settings-nav a {
@@ -241,11 +239,13 @@
   min-width: 0;
 }
 
-.admin-shell .drive-system-settings-block-heading > span {
+.admin-shell .drive-system-settings-block-heading > span,
+.admin-shell .drive-system-settings-block-heading > h2 {
   color: var(--drive-ui-ink);
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);
   line-height: max(1.5em, 21px);
+  margin: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -405,7 +405,7 @@
 .admin-shell .drive-system-settings-side {
   animation: admin-card-in 200ms var(--drive-ui-ease) both;
   gap: 14px;
-  top: 106px;
+  top: var(--space-4);
 }
 
 .admin-shell .drive-system-side-card {

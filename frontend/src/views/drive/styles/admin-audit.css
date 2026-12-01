@@ -144,10 +144,19 @@
   padding-inline: 20px;
 }
 
+.admin-shell .drive-audit-filter-title h2 {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  margin: 0;
+}
+
+.admin-shell .drive-audit-panel .drive-module-panel-header > div:first-child > h2,
 .admin-shell .drive-audit-panel .drive-module-panel-header > div:first-child > span:last-child {
   font-size: var(--text-ui-base);
   font-weight: var(--font-weight-bold);
   line-height: 1.5;
+  margin: 0;
 }
 
 .admin-shell .drive-audit-table-toolbar {

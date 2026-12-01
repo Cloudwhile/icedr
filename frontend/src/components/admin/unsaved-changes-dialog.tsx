@@ -60,11 +60,11 @@ export function UnsavedChangesDialog({
       size="sm"
       style={
         {
-          "--admin-unsaved-danger": palette.danger,
+          "--admin-unsaved-danger": palette.dangerText ?? palette.danger,
           "--admin-unsaved-error-bg": `color-mix(in srgb, ${palette.danger} 9%, ${palette.overlay})`,
           "--admin-unsaved-hairline": palette.hairline,
           "--admin-unsaved-muted": palette.subtle,
-          "--admin-unsaved-warning": palette.warning,
+          "--admin-unsaved-warning": palette.warningText ?? palette.warning,
           "--admin-unsaved-warning-bg": `color-mix(in srgb, ${palette.warning} 11%, ${palette.overlay})`,
         } as CSSProperties
       }

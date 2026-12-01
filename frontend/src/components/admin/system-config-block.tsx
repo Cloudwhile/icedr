@@ -30,7 +30,7 @@ export function SystemConfigBlock({
           <span className="drive-system-settings-block-title">
             <LocalIcon name={icon} size={17} color={palette.subtle} />
             <span className="drive-system-settings-block-heading">
-              <span>{title}</span>
+              <h2>{title}</h2>
               {description ? <small>{description}</small> : null}
             </span>
           </span>

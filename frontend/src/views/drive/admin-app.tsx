@@ -500,7 +500,7 @@ function AdminPanelGate({
     systemQuery.refreshing ||
     storageQuery.refreshing;
   const displayedStorageBytes =
-    storageUsage?.usedBytes ?? overviewQuery.data?.storage.usedBytes ?? null;
+    storageUsage?.usedBytes ?? overviewQuery.data?.storage?.usedBytes ?? null;
 
   if (!canUseAdminPanel) return null;
 
@@ -813,14 +813,25 @@ function AdminPanelGate({
                       </span>
                     </div>
                   ) : (
-                    <DriveSystemSettings
-                      section={activeSystemSection}
-                      locale={locale}
-                      onStorageUsageUpdated={() => void storageQuery.refresh()}
-                      palette={palette}
-                      storageUsage={storageUsage}
-                      workspaceId={workspaceId}
-                    />
+                    <>
+                      {activeSystemSection === "storage" && storageQuery.error ? (
+                        <div className="admin-inline-alert" role="alert">
+                          <span>
+                            <LocalIcon name="exclamation" size={16} />
+                            {t("admin.loadFailed")}
+                          </span>
+                        </div>
+                      ) : null}
+                      <DriveSystemSettings
+                        key={workspaceId ?? "system"}
+                        section={activeSystemSection}
+                        locale={locale}
+                        onStorageUsageUpdated={() => void storageQuery.refresh()}
+                        palette={palette}
+                        storageUsage={storageUsage}
+                        workspaceId={workspaceId}
+                      />
+                    </>
                   )
                 ) : null}
             </div>

@@ -81,6 +81,22 @@ export function AdminAuditPanel({
   const locale = useLocale() as Locale;
   const timeZone = useTimeZone();
   const filterIdPrefix = useId();
+  const filterGridId = `${filterIdPrefix}-grid`;
+  const [mobileViewport, setMobileViewport] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 768px)").matches
+      : false,
+  );
+  const [filtersExpandedOnMobile, setFiltersExpandedOnMobile] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(max-width: 768px)");
+    const handleChange = () => setMobileViewport(mediaQuery.matches);
+    handleChange();
+    mediaQuery.addEventListener("change", handleChange);
+    return () => mediaQuery.removeEventListener("change", handleChange);
+  }, []);
+  const showFilterGrid = !mobileViewport || filtersExpandedOnMobile;
   const committedQuery = filters.query ?? "";
   const committedIpAddress = filters.ipAddress ?? "";
   const [textDraft, setTextDraft] = useState(() => ({
@@ -150,7 +166,7 @@ export function AdminAuditPanel({
   }, [filters.limit, onFiltersChange]);
 
   const actorOptions = useMemo(() => {
-    const actors = new Set(data?.facets.actors ?? []);
+    const actors = new Set(data?.facets?.actors ?? []);
     if (filters.actor) actors.add(filters.actor);
     return [
       { label: t("filters.allTypes"), value: "all" },
@@ -158,9 +174,9 @@ export function AdminAuditPanel({
         .sort()
         .map((actor) => ({ label: t(`audit.actors.${actor}`), value: actor })),
     ];
-  }, [data?.facets.actors, filters.actor, t]);
+  }, [data?.facets?.actors, filters.actor, t]);
   const actionOptions = useMemo(() => {
-    const actions = new Set(data?.facets.actions ?? []);
+    const actions = new Set(data?.facets?.actions ?? []);
     if (filters.action) actions.add(filters.action);
     return [
       { label: t("filters.allTypes"), value: "all" },
@@ -171,7 +187,7 @@ export function AdminAuditPanel({
           value: action,
         })),
     ];
-  }, [data?.facets.actions, filters.action, t]);
+  }, [data?.facets?.actions, filters.action, t]);
   const resourceOptions = useMemo(
     () => [
       { label: t("audit.resourceAll"), value: "all" },
@@ -239,7 +255,7 @@ export function AdminAuditPanel({
         <div className="drive-audit-filter-panel-header">
           <div className="drive-audit-filter-title">
             <LocalIcon name="filter" size={17} />
-            <span className="icedr-truncate">{t("audit.filters")}</span>
+            <h2 className="icedr-truncate">{t("audit.filters")}</h2>
             <small>
               {t("audit.activeFiltersValue", {
                 count: String(activeFilterCount),
@@ -250,6 +266,22 @@ export function AdminAuditPanel({
             <StatusPill palette={palette} tone="accent">
               {t("audit.scopeValue", { scope: scopeLabel })}
             </StatusPill>
+            {mobileViewport ? (
+              <ToolButton
+                aria-controls={filterGridId}
+                aria-expanded={filtersExpandedOnMobile}
+                label={t("audit.filters")}
+                onClick={() => setFiltersExpandedOnMobile((open) => !open)}
+                palette={palette}
+                showLabel
+                visual="surface"
+              >
+                <LocalIcon
+                  name={filtersExpandedOnMobile ? "arrow_up" : "arrow_down"}
+                  size={15}
+                />
+              </ToolButton>
+            ) : null}
             <ToolButton showLabel
               disabled={disabled || activeFilterCount === 0}
               label={t("audit.resetFilters")}
@@ -262,7 +294,8 @@ export function AdminAuditPanel({
           </div>
         </div>
 
-        <div className="drive-audit-filter-grid">
+        {showFilterGrid ? (
+        <div className="drive-audit-filter-grid" id={filterGridId}>
           <AuditFilter htmlFor={`${filterIdPrefix}-actor`} label={t("audit.actor")}>
             <AppSelect
               disabled={disabled}
@@ -404,6 +437,7 @@ export function AdminAuditPanel({
             />
           </AuditFilter>
         </div>
+        ) : null}
       </div>
 
       <section className="drive-audit-split">
@@ -414,7 +448,7 @@ export function AdminAuditPanel({
           <header className="drive-module-panel-header">
             <div>
               <LocalIcon name="audit" size={16} />
-              <span className="icedr-truncate">{t("audit.title")}</span>
+              <h2 className="icedr-truncate">{t("audit.tableLabel")}</h2>
             </div>
             {showHeaderRefresh ? (
               <div className="drive-module-panel-header-trailing">
@@ -434,13 +468,13 @@ export function AdminAuditPanel({
             <div className="drive-audit-table-summary">
               <span>
                 {t("audit.pageRecordsValue", {
-                  count: numberFormatter.format(data?.items.length ?? 0),
+                  count: numberFormatter.format(data?.items?.length ?? 0),
                   total: numberFormatter.format(total),
                 })}
               </span>
               <span>
                 {t("audit.failedRecordsValue", {
-                  count: numberFormatter.format(data?.summary.failed ?? 0),
+                  count: numberFormatter.format(data?.summary?.failed ?? 0),
                 })}
               </span>
               {updatedAt ? (
@@ -465,14 +499,14 @@ export function AdminAuditPanel({
             </div>
           </div>
           {stale ? (
-            <div className="drive-module-error">
+            <div className="drive-module-error" role="status">
               <StatusPill palette={palette} tone="risk">
                 {t("app.refreshStaleHint")}
               </StatusPill>
             </div>
           ) : null}
           {error ? (
-            <div className="drive-module-error">
+            <div className="drive-module-error" role="alert">
               <StatusPill palette={palette} tone="risk">
                 {error}
               </StatusPill>
@@ -827,7 +861,7 @@ function createInitials(value: string) {
 }
 
 function getResourceLabel(
-  resourceType: AdminAuditResourceType,
+  resourceType: AdminAuditResourceType | undefined,
   t: ReturnType<typeof useTranslations>,
 ) {
   const keyByResource: Record<AdminAuditResourceType, string> = {
@@ -836,7 +870,7 @@ function getResourceLabel(
     system: "audit.resourceSystem",
     transfer: "audit.resourceTransfer",
   };
-  return t(keyByResource[resourceType]);
+  return t((resourceType && keyByResource[resourceType]) || "audit.resourceSystem");
 }
 
 function getAuditResourceName(
@@ -928,9 +962,10 @@ function isShareAuditEvent(row: AdminAuditEventResponse) {
 }
 
 function readMetadataString(
-  metadata: Record<string, unknown>,
+  metadata: Record<string, unknown> | null | undefined,
   keys: string[],
 ) {
+  if (!metadata || typeof metadata !== "object") return "";
   for (const key of keys) {
     const value = metadata[key];
     if (typeof value === "string" && value.trim()) return value.trim();

@@ -323,23 +323,25 @@ export function DriveSystemSettings({
     }
   };
 
-  const saveUserQuota = () => {
+  const saveUserQuota = async () => {
     if (!workspaceId) return;
     const email = userQuotaEmail.trim();
     const quotaBytes = parseQuotaBytes(userQuotaDraft, userQuotaUnit);
     if (!email || quotaBytes === undefined) {
-      showAppToast({ title: t("settings.quotaInvalid"), tone: "error" });
-      return;
+      const message = t("settings.quotaInvalid");
+      showAppToast({ title: message, tone: "error" });
+      throw new Error(message);
     }
     setSavingKey("user-quota");
-    void updateUserStorageQuota({ email, quotaBytes, workspaceId })
-      .then(() => {
-        showAppToast({ title: t("admin.saved"), tone: "success" });
-      })
-      .catch(() =>
-        showAppToast({ title: t("admin.saveFailed"), tone: "error" }),
-      )
-      .finally(() => setSavingKey(null));
+    try {
+      await updateUserStorageQuota({ email, quotaBytes, workspaceId });
+      showAppToast({ title: t("admin.saved"), tone: "success" });
+    } catch (error) {
+      showAppToast({ title: t("admin.saveFailed"), tone: "error" });
+      throw error;
+    } finally {
+      setSavingKey(null);
+    }
   };
 
   const savePolicy = async () => {
@@ -357,13 +359,26 @@ export function DriveSystemSettings({
     }
   };
 
+  const baselineQuotaDraft = createQuotaDraftState(quotaSource);
+  const baselineDefaultUserQuotaDraft = createQuotaDraftState(defaultUserQuotaSource);
+  const isQuotaDraftModified = (
+    draft: { unit: string; value: string },
+    baseline: { unit: string; value: string },
+    sourceBytes: number | null,
+  ) => {
+    if (draft.unit === baseline.unit && draft.value.trim() === baseline.value.trim()) {
+      return false;
+    }
+    return parseQuotaBytes(draft.value, draft.unit as Parameters<typeof parseQuotaBytes>[1]) !== sourceBytes;
+  };
   const quotaDirty = Boolean(
     workspaceId &&
-      (parseQuotaBytes(quotaDraft.value, quotaDraft.unit) !== quotaSource ||
-        parseQuotaBytes(
-          defaultUserQuotaDraft.value,
-          defaultUserQuotaDraft.unit,
-        ) !== defaultUserQuotaSource),
+      (isQuotaDraftModified(quotaDraft, baselineQuotaDraft, quotaSource) ||
+        isQuotaDraftModified(
+          defaultUserQuotaDraft,
+          baselineDefaultUserQuotaDraft,
+          defaultUserQuotaSource,
+        )),
   );
   const lifecycleDirty =
     policy.trashRetentionDays !== savedPolicy.trashRetentionDays ||
@@ -372,13 +387,13 @@ export function DriveSystemSettings({
 
   useUnsavedChangesSection({
     id: "admin-storage-quota",
-    isDirty: quotaDirty,
+    isDirty: section === "storage" && quotaDirty,
     onDiscard: () => resetQuotaDrafts(storageSettings, storageUsage),
     onSave: saveQuota,
   });
   useUnsavedChangesSection({
     id: "admin-lifecycle-policy",
-    isDirty: lifecycleDirty,
+    isDirty: section === "lifecycle" && lifecycleDirty,
     onDiscard: () => setPolicy(savedPolicy),
     onSave: savePolicy,
   });

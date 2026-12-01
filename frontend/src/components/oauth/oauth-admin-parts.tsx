@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { AppMenu } from "@/components/ui/app-menu";
 import { OAuthProviderMark } from "@/components/ui/oauth-provider-mark";
 import type { OAuthProviderTemplate } from "@/extensions/oauth/provider-catalog";
-import type { Palette } from "@/features/file/model";
+import { getIntlLocale, type Palette } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
 import type { OAuthSettings } from "@/lib/drive-api";
 import {
@@ -120,60 +120,64 @@ export function OAuthProviderGroup({
           className="drive-oauth-table-shell"
           role="table"
         >
-          <div className="drive-oauth-table drive-oauth-table-head" role="row">
-            <span role="columnheader">{t("admin.oauthConfigName")}</span>
-            <span role="columnheader">{t("admin.oauthClientId")}</span>
-            <span role="columnheader">{t("admin.oauthRedirectUri")}</span>
-            <span role="columnheader">{t("admin.oauthCreatedAt")}</span>
-            <span role="columnheader">{t("admin.oauthStatus")}</span>
-            <span role="columnheader">{t("admin.oauthActions")}</span>
-          </div>
-          {providers.length === 0 ? (
-            <div className="drive-oauth-table-empty" role="row">
-              <div
-                role="cell"
-                style={{ alignItems: "center", display: "flex", gap: "8px" }}
-              >
-                <span>{t("admin.oauthProviderEmpty")}</span>
-                <ToolButton
-                  showLabel
-                  disabled={savingKey !== null}
-                  label={t(
-                    onResetFilters
-                      ? "audit.resetFilters"
-                      : "admin.oauthAddProvider",
-                  )}
-                  onClick={onResetFilters ?? onCreate}
-                  palette={palette}
-                  tone={onResetFilters ? "neutral" : "accent"}
-                  visual="surface"
-                >
-                  <LocalIcon
-                    name={onResetFilters ? "undo" : "plus"}
-                    size={16}
-                  />
-                </ToolButton>
-              </div>
+          <div role="rowgroup">
+            <div className="drive-oauth-table drive-oauth-table-head" role="row">
+              <span role="columnheader">{t("admin.oauthConfigName")}</span>
+              <span role="columnheader">{t("admin.oauthClientId")}</span>
+              <span role="columnheader">{t("admin.oauthRedirectUri")}</span>
+              <span role="columnheader">{t("admin.oauthCreatedAt")}</span>
+              <span role="columnheader">{t("admin.oauthStatus")}</span>
+              <span role="columnheader">{t("admin.oauthActions")}</span>
             </div>
-          ) : (
-            providers.map((provider) => (
-              <OAuthProviderRow
-                key={provider.id}
-                onActivate={() => onActivate(provider)}
-                onCopy={onCopy}
-                onDeactivate={() => onDeactivate(provider)}
-                onDelete={() => onDelete(provider)}
-                onDuplicate={() => onDuplicate(provider)}
-                onEdit={() => onEdit(provider)}
-                locale={locale}
-                palette={palette}
-                protectedActive={protectedActiveProviderId === provider.id}
-                provider={provider}
-                savingKey={savingKey}
-                timeZone={timeZone}
-              />
-            ))
-          )}
+          </div>
+          <div role="rowgroup">
+            {providers.length === 0 ? (
+              <div className="drive-oauth-table-empty" role="row">
+                <div
+                  role="cell"
+                  style={{ alignItems: "center", display: "flex", gap: "8px" }}
+                >
+                  <span>{t("admin.oauthProviderEmpty")}</span>
+                  <ToolButton
+                    showLabel
+                    disabled={savingKey !== null}
+                    label={t(
+                      onResetFilters
+                        ? "audit.resetFilters"
+                        : "admin.oauthAddProvider",
+                    )}
+                    onClick={onResetFilters ?? onCreate}
+                    palette={palette}
+                    tone={onResetFilters ? "neutral" : "accent"}
+                    visual="surface"
+                  >
+                    <LocalIcon
+                      name={onResetFilters ? "undo" : "plus"}
+                      size={16}
+                    />
+                  </ToolButton>
+                </div>
+              </div>
+            ) : (
+              providers.map((provider) => (
+                <OAuthProviderRow
+                  key={provider.id}
+                  onActivate={() => onActivate(provider)}
+                  onCopy={onCopy}
+                  onDeactivate={() => onDeactivate(provider)}
+                  onDelete={() => onDelete(provider)}
+                  onDuplicate={() => onDuplicate(provider)}
+                  onEdit={() => onEdit(provider)}
+                  locale={locale}
+                  palette={palette}
+                  protectedActive={protectedActiveProviderId === provider.id}
+                  provider={provider}
+                  savingKey={savingKey}
+                  timeZone={timeZone}
+                />
+              ))
+            )}
+          </div>
         </div>
       ) : null}
     </section>
@@ -397,7 +401,7 @@ function maskClientId(clientId: string) {
 function formatOAuthDate(value: string, locale?: string, timeZone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime()) || date.getTime() === 0) return "--";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(locale ? getIntlLocale(locale) : undefined, {
     dateStyle: "medium",
     timeStyle: "short",
     ...(timeZone ? { timeZone } : {}),

@@ -69,7 +69,7 @@ export function StoragePolicySection({
   onQuotaValueChange: (value: string) => void;
   onRefreshUsage: () => void;
   onSaveQuota: () => void;
-  onSaveUserQuota: () => void;
+  onSaveUserQuota: () => Promise<void> | void;
   onUserQuotaDraftChange: (value: string) => void;
   onUserQuotaEmailChange: (value: string) => void;
   onUserQuotaUnitChange: (unit: QuotaUnit) => void;
@@ -92,13 +92,13 @@ export function StoragePolicySection({
   const userQuotaDirty =
     hasUserQuotaInput && currentUserQuotaSnapshot !== savedUserQuotaSnapshot;
 
-  const handleSaveUserQuota = () => {
+  const handleSaveUserQuota = async () => {
     const email = userQuotaEmail.trim();
     const parsedBytes = parseQuotaBytes(userQuotaDraft, userQuotaUnit);
+    await onSaveUserQuota();
     if (email && parsedBytes !== undefined) {
       setSavedUserQuotaSnapshot(currentUserQuotaSnapshot);
     }
-    onSaveUserQuota();
   };
 
   const handleDiscardUserQuota = () => {
@@ -222,7 +222,7 @@ export function StoragePolicySection({
               isPending={savingKey === "user-quota"}
               label={t("settings.saveUserQuota")}
               palette={palette}
-              onClick={handleSaveUserQuota}
+              onClick={() => void handleSaveUserQuota().catch(() => undefined)}
               tone={userQuotaDirty ? "accent" : "neutral"}
               visual="surface"
             >
@@ -239,7 +239,7 @@ export function StoragePolicySection({
           className="drive-system-control-grid drive-system-quota-grid"
           onSubmit={(event) => {
             event.preventDefault();
-            handleSaveUserQuota();
+            void handleSaveUserQuota().catch(() => undefined);
           }}
         >
           <SettingsField

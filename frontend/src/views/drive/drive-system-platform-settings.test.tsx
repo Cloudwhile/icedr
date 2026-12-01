@@ -57,6 +57,8 @@ vi.mock("@/lib/drive-api", () => ({
 }));
 
 vi.mock("@/i18n/react", () => ({
+  useLocale: () => "en",
+  useTimeZone: () => "UTC",
   useTranslations: () => translationMocks.t,
 }));
 
@@ -342,7 +344,7 @@ describe("DriveSystemPlatformSettings", () => {
     );
   });
 
-  it("reloads authoritative auth and Passkey values after an atomic save failure", async () => {
+  it("refreshes authoritative auth baseline while preserving user drafts after an atomic save failure", async () => {
     const authoritativeAuth = {
       ...initialAuth,
       passkeyEnabled: false,
@@ -375,8 +377,11 @@ describe("DriveSystemPlatformSettings", () => {
     fireEvent.click(saveButton!);
 
     await waitFor(() =>
-      expect(screen.getByLabelText("admin.rpName")).toHaveValue("Server value"),
+      expect(toastMocks.showAppToast).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: "error" }),
+      ),
     );
+    expect(screen.getByLabelText("admin.rpName")).toHaveValue("Unsaved value");
     expect(apiMocks.fetchAuthSettings).toHaveBeenCalledTimes(2);
     expect(apiMocks.fetchSiteSettings).toHaveBeenCalledTimes(2);
   });
