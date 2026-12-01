@@ -18,6 +18,10 @@ export type BlockedNavigation = {
 
 export type NavigationBlocker = (navigation: BlockedNavigation) => boolean;
 
+export type NavigateOptions = {
+  bypassBlockers?: boolean;
+};
+
 type NavigateMode = Exclude<NavigationAction, "pop">;
 
 type TrackedHistoryEntry = {
@@ -52,14 +56,14 @@ export function useRouter() {
       prefetch() {
         return Promise.resolve();
       },
-      push(href: string) {
-        navigate(href, "push");
+      push(href: string, options?: NavigateOptions) {
+        navigate(href, "push", options);
       },
       refresh() {
         dispatchNavigationEvent();
       },
-      replace(href: string) {
-        navigate(href, "replace");
+      replace(href: string, options?: NavigateOptions) {
+        navigate(href, "replace", options);
       },
     }),
     [],
@@ -88,8 +92,20 @@ export function registerNavigationBlocker(blocker: NavigationBlocker) {
   };
 }
 
-function navigate(href: string, mode: NavigateMode) {
-  const url = new URL(href, window.location.href);
+function navigate(
+  href: string,
+  mode: NavigateMode,
+  options?: NavigateOptions,
+) {
+  const trimmedHref = href.trim();
+  if (!trimmedHref || trimmedHref.startsWith("//")) return;
+  let url: URL;
+  try {
+    url = new URL(trimmedHref, window.location.href);
+  } catch {
+    return;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
   const currentUrl = new URL(window.location.href);
   let retried = false;
 
@@ -114,7 +130,7 @@ function navigate(href: string, mode: NavigateMode) {
     },
   };
 
-  if (runNavigationBlockers(transition)) return;
+  if (!options?.bypassBlockers && runNavigationBlockers(transition)) return;
   retried = true;
   commit();
 }
@@ -262,6 +278,12 @@ function handlePopstate(event: PopStateEvent) {
     retry() {
       if (retried) return;
       retried = true;
+      if (
+        !currentHistoryEntry ||
+        !matchesHistoryEntry(currentHistoryEntry, previous)
+      ) {
+        return;
+      }
       permittedPopEntry = target;
       window.history.go(delta);
     },
@@ -283,11 +305,18 @@ function handleUncomparablePop(
   previous: TrackedHistoryEntry,
 ) {
   let normalizedTarget: TrackedHistoryEntry | null = null;
+  let restoredEntry: TrackedHistoryEntry | null = null;
   let retryRequested = false;
   let retried = false;
   const retry = () => {
-    if (!normalizedTarget) {
+    if (!normalizedTarget || !restoredEntry) {
       retryRequested = true;
+      return;
+    }
+    if (
+      !currentHistoryEntry ||
+      !matchesHistoryEntry(currentHistoryEntry, restoredEntry)
+    ) {
       return;
     }
     permittedPopEntry = normalizedTarget;
@@ -322,12 +351,13 @@ function handleUncomparablePop(
 
   const restoredState = withHistoryIndex(previous.state, 1, sequence);
   window.history.pushState(restoredState, "", previous.url);
-  currentHistoryEntry = {
+  restoredEntry = {
     index: 1,
     sequence,
     state: restoredState,
     url: previous.url,
   };
+  currentHistoryEntry = restoredEntry;
 
   if (retryRequested) retry();
 }

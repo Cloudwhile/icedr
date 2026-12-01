@@ -99,7 +99,7 @@ export const defaultSetupOAuth: OAuthSettings = {
   scopes: "openid email profile",
   redirectUri: "",
   allowSignup: true,
-  linkByVerifiedEmail: true,
+  linkByVerifiedEmail: false,
   requireVerifiedEmail: true,
   allowedEmailDomains: [],
   clientSecretConfigured: false,

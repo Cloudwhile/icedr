@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DriveItem } from "./model";
-import { downloadSharedDriveItem } from "./download-actions";
+import {
+  createSharedDriveItemBlobUrl,
+  downloadSharedDriveItem,
+  hasPdfMagicHeader,
+  toSafePdfBlobUrl,
+} from "./download-actions";
 
 const item: DriveItem = {
   id: "file-1",
@@ -67,5 +72,56 @@ describe("download action lifecycle contract", () => {
     expect(openedUrl).toContain(
       "/api/shares/share-token/items/file-1/download?downloadId=download-1",
     );
+  });
+
+  it("detects PDF magic headers and rejects HTML masquerading as PDF", async () => {
+    expect(hasPdfMagicHeader(new TextEncoder().encode("%PDF-1.7\n"))).toBe(true);
+    expect(hasPdfMagicHeader(new TextEncoder().encode("<html><script>alert(1)</script></html>"))).toBe(false);
+
+    const createObjectUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:safe-pdf");
+
+    await expect(
+      toSafePdfBlobUrl(new Blob(["<html><script>alert(1)</script></html>"], { type: "text/html" })),
+    ).rejects.toThrow("Invalid PDF content");
+
+    const pdfUrl = await toSafePdfBlobUrl(
+      new Blob(["%PDF-1.4\n%content"], { type: "application/octet-stream" }),
+    );
+    expect(pdfUrl).toBe("blob:safe-pdf");
+    const passedBlob = createObjectUrlSpy.mock.calls[0]?.[0] as Blob;
+    expect(passedBlob.type).toBe("application/pdf");
+  });
+
+  it("neutralizes active HTML/SVG MIME blobs when creating preview blob URLs", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          availableAt: "2026-07-18T00:00:00.000Z",
+          downloadId: "download-2",
+          downloadUrl: "/api/shares/share-token/items/file-1/download?downloadId=download-2",
+          expiresAt: "2099-07-18T01:00:00.000Z",
+          filename: "evil.html",
+          method: "stream",
+          purpose: "preview",
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<script>alert(1)</script>", {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+          status: 200,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const createObjectUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:neutralized");
+
+    const url = await createSharedDriveItemBlobUrl("share-token", item, "share-session-1");
+    expect(url).toBe("blob:neutralized");
+    const passedBlob = createObjectUrlSpy.mock.calls[0]?.[0] as Blob;
+    expect(passedBlob.type).toBe("application/octet-stream");
   });
 });

@@ -198,6 +198,35 @@ describe("upload recovery identity", () => {
     ).toBeLessThanOrEqual(1024 * 1024);
   });
 
+  it("computes identical v2 identities even when crypto.subtle is unavailable (HTTP LAN context)", async () => {
+    const file = createFile("lan-http-upload", {
+      lastModified: 100,
+      name: "lan.txt",
+      type: "text/plain",
+    });
+    const input = {
+      file,
+      parentNodeId: "folder-1",
+      spaceScope: "workspace" as const,
+      workspaceId: "workspace-1",
+    };
+    const withSubtle = await createUploadResumeIdentityV2(input);
+    const originalCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: { ...originalCrypto, subtle: undefined },
+    });
+    try {
+      const withoutSubtle = await createUploadResumeIdentityV2(input);
+      expect(withoutSubtle).toEqual(withSubtle);
+    } finally {
+      Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        value: originalCrypto,
+      });
+    }
+  });
+
   it("strictly matches metadata and the content-derived identity", async () => {
     const file = createFile("recover me", {
       lastModified: 200,

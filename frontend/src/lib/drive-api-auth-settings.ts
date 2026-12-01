@@ -275,7 +275,10 @@ export async function startOAuthLogin(providerId?: string, returnTo = '/') {
     : "";
   const response = await requestDriveApi<OAuthStartResponse>(
     `/auth/oauth/start${query}`,
-    { headers: { 'X-OAuth-Flow': flowToken } },
+    {
+      headers: { "X-OAuth-Flow": flowToken },
+      method: "POST",
+    },
     publicRequest,
   );
   storeOAuthBrowserFlow('login', response.authorizationUrl, flowToken, returnTo);

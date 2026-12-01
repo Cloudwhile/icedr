@@ -372,9 +372,11 @@ export function getChildItems(parentId: string | null, sourceItems: DriveItem[] 
 
 export function getFolderPath(folderId: string | null, sourceItems: DriveItem[] = []) {
   const path: DriveItem[] = [];
+  const visited = new Set<string>();
   let current = folderId ? findDriveItem(folderId, sourceItems) : undefined;
 
-  while (current) {
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
     path.unshift(current);
     current = current.parentId ? findDriveItem(current.parentId, sourceItems) : undefined;
   }

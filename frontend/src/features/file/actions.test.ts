@@ -854,7 +854,7 @@ describe("preview intent lifecycle", () => {
     await expect(fetchPreviewIntentStatus(intent)).resolves.toEqual(completed);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/preview/status?previewId=preview-1"),
-      expect.objectContaining({ signal: undefined }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 });

@@ -54,7 +54,6 @@ export function uploadObjectWithProgress({
     };
 
     request.open("PUT", url);
-    request.timeout = 120000;
     Object.entries(headers).forEach(([key, value]) =>
       request.setRequestHeader(key, value),
     );
@@ -155,7 +154,6 @@ export function uploadChunkWithProgress({
     };
 
     request.open("PUT", url);
-    request.timeout = 120000;
     request.setRequestHeader("Content-Type", "application/octet-stream");
     if (requestToken) {
       request.setRequestHeader("Authorization", `Bearer ${requestToken}`);
@@ -275,7 +273,6 @@ export function uploadRawChunkWithProgress({
     };
 
     request.open("PUT", url);
-    request.timeout = 120000;
     Object.entries(headers).forEach(([key, value]) =>
       request.setRequestHeader(key, value),
     );

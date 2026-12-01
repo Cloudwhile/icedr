@@ -4,6 +4,11 @@ import {
   DriveApiError,
   readDriveApiError,
 } from "./drive-api-errors";
+import {
+  safeGetLocalStorage,
+  safeRemoveLocalStorage,
+  safeSetLocalStorage,
+} from "./safe-storage";
 
 export type DriveApiAuthMode = "required" | "optional" | "none";
 export type DriveApiUnauthorizedPolicy = "local" | "reauth" | "session";
@@ -11,8 +16,11 @@ export type DriveApiUnauthorizedPolicy = "local" | "reauth" | "session";
 export type DriveApiRequestOptions = {
   auth?: DriveApiAuthMode;
   fallbackMessage?: string;
+  timeoutMs?: number;
   unauthorized?: DriveApiUnauthorizedPolicy;
 };
+
+const defaultDriveApiTimeoutMs = 30_000;
 
 export type DriveApiAuthExpiredEvent = {
   hadToken: boolean;
@@ -57,26 +65,23 @@ function isLoopbackApiBaseUrl(value: string) {
 
 export function buildApiUrl(path: string) {
   if (/^https?:\/\//.test(path)) return path;
-  const apiPath = path.startsWith("/api") ? path.slice(4) : path;
+  const apiPath = /^\/api(?:\/|$)/.test(path) ? path.slice(4) : path;
   return `${getApiBaseUrl()}${apiPath.startsWith("/") ? apiPath : `/${apiPath}`}`;
 }
 
 const authTokenStorageKey = "icedr.auth.token";
 
 export function getStoredAuthToken() {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(authTokenStorageKey);
+  return safeGetLocalStorage(authTokenStorageKey);
 }
 
 export function setStoredAuthToken(token: string) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(authTokenStorageKey, token);
+  safeSetLocalStorage(authTokenStorageKey, token);
   authExpirationNotified = false;
 }
 
 export function clearStoredAuthToken() {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(authTokenStorageKey);
+  safeRemoveLocalStorage(authTokenStorageKey);
   authExpirationNotified = false;
 }
 
@@ -111,14 +116,29 @@ export async function fetchDriveApiResponse(
   }
 
   let response: Response;
+  const shouldAttachTimeout = !init?.signal && (options.timeoutMs ?? defaultDriveApiTimeoutMs) > 0;
+  const timeoutController = shouldAttachTimeout ? new AbortController() : null;
+  let timedOut = false;
+  const timeoutId = timeoutController
+    ? setTimeout(() => {
+        timedOut = true;
+        timeoutController.abort();
+      }, options.timeoutMs ?? defaultDriveApiTimeoutMs)
+    : null;
   try {
     response = await fetch(buildApiUrl(path), {
       ...init,
       headers,
+      ...(timeoutController ? { signal: timeoutController.signal } : {}),
     });
   } catch (error) {
+    if (timedOut) {
+      throw createDriveApiUnavailableError();
+    }
     if (isAbortError(error)) throw error;
     throw createDriveApiUnavailableError();
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   if (!response.ok) {
@@ -143,8 +163,19 @@ export async function requestDriveApi<T>(
   options: DriveApiRequestOptions = {},
 ) {
   const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/json");
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+  const hasJsonBody =
+    init?.body !== undefined &&
+    init?.body !== null &&
+    !(typeof FormData !== "undefined" && init.body instanceof FormData) &&
+    !(typeof Blob !== "undefined" && init.body instanceof Blob) &&
+    !(init.body instanceof ArrayBuffer) &&
+    !(typeof URLSearchParams !== "undefined" && init.body instanceof URLSearchParams);
+  if (hasJsonBody && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const response = await fetchDriveApiResponse(
     path,
     {
@@ -154,13 +185,30 @@ export async function requestDriveApi<T>(
     options,
   );
 
-  if (response.status === 204) return undefined as T;
+  if (response.status === 204 || response.status === 205) return undefined as T;
   if (isHtmlResponse(response)) {
     throw new DriveApiError(
       "Drive API returned an HTML response",
       response.status,
       "DRIVE_API_HTML_RESPONSE",
     );
+  }
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (typeof response.text === "function") {
+    const rawText = await response.text();
+    if (!rawText.trim()) return undefined as T;
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      throw new DriveApiError(
+        options.fallbackMessage ??
+          (contentType.includes("json")
+            ? "Drive API returned malformed JSON"
+            : "Drive API returned an unexpected response"),
+        response.status,
+        "DRIVE_API_INVALID_RESPONSE",
+      );
+    }
   }
   return (await response.json()) as T;
 }
@@ -197,7 +245,7 @@ function handleSessionUnauthorized(
   if (currentToken !== requestToken) return;
 
   if (requestToken) {
-    window.localStorage.removeItem(authTokenStorageKey);
+    safeRemoveLocalStorage(authTokenStorageKey);
   }
   if (authMode !== "required" || authExpirationNotified) return;
 

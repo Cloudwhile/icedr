@@ -69,7 +69,14 @@ export function validatePasskeySettingsInput(input: {
     if (originUrl.protocol !== "https:" && !isLocalHostname(hostname)) {
       errors.origin = "admin.passkeyOriginSecureRequired";
     }
-    if (!errors.rpId && hostname !== normalized.rpId) {
+    const isIpHost =
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.includes(":");
+    const matchesRpId =
+      hostname === normalized.rpId ||
+      (!isIpHost &&
+        normalized.rpId.includes(".") &&
+        hostname.endsWith(`.${normalized.rpId}`));
+    if (!errors.rpId && !matchesRpId) {
       errors.rpId = "admin.passkeyRpHostMismatch";
     }
     normalized.origin = originUrl.origin;

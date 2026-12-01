@@ -1,3 +1,5 @@
+import { safeGetLocalStorage, safeSetLocalStorage } from "@/lib/safe-storage";
+
 const uploadPreferencesStorageKey = "icedr.ui.uploadPreferences";
 
 export type UploadPreferences = {
@@ -11,11 +13,9 @@ export const defaultUploadPreferences: UploadPreferences = {
 };
 
 export function readUploadPreferences(): UploadPreferences {
-  if (typeof window === "undefined") return defaultUploadPreferences;
-
   try {
     const stored = JSON.parse(
-      window.localStorage.getItem(uploadPreferencesStorageKey) ?? "null",
+      safeGetLocalStorage(uploadPreferencesStorageKey) ?? "null",
     ) as Partial<UploadPreferences> | null;
     const concurrentUploadLimit = Number(stored?.concurrentUploadLimit);
     return {
@@ -30,13 +30,5 @@ export function readUploadPreferences(): UploadPreferences {
 }
 
 export function persistUploadPreferences(preferences: UploadPreferences) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      uploadPreferencesStorageKey,
-      JSON.stringify(preferences),
-    );
-  } catch {
-    // Browser storage can be unavailable; the current in-memory choice still works.
-  }
+  safeSetLocalStorage(uploadPreferencesStorageKey, JSON.stringify(preferences));
 }

@@ -207,6 +207,7 @@ export function createUploadDriveFileTask({
   const canonicalFileName = fileNameValidation.name;
 
   let activeCompletionAbort: AbortController | null = null;
+  let activeFingerprintAbort: AbortController | null = null;
   let activeIntentAbort: AbortController | null = null;
   let activePromise: Promise<FileNodeResponse> | null = null;
   let activeRequest: XMLHttpRequest | null = null;
@@ -220,13 +221,18 @@ export function createUploadDriveFileTask({
   let lastTransferSyncAt = 0;
   let lastTransferSyncProgress = 0;
   let lastProgress = 0;
+  let speedSamples: Array<{ at: number; bytes: number }> = [];
   let status: UploadDriveFileTaskStatus = "idle";
   let transferStatusCasQueue: ReturnType<typeof createTaskStatusCasQueue> | null = null;
   let uploadedPartIndexes = new Set<number>();
-  let uploadStartedAt = getMonotonicNow();
   let uploadResumeIdentity: UploadResumeIdentityV2 | null = null;
   let uploadResumeIdentityPromise: Promise<UploadResumeIdentityV2> | null = null;
   const uploadSessionCancelRequests = new Map<string, Promise<void>>();
+  const speedWindowMs = 4000;
+
+  const resetSpeedSamples = (bytes: number) => {
+    speedSamples = [{ at: getMonotonicNow(), bytes }];
+  };
 
   const normalizeProgress = (progress: number) => Math.min(100, Math.max(0, Math.round(progress * 10) / 10));
 
@@ -269,26 +275,46 @@ export function createUploadDriveFileTask({
   };
 
   const getUploadResumeIdentity = () => {
-    uploadResumeIdentityPromise ??= createUploadResumeIdentityV2({
-      file,
-      fileName: canonicalFileName,
-      parentNodeId,
-      spaceScope,
-      workspaceId,
-    }).then((identity) => {
-      uploadResumeIdentity = identity;
-      return identity;
-    });
+    if (!uploadResumeIdentityPromise) {
+      const controller = new AbortController();
+      activeFingerprintAbort = controller;
+      uploadResumeIdentityPromise = createUploadResumeIdentityV2({
+        file,
+        fileName: canonicalFileName,
+        parentNodeId,
+        signal: controller.signal,
+        spaceScope,
+        workspaceId,
+      })
+        .then((identity) => {
+          if (activeFingerprintAbort === controller) {
+            activeFingerprintAbort = null;
+          }
+          uploadResumeIdentity = identity;
+          return identity;
+        })
+        .catch((error) => {
+          if (activeFingerprintAbort === controller) {
+            activeFingerprintAbort = null;
+          }
+          uploadResumeIdentityPromise = null;
+          throw error;
+        });
+    }
     return uploadResumeIdentityPromise;
   };
 
   const getRecoverySnapshot = (): UploadDriveFileRecoverySnapshot | null => {
     if (!intent?.sessionId || !uploadResumeIdentity) return null;
+    const safeLastModified =
+      Number.isFinite(file.lastModified) && file.lastModified >= 0
+        ? Math.trunc(file.lastModified)
+        : 0;
     return {
       conflictStrategy: intent.conflictStrategy,
       contentFingerprint: uploadResumeIdentity.contentFingerprint,
       expiresAt: intent.expiresAt,
-      fileLastModified: file.lastModified,
+      fileLastModified: safeLastModified,
       fileName: canonicalFileName,
       fileSize: file.size,
       mimeType: file.type || "application/octet-stream",
@@ -309,8 +335,35 @@ export function createUploadDriveFileTask({
   ) => {
     if (!intent) return;
     if (nextStatus === "running" && controlReason) return;
-    const elapsedSeconds = Math.max((getMonotonicNow() - uploadStartedAt) / 1000, 0.001);
-    const speedBytesPerSecond = nextStatus === "running" && loadedBytes > 0 ? loadedBytes / elapsedSeconds : null;
+    const now = getMonotonicNow();
+    let speedBytesPerSecond: number | null = null;
+    if (nextStatus === "running") {
+      if (
+        speedSamples.length === 0 ||
+        loadedBytes < speedSamples[speedSamples.length - 1].bytes
+      ) {
+        speedSamples = [{ at: now, bytes: loadedBytes }];
+      } else {
+        const lastSample = speedSamples[speedSamples.length - 1];
+        if (lastSample.bytes !== loadedBytes || now - lastSample.at >= 100) {
+          speedSamples.push({ at: now, bytes: loadedBytes });
+        }
+        while (
+          speedSamples.length > 2 &&
+          now - speedSamples[1].at > speedWindowMs
+        ) {
+          speedSamples.shift();
+        }
+      }
+      const oldest = speedSamples[0];
+      const deltaBytes = loadedBytes - oldest.bytes;
+      const elapsedSeconds = Math.max((now - oldest.at) / 1000, 0.001);
+      if (deltaBytes > 0) {
+        speedBytesPerSecond = deltaBytes / elapsedSeconds;
+      }
+    } else {
+      speedSamples = [];
+    }
     const remainingSeconds =
       nextStatus === "running" && speedBytesPerSecond && speedBytesPerSecond > 0
         ? Math.max(0, (file.size - loadedBytes) / speedBytesPerSecond)
@@ -334,7 +387,6 @@ export function createUploadDriveFileTask({
       workspaceId,
     });
 
-    const now = getMonotonicNow();
     if (
       nextStatus === "running" &&
       (now - lastTransferSyncAt > 900 || Math.abs(normalizedProgress - lastTransferSyncProgress) >= 5)
@@ -416,7 +468,7 @@ export function createUploadDriveFileTask({
     lastTransferSyncProgress = 0;
     lastLoadedBytes = Math.min(file.size, intent.uploadedBytes ?? getUploadedPartBytes(uploadedPartIndexes, file, intent.chunkSizeBytes));
     lastProgress = normalizeProgress(getUploadProgress(lastLoadedBytes));
-    uploadStartedAt = getMonotonicNow();
+    resetSpeedSamples(lastLoadedBytes);
     failureCode = null;
     if (controlReason) {
       const controlledStatus = controlReason;
@@ -457,6 +509,7 @@ export function createUploadDriveFileTask({
     controlReason = null;
     detached = false;
     failureCode = null;
+    resetSpeedSamples(lastLoadedBytes);
     let currentIntent: UploadIntentResponse;
     try {
       currentIntent = await createIntent();
@@ -641,6 +694,8 @@ export function createUploadDriveFileTask({
       detached = false;
       failureCode = null;
       status = "canceled";
+      activeFingerprintAbort?.abort();
+      activeIntentAbort?.abort();
       activeRequest?.abort();
       activeCompletionAbort?.abort();
       emitProgress(lastLoadedBytes, lastProgress, "canceled");
@@ -655,6 +710,8 @@ export function createUploadDriveFileTask({
       detached = true;
       failureCode = null;
       status = "paused";
+      activeFingerprintAbort?.abort();
+      activeIntentAbort?.abort();
       activeRequest?.abort();
       activeCompletionAbort?.abort();
       emitProgress(lastLoadedBytes, lastProgress, "paused");
@@ -676,6 +733,8 @@ export function createUploadDriveFileTask({
       detached = false;
       failureCode = null;
       status = "paused";
+      activeFingerprintAbort?.abort();
+      activeIntentAbort?.abort();
       activeRequest?.abort();
       activeCompletionAbort?.abort();
       emitProgress(lastLoadedBytes, lastProgress, "paused");

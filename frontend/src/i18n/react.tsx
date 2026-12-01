@@ -48,6 +48,22 @@ export function useTranslations(namespace?: string) {
   );
 }
 
+export function useOptionalTranslations(namespace?: string) {
+  const value = useContext(IntlContext);
+  const messages = value?.messages;
+
+  return useCallback(
+    (key: string, values?: TranslationValues) => {
+      if (!messages) return undefined;
+      const resolvedKey = namespace ? `${namespace}.${key}` : key;
+      const message = readMessage(messages, resolvedKey);
+      if (typeof message !== "string") return undefined;
+      return formatMessage(message, values);
+    },
+    [messages, namespace],
+  );
+}
+
 function useIntlContext() {
   const value = useContext(IntlContext);
   if (!value) throw new Error("I18nProvider is missing");

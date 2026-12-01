@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { getIntlLocale, type Locale } from "@/features/file/model";
 import { getMessages } from "@/i18n/messages";
 import { I18nProvider } from "@/i18n/react";
+import { safeGetLocalStorage } from "@/lib/safe-storage";
 
 const localeStorageKey = "icedr.ui.locale";
 export const localeChangeEventName = "icedr:locale-change";
@@ -49,14 +50,8 @@ function resolveInitialLocale(): Locale {
 }
 
 function readStoredLocale(): Locale | null {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const value = window.localStorage.getItem(localeStorageKey);
-    return value && value.trim().length > 0 ? value : null;
-  } catch {
-    return null;
-  }
+  const value = safeGetLocalStorage(localeStorageKey);
+  return value && value.trim().length > 0 ? value : null;
 }
 
 function resolveInitialTimeZone() {

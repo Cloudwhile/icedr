@@ -45,30 +45,37 @@ export function getLegalTextLocale(locale: Locale): LegalTextLocale {
   return locale === "zh" || locale.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-export function getLegalDocumentLabelKey(key: LegalDocumentKey, language: LegalTextLocale) {
-  return `legal.documents.${key}.${language}.label`;
+export function getLegalDocumentLabelKey(key: LegalDocumentKey, _language?: LegalTextLocale) {
+  void _language;
+  return `legal.documents.${key}.label`;
 }
 
-export function getLegalDocumentTitleKey(key: LegalDocumentKey, language: LegalTextLocale) {
-  return `legal.documents.${key}.${language}.title`;
+export function getLegalDocumentTitleKey(key: LegalDocumentKey, _language?: LegalTextLocale) {
+  void _language;
+  return `legal.documents.${key}.title`;
 }
 
-export function getLegalDocumentSubtitleKey(key: LegalDocumentKey, language: LegalTextLocale) {
-  return `legal.documents.${key}.${language}.subtitle`;
+export function getLegalDocumentSubtitleKey(key: LegalDocumentKey, _language?: LegalTextLocale) {
+  void _language;
+  return `legal.documents.${key}.subtitle`;
 }
 
-export function getLegalDocumentEffectiveDateKey(key: LegalDocumentKey, language: LegalTextLocale) {
-  return `legal.documents.${key}.${language}.effectiveDate`;
+export function getLegalDocumentEffectiveDateKey(key: LegalDocumentKey, _language?: LegalTextLocale) {
+  void _language;
+  return `legal.documents.${key}.effectiveDate`;
 }
 
-export function getLegalDocumentIntroKey(key: LegalDocumentKey, language: LegalTextLocale, index: number) {
-  return `legal.documents.${key}.${language}.intro.${index}`;
+export function getLegalDocumentIntroKey(key: LegalDocumentKey, _language: LegalTextLocale, index: number) {
+  void _language;
+  return `legal.documents.${key}.intro.${index}`;
 }
 
-export function getLegalDocumentSectionTitleKey(key: LegalDocumentKey, language: LegalTextLocale, sectionIndex: number) {
-  return `legal.documents.${key}.${language}.sections.${sectionIndex}.title`;
+export function getLegalDocumentSectionTitleKey(key: LegalDocumentKey, _language: LegalTextLocale, sectionIndex: number) {
+  void _language;
+  return `legal.documents.${key}.sections.${sectionIndex}.title`;
 }
 
-export function getLegalDocumentSectionBodyKey(key: LegalDocumentKey, language: LegalTextLocale, sectionIndex: number, bodyIndex: number) {
-  return `legal.documents.${key}.${language}.sections.${sectionIndex}.body.${bodyIndex}`;
+export function getLegalDocumentSectionBodyKey(key: LegalDocumentKey, _language: LegalTextLocale, sectionIndex: number, bodyIndex: number) {
+  void _language;
+  return `legal.documents.${key}.sections.${sectionIndex}.body.${bodyIndex}`;
 }

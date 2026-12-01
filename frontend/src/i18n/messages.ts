@@ -34,7 +34,9 @@ export function getLocaleDocument(locale: Locale) {
 
 export function translateLocaleMessage(locale: Locale, key: string) {
   const message = readMessage(getMessages(locale), key);
-  return typeof message === "string" ? message : key;
+  if (typeof message === "string") return message;
+  const fallback = readMessage(messages[fallbackLocale], key);
+  return typeof fallback === "string" ? fallback : key;
 }
 
 function readMessage(messages: Record<string, unknown>, key: string) {

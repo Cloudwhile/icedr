@@ -244,10 +244,13 @@ export function useStorageIntegrity({
     }
     const requestScopeKey = scopeKey;
     const controller = new AbortController();
+    const maxConsecutivePollFailures = 5;
+    const maxPollBackoffMs = 30_000;
+    let consecutiveFailures = 0;
     let disposed = false;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
-    const poll = () => {
+    const poll = (delayMs = pollIntervalMs) => {
       timeoutId = setTimeout(() => {
         void fetchStorageIntegrityTask(polledTaskId, {
           signal: controller.signal,
@@ -260,22 +263,33 @@ export function useStorageIntegrity({
             ) {
               return;
             }
+            consecutiveFailures = 0;
             setPollError(null);
             publishTask(nextTask);
             setResultsRevision((value) => value + 1);
             if (nextTask.status === "queued" || nextTask.status === "running") {
-              poll();
+              poll(pollIntervalMs);
             } else {
               setHistoryRevision((value) => value + 1);
             }
           })
           .catch((requestError: unknown) => {
-            if (!disposed && !isAbortError(requestError)) {
-              setPollError(errorMessage(requestError));
-              poll();
+            if (disposed || isAbortError(requestError)) return;
+            setPollError(errorMessage(requestError));
+            if (isNonRetryablePollError(requestError)) {
+              return;
             }
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= maxConsecutivePollFailures) {
+              return;
+            }
+            const nextDelay = Math.min(
+              maxPollBackoffMs,
+              pollIntervalMs * 2 ** (consecutiveFailures - 1),
+            );
+            poll(nextDelay);
           });
-      }, pollIntervalMs);
+      }, delayMs);
     };
     poll();
 
@@ -617,6 +631,14 @@ function patchTaskHistory(
 
 function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
+}
+
+function isNonRetryablePollError(error: unknown) {
+  const status =
+    typeof (error as { status?: unknown })?.status === "number"
+      ? (error as { status: number }).status
+      : null;
+  return status !== null && status >= 400 && status < 500;
 }
 
 function errorMessage(error: unknown) {

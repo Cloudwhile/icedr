@@ -118,6 +118,7 @@ export async function createUploadResumeIdentityV2({
   file,
   fileName,
   parentNodeId,
+  signal,
   spaceScope,
   workspaceId,
 }: {
@@ -125,11 +126,14 @@ export async function createUploadResumeIdentityV2({
   file: File;
   fileName?: string;
   parentNodeId?: string | null;
+  signal?: AbortSignal;
   spaceScope: DriveSpaceScope;
   workspaceId: string;
 }): Promise<UploadResumeIdentityV2> {
+  assertNotAborted(signal);
   const resolvedFingerprint =
-    contentFingerprint ?? (await createLightweightUploadFingerprint(file));
+    contentFingerprint ?? (await createLightweightUploadFingerprint(file, signal));
+  assertNotAborted(signal);
   if (!sha256Pattern.test(resolvedFingerprint)) {
     throw new Error("Upload content fingerprint is invalid");
   }
@@ -148,18 +152,34 @@ export async function createUploadResumeIdentityV2({
     workspaceId,
   });
   const identityHash = await digestSha256(new TextEncoder().encode(identityPayload));
+  assertNotAborted(signal);
   return {
     contentFingerprint: resolvedFingerprint,
     resumeIdentity: `drive-upload-v2:${identityHash}`,
   };
 }
 
-export async function createLightweightUploadFingerprint(file: File) {
+export async function createLightweightUploadFingerprint(
+  file: File,
+  signal?: AbortSignal,
+) {
+  assertNotAborted(signal);
+  if (shouldUseFingerprintWorker(file)) {
+    const workerDigest = await hashFileInWorker(file, signal);
+    if (workerDigest) return workerDigest;
+  }
   const hasher = new IncrementalSha256();
   for (let start = 0; start < file.size; start += fingerprintChunkBytes) {
+    assertNotAborted(signal);
     const end = Math.min(file.size, start + fingerprintChunkBytes);
-    hasher.update(new Uint8Array(await readBlob(file.slice(start, end))));
+    const chunkBuffer = await readBlob(file.slice(start, end));
+    assertNotAborted(signal);
+    hasher.update(new Uint8Array(chunkBuffer));
+    if (end < file.size) {
+      await yieldToMainThread();
+    }
   }
+  assertNotAborted(signal);
   return `sha256:${toHex(hasher.digest())}`;
 }
 
@@ -346,13 +366,120 @@ async function readBlob(blob: Blob) {
   return new Response(blob).arrayBuffer();
 }
 
+function shouldUseFingerprintWorker(file: File) {
+  return (
+    typeof Worker === "function" &&
+    typeof window !== "undefined" &&
+    file.size > fingerprintChunkBytes
+  );
+}
+
+function hashFileInWorker(
+  file: File,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(
+        new URL("./upload-fingerprint.worker.ts", import.meta.url),
+        { type: "module" },
+      );
+    } catch {
+      resolve(null);
+      return;
+    }
+
+    let settled = false;
+    const cleanup = () => {
+      signal?.removeEventListener("abort", handleAbort);
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    };
+    const handleAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        assertNotAborted(signal);
+      } catch (error) {
+        reject(error);
+      }
+    };
+
+    if (signal?.aborted) {
+      handleAbort();
+      return;
+    }
+    signal?.addEventListener("abort", handleAbort, { once: true });
+
+    worker.onmessage = (
+      event: MessageEvent<
+        { digest: string; ok: true } | { error: string; ok: false }
+      >,
+    ) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (event.data?.ok && sha256Pattern.test(event.data.digest)) {
+        resolve(event.data.digest);
+      } else {
+        resolve(null);
+      }
+    };
+    worker.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(null);
+    };
+    worker.postMessage({ file });
+  });
+}
+
+function assertNotAborted(signal?: AbortSignal) {
+  if (!signal?.aborted) return;
+  if (typeof DOMException === "function") {
+    throw new DOMException("Upload fingerprint aborted", "AbortError");
+  }
+  const error = new Error("Upload fingerprint aborted");
+  error.name = "AbortError";
+  throw error;
+}
+
+function yieldToMainThread(): Promise<void> {
+  const scheduler = (
+    globalThis as { scheduler?: { yield?: () => Promise<void> } }
+  ).scheduler;
+  if (typeof scheduler?.yield === "function") {
+    return scheduler.yield();
+  }
+  if (typeof MessageChannel === "function") {
+    return new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        channel.port2.close();
+        resolve();
+      };
+      channel.port2.postMessage(null);
+    });
+  }
+  return Promise.resolve();
+}
+
 async function digestSha256(input: Uint8Array) {
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("Secure upload fingerprinting is unavailable");
-  const buffer = new ArrayBuffer(input.byteLength);
-  new Uint8Array(buffer).set(input);
-  const digest = await subtle.digest("SHA-256", buffer);
-  return toHex(new Uint8Array(digest));
+  if (subtle) {
+    const buffer = new ArrayBuffer(input.byteLength);
+    new Uint8Array(buffer).set(input);
+    const digest = await subtle.digest("SHA-256", buffer);
+    return toHex(new Uint8Array(digest));
+  }
+  const hasher = new IncrementalSha256();
+  hasher.update(input);
+  return toHex(hasher.digest());
 }
 
 function toHex(input: Uint8Array) {

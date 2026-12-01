@@ -1,5 +1,10 @@
 import { requestDriveApi } from "./drive-api-client";
 import { DriveApiError } from "./drive-api-errors";
+import {
+  safeGetSessionStorage,
+  safeRemoveSessionStorage,
+  safeSetSessionStorage,
+} from "./safe-storage";
 import { toOAuthSettingsInput } from "./drive-api-auth-settings";
 import type {
   CompleteSetupInput,
@@ -16,35 +21,20 @@ const setupTokenHeader = "X-Setup-Token";
 const setupTokenStorageKey = "icedr.setup.token";
 
 export function getStoredSetupToken() {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage.getItem(setupTokenStorageKey);
-  } catch {
-    return null;
-  }
+  return safeGetSessionStorage(setupTokenStorageKey);
 }
 
 export function setStoredSetupToken(token: string) {
-  if (typeof window === "undefined") return;
   const normalizedToken = token.trim();
   if (!normalizedToken) {
     clearStoredSetupToken();
     return;
   }
-  try {
-    window.sessionStorage.setItem(setupTokenStorageKey, normalizedToken);
-  } catch {
-    // The setup page can still use the in-memory token when storage is unavailable.
-  }
+  safeSetSessionStorage(setupTokenStorageKey, normalizedToken);
 }
 
 export function clearStoredSetupToken() {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(setupTokenStorageKey);
-  } catch {
-    // Storage can be unavailable in restricted browser contexts.
-  }
+  safeRemoveSessionStorage(setupTokenStorageKey);
 }
 
 export function isSetupAccessInvalidatingError(error: unknown) {

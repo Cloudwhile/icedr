@@ -17,6 +17,8 @@ export type DriveFileNameValidationResult =
     };
 
 const invalidFileNameCharacters = /[<>:"/\\|?*]/;
+const bidiControlCharacters =
+  /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const utf8Encoder = new TextEncoder();
 const windowsReservedNames = new Set([
   "aux",
@@ -34,7 +36,13 @@ export function validateDriveFileName(value: string): DriveFileNameValidationRes
   }
   const name = value.normalize("NFC").trim();
   if (!name || name === "." || name === "..") return { code: "required", name, ok: false };
-  if (invalidFileNameCharacters.test(name) || hasControlCharacter(name)) return { code: "invalid-characters", name, ok: false };
+  if (
+    invalidFileNameCharacters.test(name) ||
+    bidiControlCharacters.test(name) ||
+    hasControlCharacter(name)
+  ) {
+    return { code: "invalid-characters", name, ok: false };
+  }
   if (/[. ]$/.test(name)) return { code: "trailing-space-or-dot", name, ok: false };
   if (windowsReservedNames.has(getFileNameBase(name))) return { code: "reserved", name, ok: false };
   if (utf8Encoder.encode(name).byteLength > maxDriveFileNameBytes) {

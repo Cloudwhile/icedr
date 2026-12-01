@@ -55,12 +55,17 @@ export function getPasskeyRequestContextIssue(
 
   const hostname = normalizeHostname(context.hostname);
   const rpId = normalizeHostname(context.rpId ?? "");
+  const isIpHost =
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) || isIpv6Address(hostname);
+  const matchesRpId =
+    hostname === rpId ||
+    (!isIpHost && rpId.includes(".") && hostname.endsWith(`.${rpId}`));
   if (
     !hostname ||
     !rpId ||
     rpId.includes("/") ||
-    rpId.includes(":") && !isIpv6Address(rpId) ||
-    hostname !== rpId
+    (rpId.includes(":") && !isIpv6Address(rpId)) ||
+    !matchesRpId
   ) {
     return "auth.passkeyContextMismatch";
   }

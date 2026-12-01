@@ -63,6 +63,7 @@ export async function createSharedDriveItemBlobUrl(
   token: string,
   item: DriveItem,
   accessSessionId?: string,
+  options?: { expectedMode?: "pdf" | "default" },
 ) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -84,7 +85,7 @@ export async function createSharedDriveItemBlobUrl(
 
   const intent = (await intentResponse.json()) as DownloadIntentResponse;
   assertDownloadIntentUsable(intent);
-  return createDownloadBlobUrl(intent.downloadUrl);
+  return createDownloadBlobUrl(intent.downloadUrl, options);
 }
 
 export async function downloadWorkspaceDriveItem(item: DriveItem, workspaceId?: string) {
@@ -93,10 +94,18 @@ export async function downloadWorkspaceDriveItem(item: DriveItem, workspaceId?: 
   openDownloadUrl(buildApiUrl(intent.downloadUrl));
 }
 
+const multiDownloadStaggerMs = 150;
+
 export async function downloadWorkspaceDriveItems(items: DriveItem[]) {
   const batch = await createBatchFileDownloadIntents(items.map((item) => item.id));
   batch.succeeded.forEach((intent) => assertDownloadIntentUsable(intent));
-  batch.succeeded.forEach((intent) => openDownloadUrl(buildApiUrl(intent.downloadUrl)));
+  for (let index = 0; index < batch.succeeded.length; index += 1) {
+    const intent = batch.succeeded[index];
+    if (index > 0) {
+      await new Promise((resolve) => setTimeout(resolve, multiDownloadStaggerMs));
+    }
+    openDownloadUrl(buildApiUrl(intent.downloadUrl));
+  }
   return batch;
 }
 
@@ -106,10 +115,14 @@ export async function downloadWorkspaceFileVersion(item: DriveItem, versionId: s
   openDownloadUrl(buildApiUrl(intent.downloadUrl));
 }
 
-export async function createWorkspaceDriveItemBlobUrl(item: DriveItem, workspaceId?: string) {
+export async function createWorkspaceDriveItemBlobUrl(
+  item: DriveItem,
+  workspaceId?: string,
+  options?: { expectedMode?: "pdf" | "default" },
+) {
   const intent = await createFileDownloadIntent(item.id, workspaceId, "preview");
   assertDownloadIntentUsable(intent);
-  return createDownloadBlobUrl(intent.downloadUrl);
+  return createDownloadBlobUrl(intent.downloadUrl, options);
 }
 
 export async function createWorkspaceDriveItemSourceUrl(item: DriveItem, workspaceId?: string) {
@@ -149,7 +162,47 @@ export function assertDownloadIntentUsable(
   throw new DriveApiError(message, expired ? 410 : 409, errorCode);
 }
 
-async function createDownloadBlobUrl(downloadUrl: string) {
+const activeUnsafeBlobMimePattern =
+  /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript|application\/ecmascript|.+?\+xml)$/i;
+
+export function hasPdfMagicHeader(bytes: Uint8Array) {
+  const windowLength = Math.min(bytes.byteLength, 1024);
+  for (let i = 0; i <= windowLength - 5; i += 1) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function toSafePdfBlobUrl(sourceUrlOrBlob: string | Blob) {
+  let buffer: ArrayBuffer;
+  if (typeof sourceUrlOrBlob === "string") {
+    const response = await fetch(sourceUrlOrBlob);
+    if (!response.ok) {
+      throw new Error(`Preview fetch failed (${response.status})`);
+    }
+    buffer = await response.arrayBuffer();
+  } else {
+    buffer = await sourceUrlOrBlob.arrayBuffer();
+  }
+  const bytes = new Uint8Array(buffer);
+  if (!hasPdfMagicHeader(bytes)) {
+    throw new Error("Invalid PDF content");
+  }
+  return URL.createObjectURL(new Blob([buffer], { type: "application/pdf" }));
+}
+
+async function createDownloadBlobUrl(
+  downloadUrl: string,
+  options?: { expectedMode?: "pdf" | "default" },
+) {
   const response = await fetchDriveApiResponse(
     downloadUrl,
     undefined,
@@ -159,7 +212,20 @@ async function createDownloadBlobUrl(downloadUrl: string) {
       unauthorized: "local",
     },
   );
-  return URL.createObjectURL(await response.blob());
+  if (options?.expectedMode === "pdf") {
+    const buffer = await response.arrayBuffer();
+    if (!hasPdfMagicHeader(new Uint8Array(buffer))) {
+      throw new Error("Invalid PDF content");
+    }
+    return URL.createObjectURL(new Blob([buffer], { type: "application/pdf" }));
+  }
+  const blob = await response.blob();
+  const essence = blob.type.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (essence && activeUnsafeBlobMimePattern.test(essence)) {
+    const safeBlob = new Blob([blob], { type: "application/octet-stream" });
+    return URL.createObjectURL(safeBlob);
+  }
+  return URL.createObjectURL(blob);
 }
 
 function openDownloadUrl(url: string) {

@@ -269,6 +269,16 @@ export function restoreFileVersion(id: string, versionId: string) {
   );
 }
 
+export function createShareAnonymousAccessSession(token: string) {
+  return requestDriveApi<ShareAccessSession>(
+    `/shares/${encodeURIComponent(token)}/access-sessions/anonymous`,
+    {
+      method: "POST",
+    },
+    { auth: "none" },
+  );
+}
+
 export function createShareAccountAccessSession(token: string) {
   return requestDriveApi<ShareAccessSession>(
     `/shares/${encodeURIComponent(token)}/access-sessions/account`,

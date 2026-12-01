@@ -175,13 +175,13 @@ function getAdminDocumentTitleParts(
 
 function getLegalDocumentTitleParts(
   documentKey: "privacy" | "terms",
-  locale: string,
+  _locale: string,
   t: ReturnType<typeof useTranslations>,
 ): DocumentTitleParts {
-  const legalLocale = locale === "zh" || locale.toLocaleLowerCase().startsWith("zh") ? "zh" : "en";
+  void _locale;
   return {
-    subtitle: t(`legal.documents.${documentKey}.${legalLocale}.subtitle`),
-    title: t(`legal.documents.${documentKey}.${legalLocale}.title`),
+    subtitle: t(`legal.documents.${documentKey}.subtitle`),
+    title: t(`legal.documents.${documentKey}.title`),
   };
 }
 

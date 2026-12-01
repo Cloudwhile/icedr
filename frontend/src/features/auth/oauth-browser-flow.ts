@@ -1,4 +1,9 @@
 import { getStoredAuthToken } from "@/lib/drive-api-client";
+import {
+  safeGetSessionStorage,
+  safeRemoveSessionStorage,
+  safeSetSessionStorage,
+} from "@/lib/safe-storage";
 import { resolveAuthNextTarget } from "./auth-navigation";
 
 const storageKey = "icedr.oauth.browser-flow";
@@ -35,7 +40,7 @@ export function storeOAuthBrowserFlow(
     sessionToken: kind === "step-up" ? getStoredAuthToken() : null,
     createdAt: Date.now(),
   };
-  window.sessionStorage.setItem(storageKey, JSON.stringify(flow));
+  safeSetSessionStorage(storageKey, JSON.stringify(flow));
   exchanges.clear();
 }
 
@@ -46,7 +51,7 @@ export function requireOAuthBrowserFlow(
   let flow: OAuthBrowserFlow | null = null;
   try {
     flow = JSON.parse(
-      window.sessionStorage.getItem(storageKey) ?? "null",
+      safeGetSessionStorage(storageKey) ?? "null",
     ) as OAuthBrowserFlow | null;
   } catch {
     /* Rejected below without accepting an unbound callback. */
@@ -84,12 +89,7 @@ export function getOAuthLoginReturnTo() {
 
 export function clearOAuthBrowserFlow() {
   exchanges.clear();
-  exchanges.clear();
-  try {
-    window.sessionStorage.removeItem(storageKey);
-  } catch {
-    /* Storage may become unavailable after navigation. */
-  }
+  safeRemoveSessionStorage(storageKey);
 }
 
 export function completeOAuthRequestOnce<T>(

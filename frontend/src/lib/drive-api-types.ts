@@ -612,6 +612,7 @@ export type FileNodeSearchQuery = Partial<{
   type: "folder" | "doc" | "sheet" | "image" | "video" | "archive" | "other";
   state: FileNodeListState;
   shared: "shared" | "unshared" | "all";
+  starred: boolean;
   createdFrom: string;
   createdTo: string;
   updatedFrom: string;

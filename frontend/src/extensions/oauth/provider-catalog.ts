@@ -139,7 +139,7 @@ export function createOAuthDraft(
     enabled: false,
     id: "",
     issuerUrl: template.issuerUrl,
-    linkByVerifiedEmail: template.trustVerifiedEmail,
+    linkByVerifiedEmail: false,
     providerKey: template.key,
     providerMode:
       template.profile === "icetowne-blog" ? "compatibility" : "standard",
