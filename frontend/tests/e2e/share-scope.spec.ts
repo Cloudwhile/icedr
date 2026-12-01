@@ -73,14 +73,9 @@ test("scope: submits only folder selection intent and shows management lifecycle
   });
   const scopeError = dialog.getByRole("alert");
   await expect(scopeTree).toHaveAttribute("aria-invalid", "true");
-  await expect(scopeTree).toHaveAttribute(
-    "aria-describedby",
-    "drive-share-dialog-scope-error",
-  );
-  await expect(scopeError).toHaveAttribute(
-    "id",
-    "drive-share-dialog-scope-error",
-  );
+  const scopeErrorId = await scopeError.getAttribute("id");
+  expect(scopeErrorId).toMatch(/-scope-error$/);
+  await expect(scopeTree).toHaveAttribute("aria-describedby", scopeErrorId!);
   await expect(scopeError).toHaveText("Select at least one item");
 
   await dialog

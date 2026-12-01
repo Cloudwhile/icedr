@@ -30,13 +30,24 @@ test("runs a targeted task, cancels polling, acknowledges a finding, and retries
   await expect(scope.locator("option[value='scope:system']")).toHaveCount(0);
 
   const start = page.getByRole("button", { name: "Start integrity task" });
-  await expect(start).toBeDisabled();
+  await expect(start).toBeEnabled();
   await expect(page.getByLabel("Search target files")).toHaveCount(0);
   await expect(
     page.getByText(
       "Select a workspace scope to target one file or version. Global tasks always scan the selected global scope.",
     ),
   ).toBeVisible();
+  await start.click();
+  const globalConfirmDialog = page.getByRole("dialog", {
+    name: "Start integrity task",
+  });
+  await expect(globalConfirmDialog).toBeVisible();
+  expect(state.createdTaskBody).toBeNull();
+  await globalConfirmDialog
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await expect(globalConfirmDialog).toBeHidden();
+  expect(state.createdTaskBody).toBeNull();
   await scope.selectOption(`workspace:${workspaceId}`);
   await expect(page).toHaveURL(
     new RegExp(`/admin/system/integrity\\?workspace=${workspaceId}$`),
