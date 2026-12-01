@@ -1,4 +1,10 @@
-import { Controller, Get, Headers, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Headers,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
 import type {
@@ -45,8 +51,30 @@ export class AuditController {
     await this.adminGuard.requirePermission(authorization, 'audit', 'read');
     return this.auditService.listEvents({
       ...query,
-      limit: query.limit ? Number(query.limit) : undefined,
-      offset: query.offset ? Number(query.offset) : undefined,
+      limit: parseAuditQueryInt(query.limit, 'limit', 1),
+      offset: parseAuditQueryInt(query.offset, 'offset', 0),
     });
   }
+}
+
+function parseAuditQueryInt(
+  raw: string | undefined,
+  field: 'limit' | 'offset',
+  min: number,
+): number | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (!/^\d+$/.test(trimmed)) {
+    throw new BadRequestException(
+      `${field} must be an integer greater than or equal to ${min}`,
+    );
+  }
+  const value = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new BadRequestException(
+      `${field} must be an integer greater than or equal to ${min}`,
+    );
+  }
+  return value;
 }

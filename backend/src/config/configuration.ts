@@ -45,7 +45,7 @@ function readOptionalNumber(value: string | undefined) {
   const trimmed = readOptionalString(value);
   if (!trimmed) return null;
   const next = Number(trimmed);
-  return Number.isFinite(next) && next >= 0 ? next : null;
+  return Number.isFinite(next) && next > 0 ? Math.trunc(next) : null;
 }
 
 function readOptionalFiniteNumber(value: string | undefined) {
@@ -101,6 +101,9 @@ export default () => {
       process.env.VITE_API_BASE_URL,
       process.env.NEXT_PUBLIC_API_BASE_URL,
     ) ?? `http://${apiHost}:${apiPort}/api`;
+  const corsOrigin = normalizeOrigin(
+    readString(process.env.API_CORS_ORIGIN, 'http://localhost:13000'),
+  );
 
   return {
     app: {
@@ -115,9 +118,7 @@ export default () => {
       port: apiPort,
       host: apiHost,
       trustProxy: readTrustProxy(process.env.API_TRUST_PROXY),
-      corsOrigin: normalizeOrigin(
-        readString(process.env.API_CORS_ORIGIN, 'http://localhost:13000'),
-      ),
+      corsOrigin,
       publicBaseUrl: apiPublicBaseUrl,
     },
     identity: {
@@ -190,7 +191,7 @@ export default () => {
     share: {
       publicBaseUrl:
         readFirstHttpUrl(process.env.PUBLIC_SHARE_BASE_URL) ??
-        'http://localhost:13000/share/s',
+        `${corsOrigin}/share/s`,
       emailProvider:
         readOptionalString(process.env.SHARE_EMAIL_PROVIDER) ??
         (isProduction() ? '' : 'dev-log'),

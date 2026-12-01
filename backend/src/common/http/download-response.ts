@@ -9,7 +9,7 @@ import {
 type DownloadPurpose = 'download' | 'preview';
 
 type StreamDownloadResponse = {
-  acceptRanges: 'bytes';
+  acceptRanges: 'bytes' | 'none';
   contentLength: number;
   contentRange: string | null;
   contentType: string;

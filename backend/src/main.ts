@@ -27,6 +27,12 @@ async function bootstrap() {
   app.enableCors({
     origin: config.get<string>('api.corsOrigin') ?? 'http://localhost:3000',
     credentials: true,
+    exposedHeaders: [
+      'Retry-After',
+      'Content-Disposition',
+      'ETag',
+      'Content-Range',
+    ],
   });
   app.useGlobalPipes(
     new ValidationPipe({
@@ -96,7 +102,18 @@ function configureFrontendStaticAssets(app: NestExpressApplication) {
         next();
         return;
       }
-      response.setHeader('Cache-Control', 'no-cache');
+      const normalizedPath = path.toLowerCase();
+      if (
+        normalizedPath === '/callback' ||
+        normalizedPath.startsWith('/callback/')
+      ) {
+        response.setHeader('Cache-Control', 'no-store');
+      } else {
+        response.setHeader('Cache-Control', 'no-cache');
+      }
+      if (normalizedPath.startsWith('/share/s/')) {
+        response.setHeader('Referrer-Policy', 'no-referrer');
+      }
       response.sendFile(indexPath);
     },
   );

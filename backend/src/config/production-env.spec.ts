@@ -68,6 +68,22 @@ describe('production environment validation', () => {
     }
   });
 
+  it('derives share.publicBaseUrl from API_CORS_ORIGIN when PUBLIC_SHARE_BASE_URL is omitted', () => {
+    const originalEnv = process.env;
+    process.env = {
+      NODE_ENV: 'development',
+      API_CORS_ORIGIN: 'https://drive.icedr.test/',
+    };
+
+    try {
+      expect(configuration().share.publicBaseUrl).toBe(
+        'https://drive.icedr.test/share/s',
+      );
+    } finally {
+      process.env = originalEnv;
+    }
+  });
+
   it('maps the setup bootstrap token without generating a default', () => {
     const originalEnv = process.env;
     process.env = {

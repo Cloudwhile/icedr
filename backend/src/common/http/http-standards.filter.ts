@@ -23,7 +23,17 @@ export class HttpStandardsExceptionFilter extends BaseExceptionFilter {
         status === Number(HttpStatus.UNAUTHORIZED) &&
         !response.getHeader('WWW-Authenticate')
       ) {
-        response.setHeader('WWW-Authenticate', 'Bearer realm="ICEDR"');
+        const payload = normalized.getResponse();
+        const code =
+          payload && typeof payload === 'object' && 'code' in payload
+            ? (payload as { code?: unknown }).code
+            : undefined;
+        response.setHeader(
+          'WWW-Authenticate',
+          typeof code === 'string' && code.startsWith('SETUP_BOOTSTRAP_')
+            ? 'Setup realm="icedr-setup"'
+            : 'Bearer realm="ICEDR"',
+        );
       }
 
       if (

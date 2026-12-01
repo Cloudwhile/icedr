@@ -49,12 +49,22 @@ export class AuditService {
     }
 
     const where = this.buildWhere(filters, scope, actionFilter, snapshotAt);
+    const facetWhere = this.buildWhere(
+      {
+        ...filters,
+        action: undefined,
+        actor: undefined,
+        resourceType: undefined,
+      },
+      scope,
+      undefined,
+      snapshotAt,
+    );
     const orderBy = this.resolveOrderBy(filters);
     const canUseSqlPagination =
       !filters.query?.trim() &&
       !filters.ipAddress?.trim() &&
       !filters.result &&
-      filters.resourceType !== 'system' &&
       typeof this.prisma.auditEvent.count === 'function' &&
       typeof this.prisma.auditEvent.groupBy === 'function' &&
       typeof this.prisma.$queryRaw === 'function' &&
@@ -72,11 +82,11 @@ export class AuditService {
           }),
           this.prisma.auditEvent.groupBy({
             by: ['actor'],
-            where,
+            where: facetWhere,
           }),
           this.prisma.auditEvent.groupBy({
             by: ['action'],
-            where,
+            where: facetWhere,
           }),
           this.queryResultSummary(filters, scope, actionFilter, snapshotAt),
         ]);
@@ -127,14 +137,33 @@ export class AuditService {
       cursor = rows.at(-1);
     }
 
+    let facetActors = [...actors].sort();
+    let facetActions = [...actions].sort();
+    if (typeof this.prisma.auditEvent.groupBy === 'function') {
+      const [actorGroups, actionGroups] = await Promise.all([
+        this.prisma.auditEvent.groupBy({
+          by: ['actor'],
+          where: facetWhere,
+        }),
+        this.prisma.auditEvent.groupBy({
+          by: ['action'],
+          where: facetWhere,
+        }),
+      ]);
+      facetActors = actorGroups
+        .map((row) => row.actor as AuditEventRecord['actor'])
+        .sort();
+      facetActions = actionGroups.map((row) => row.action).sort();
+    }
+
     return {
       items,
       total,
       limit,
       offset,
       facets: {
-        actors: [...actors].sort(),
-        actions: [...actions].sort(),
+        actors: facetActors,
+        actions: facetActions,
       },
       summary: { success, failed },
       scope,
@@ -216,6 +245,8 @@ export class AuditService {
       !createdTo || snapshotAt < createdTo ? snapshotAt : createdTo;
     const workspaceId = scope.kind === 'workspace' ? scope.workspaceId : null;
     const exactAction = typeof actionFilter === 'string' ? actionFilter : null;
+    const isSystemResource =
+      filters.resourceType === 'system' && exactAction === null;
     const actionPrefix =
       actionFilter &&
       typeof actionFilter === 'object' &&
@@ -264,6 +295,7 @@ export class AuditService {
             and (${scope.kind !== 'system'} or workspace_id is null)
             and (${exactAction === null} or action = ${exactAction ?? ''})
             and (${actionPrefix === null} or action glob ${`${actionPrefix ?? ''}*`})
+            and (${!isSystemResource} or (not (action glob 'file.*') and not (action glob 'share.*') and not (action glob 'transfer.*')))
             and (${shareToken === null} or share_token = ${shareToken ?? ''})
             and (${nodeId === null} or node_id = ${nodeId ?? ''})
             and (${actor === null} or actor = ${actor ?? ''})
@@ -300,6 +332,7 @@ export class AuditService {
             and (${scope.kind !== 'system'} or workspace_id is null)
             and (${exactAction === null} or action = ${exactAction ?? ''})
             and (${actionPrefix === null} or action like ${`${actionPrefix ?? ''}%`})
+            and (${!isSystemResource} or (action not like 'file.%' and action not like 'share.%' and action not like 'transfer.%'))
             and (${shareToken === null} or share_token = ${shareToken ?? ''})
             and (${nodeId === null} or node_id = ${nodeId ?? ''})
             and (${actor === null} or actor = ${actor ?? ''})
@@ -520,6 +553,13 @@ export class AuditService {
   ): Prisma.AuditEventWhereInput {
     const where: Prisma.AuditEventWhereInput = {};
     if (actionFilter !== undefined) where.action = actionFilter;
+    else if (filters.resourceType === 'system') {
+      where.AND = [
+        { NOT: { action: { startsWith: 'file.' } } },
+        { NOT: { action: { startsWith: 'share.' } } },
+        { NOT: { action: { startsWith: 'transfer.' } } },
+      ];
+    }
     if (scope.kind === 'workspace') where.workspaceId = scope.workspaceId;
     if (scope.kind === 'system') where.workspaceId = null;
     if (filters.shareToken) where.shareToken = filters.shareToken;
