@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { createSecurityHeadersMiddleware } from './common/http/security-headers.middleware';
 import { shouldExposeApiDocs } from './common/security/api-exposure-policy';
 
 async function bootstrap() {
@@ -14,8 +15,14 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const port = config.get<number>('api.port') ?? 3001;
   const host = config.get<string>('api.host') ?? '127.0.0.1';
+  const production = config.get<boolean>('app.production') ?? false;
 
-  app.set('trust proxy', config.get<boolean>('api.trustProxy') ?? false);
+  app.disable('x-powered-by');
+  app.set(
+    'trust proxy',
+    config.get<boolean | number | string>('api.trustProxy') ?? false,
+  );
+  app.use(createSecurityHeadersMiddleware(production));
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: config.get<string>('api.corsOrigin') ?? 'http://localhost:3000',
@@ -28,7 +35,7 @@ async function bootstrap() {
     }),
   );
 
-  if (shouldExposeApiDocs(config.get<boolean>('app.production') ?? false)) {
+  if (shouldExposeApiDocs(production)) {
     const documentConfig = new DocumentBuilder()
       .setTitle('ICEDR')
       .setDescription(
@@ -54,7 +61,17 @@ function configureFrontendStaticAssets(app: NestExpressApplication) {
 
   app.useStaticAssets(frontendDistDir, {
     index: false,
-    maxAge: '1y',
+    setHeaders: (response: Response, filePath: string) => {
+      const normalized = filePath.replace(/\\/g, '/');
+      if (normalized.includes('/assets/')) {
+        response.setHeader(
+          'Cache-Control',
+          'public, max-age=31536000, immutable',
+        );
+      } else {
+        response.setHeader('Cache-Control', 'no-cache');
+      }
+    },
   });
 
   const server = app.getHttpAdapter().getInstance();
@@ -79,6 +96,7 @@ function configureFrontendStaticAssets(app: NestExpressApplication) {
         next();
         return;
       }
+      response.setHeader('Cache-Control', 'no-cache');
       response.sendFile(indexPath);
     },
   );

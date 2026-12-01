@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 export const maxFileNameBytes = 255;
 
 const invalidFileNameCharacters = /[<>:"/\\|?*]/;
+const bidiControlCharacters = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 const windowsReservedNames = new Set([
   'aux',
   'con',
@@ -22,7 +23,11 @@ export function normalizeFileName(value: string) {
   if (name === '.' || name === '..') {
     throw new BadRequestException('File name is not valid');
   }
-  if (invalidFileNameCharacters.test(name) || hasControlCharacter(name)) {
+  if (
+    invalidFileNameCharacters.test(name) ||
+    bidiControlCharacters.test(name) ||
+    hasControlCharacter(name)
+  ) {
     throw new BadRequestException('File name contains invalid characters');
   }
   if (/[. ]$/.test(name)) {
@@ -197,7 +202,13 @@ function replaceMalformedUnicode(value: string) {
 function replaceUnsafeDownloadNameCharacters(value: string) {
   return [...value]
     .map((character) => {
-      if (character === '/' || character === '\\') return '_';
+      if (
+        character === '/' ||
+        character === '\\' ||
+        bidiControlCharacters.test(character)
+      ) {
+        return '_';
+      }
       const code = character.charCodeAt(0);
       return isControlCharacterCode(code) ? '_' : character;
     })

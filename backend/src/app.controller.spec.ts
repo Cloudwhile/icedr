@@ -83,15 +83,30 @@ describe('AppController', () => {
       expect(overview.serviceStartedAt).toEqual(expect.any(String));
     });
 
-    it('protects update status and compares prerelease versions', async () => {
+    it('protects update status, caches responses, blocks unsafe URLs, and compares prerelease versions', async () => {
       const previousVersion = process.env.APP_VERSION;
       const previousUpdateCheckUrl = process.env.ICEDR_UPDATE_CHECK_URL;
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve([
+            {
+              tag_name: 'v0.0.1-beta.1',
+              html_url: 'https://example.test/releases/v0.0.1-beta.1',
+            },
+          ]),
+      } as unknown as Response);
       process.env.APP_VERSION = 'v0.0.1-alpha.1';
       process.env.ICEDR_UPDATE_CHECK_URL =
-        'data:application/json,[{"tag_name":"v0.0.1-beta.1","html_url":"https://example.test/releases/v0.0.1-beta.1"}]';
+        'https://releases.example.test/releases';
 
       try {
-        const updateStatus = await new AppService().getSystemUpdateStatus();
+        const service = new AppService();
+        const updateStatus = await service.getSystemUpdateStatus();
+        const cachedStatus = await service.getSystemUpdateStatus();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(cachedStatus).toEqual(updateStatus);
         expect(updateStatus.currentVersion).toBe('0.0.1-alpha.1');
         expect(updateStatus.currentTag).toBe('v0.0.1-alpha.1');
         expect(updateStatus.currentReleaseChannel).toBe('prerelease');
@@ -100,7 +115,12 @@ describe('AppController', () => {
         expect(isAppVersionPrerelease('v0.0.1-alpha.1')).toBe(true);
         expect(compareAppVersions('0.0.1-beta.1', '0.0.1-alpha.1')).toBe(1);
         expect(compareAppVersions('0.0.1', '0.0.1-alpha.1')).toBe(1);
+
+        process.env.ICEDR_UPDATE_CHECK_URL = 'http://169.254.169.254/latest';
+        const blockedStatus = await new AppService().getSystemUpdateStatus();
+        expect(blockedStatus.error).toContain('blocked metadata endpoint');
       } finally {
+        fetchSpy.mockRestore();
         if (previousVersion === undefined) {
           delete process.env.APP_VERSION;
         } else {

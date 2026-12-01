@@ -11,6 +11,7 @@ import {
   uptime as osUptime,
 } from 'os';
 import { join } from 'path';
+import { validateOutboundHttpUrl } from './common/security/outbound-http-policy';
 
 type AppReleaseChannel = 'stable' | 'prerelease';
 
@@ -71,6 +72,7 @@ type ReleaseCandidate = {
 const officialReleasesUrl =
   'https://api.github.com/repos/Cloudwhile/icedr/releases';
 const updateCheckTimeoutMs = 5000;
+const updateCheckCacheTtlMs = 15 * 60 * 1000;
 const semverPattern =
   /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
@@ -78,6 +80,11 @@ const semverPattern =
 export class AppService {
   private readonly startedAt = new Date();
   private readonly versionInfo = createAppVersionInfo(readPackageVersion());
+  private updateStatusCache: {
+    expiresAt: number;
+    key: string;
+    value: SystemUpdateStatusResponse;
+  } | null = null;
 
   getServiceIndex() {
     return {
@@ -137,12 +144,24 @@ export class AppService {
     const checkedAt = new Date().toISOString();
     const source =
       readString(process.env.ICEDR_UPDATE_CHECK_URL) || officialReleasesUrl;
+    const includePrereleases =
+      readBoolean(process.env.ICEDR_UPDATE_INCLUDE_PRERELEASES) ??
+      this.versionInfo.releaseChannel === 'prerelease';
+    const cacheKey = `${source}|${includePrereleases ? 'pre' : 'stable'}`;
+    if (
+      this.updateStatusCache &&
+      this.updateStatusCache.key === cacheKey &&
+      this.updateStatusCache.expiresAt > Date.now()
+    ) {
+      return this.updateStatusCache.value;
+    }
 
     try {
-      const releases = await fetchReleaseCandidates(source);
-      const includePrereleases =
-        readBoolean(process.env.ICEDR_UPDATE_INCLUDE_PRERELEASES) ??
-        this.versionInfo.releaseChannel === 'prerelease';
+      const validatedSource = validateOutboundHttpUrl(source, {
+        label: 'Update check URL',
+        production: process.env.NODE_ENV === 'production',
+      }).toString();
+      const releases = await fetchReleaseCandidates(validatedSource);
       const latest =
         releases
           .filter(
@@ -153,7 +172,7 @@ export class AppService {
             compareAppVersions(right.version, left.version),
           )[0] ?? null;
 
-      return {
+      const result: SystemUpdateStatusResponse = {
         checkedAt,
         currentReleaseChannel: this.versionInfo.releaseChannel,
         currentTag: this.versionInfo.tag,
@@ -163,11 +182,17 @@ export class AppService {
         latestTag: latest?.tag ?? null,
         latestVersion: latest?.version ?? null,
         releaseUrl: latest?.releaseUrl ?? null,
-        source,
+        source: validatedSource,
         updateAvailable: latest
           ? compareAppVersions(latest.version, this.versionInfo.version) > 0
           : false,
       };
+      this.updateStatusCache = {
+        expiresAt: Date.now() + updateCheckCacheTtlMs,
+        key: cacheKey,
+        value: result,
+      };
+      return result;
     } catch (error) {
       return {
         checkedAt,
@@ -338,6 +363,7 @@ async function fetchReleaseCandidates(source: string) {
   try {
     const response = await fetch(source, {
       headers: { accept: 'application/json' },
+      redirect: 'error',
       signal: controller.signal,
     });
     if (!response.ok) {

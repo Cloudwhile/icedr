@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { HttpStandardsExceptionFilter } from './common/http/http-standards.filter';
+import { EphemeralRecordsSweeperService } from './common/maintenance/ephemeral-records-sweeper.service';
 import { AuditModule } from './modules/logs/audit.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -53,6 +56,13 @@ import { StorageIntegrityModule } from './modules/admin/storage-integrity/storag
     HealthModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    EphemeralRecordsSweeperService,
+    {
+      provide: APP_FILTER,
+      useClass: HttpStandardsExceptionFilter,
+    },
+  ],
 })
 export class AppModule {}

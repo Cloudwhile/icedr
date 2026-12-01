@@ -34,6 +34,35 @@ export type DownloadResponsePayload =
   | ManifestDownloadResponse
   | StreamDownloadResponse;
 
+type HeadDownloadResponse = Omit<StreamDownloadResponse, 'stream'>;
+
+export type DownloadHeadPayload =
+  | ManifestDownloadResponse
+  | HeadDownloadResponse;
+
+export function writeDownloadHeadResponse(
+  download: DownloadHeadPayload,
+  response: Response,
+) {
+  setPrivateDownloadHeaders(download, response);
+  if (download.method === 'manifest') {
+    response.status(200);
+    response.setHeader('Content-Length', Buffer.byteLength(download.content));
+    return;
+  }
+
+  response.status(download.statusCode);
+  response.setHeader('Accept-Ranges', download.acceptRanges);
+  response.setHeader('Content-Length', download.contentLength);
+  if (download.contentRange) {
+    response.setHeader('Content-Range', download.contentRange);
+  }
+  if (download.etag) response.setHeader('ETag', download.etag);
+  if (download.lastModified) {
+    response.setHeader('Last-Modified', download.lastModified.toUTCString());
+  }
+}
+
 export function writeDownloadResponse(
   download: DownloadResponsePayload,
   request: Request,
@@ -72,11 +101,17 @@ export function applyDownloadErrorHeaders(error: unknown, response: Response) {
 }
 
 function setPrivateDownloadHeaders(
-  download: DownloadResponsePayload,
+  download: Pick<
+    DownloadResponsePayload,
+    'contentType' | 'filename' | 'purpose'
+  >,
   response: Response,
 ) {
   response.setHeader('Cache-Control', 'private, no-store');
-  response.setHeader('Content-Type', download.contentType);
+  response.setHeader(
+    'Content-Type',
+    sanitizeResponseContentType(download.contentType),
+  );
   response.setHeader(
     'Content-Disposition',
     download.purpose === 'preview'
@@ -92,6 +127,20 @@ function setPrivateDownloadHeaders(
       "sandbox; default-src 'none'",
     );
   }
+}
+
+function sanitizeResponseContentType(value: string) {
+  if (!value || /[\r\n\0]/.test(value)) return 'application/octet-stream';
+  const trimmed = value.trim();
+  const essence = trimmed.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (
+    !/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/.test(
+      essence,
+    )
+  ) {
+    return 'application/octet-stream';
+  }
+  return trimmed;
 }
 
 function attachStreamAbort(
