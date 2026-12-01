@@ -36,14 +36,14 @@ export type ShareAccessSession = {
   availableAt: string;
   waitSeconds: number;
   downloadLimit: string;
-  speedLimit: { value: number; unit: "KB/s" | "MB/s" } | null;
+  speedLimit: { value: number; unit: "KB/s" | "MB/s" | "KiB/s" | "MiB/s" } | null;
   policyDecision: ShareDownloadPolicyDecision;
   expiresAt: string;
 };
 
 export type ShareDownloadSpeedLimit = {
   value: number;
-  unit: "KB/s" | "MB/s";
+  unit: "KB/s" | "MB/s" | "KiB/s" | "MiB/s";
 } | null;
 
 export type ShareDownloadRule = {
@@ -57,7 +57,9 @@ export type ShareDownloadRule = {
 export type ShareDownloadPolicy = {
   requiresAccessSession: boolean;
   requiresEmailVerification: boolean;
+  requiresAuthenticatedAccount?: boolean;
   allowedDomain: string;
+  allowedDomains?: string[];
   emailAllowlist: string[];
   maxDownloads: number;
   maxViews: number;
@@ -72,6 +74,7 @@ export type ShareDownloadPolicyDecision = ShareDownloadRule & {
   remainingDownloads: number | null;
   requiresAccessSession: boolean;
   requiresEmailVerification: boolean;
+  requiresAuthenticatedAccount?: boolean;
 };
 
 export type IdentityConfigResponse = {
@@ -388,6 +391,7 @@ export type MailSettings = {
 export type MailSettingsInput = Partial<
   Omit<MailSettings, "configured" | "passwordConfigured" | "verifiedAt">
 > & {
+  clearPassword?: boolean;
   password?: string;
 };
 
@@ -483,6 +487,7 @@ export type AuthenticationMethodStatus = {
   methods: {
     password: boolean;
     oauth: boolean;
+    oauthStepUp?: boolean;
     passkey: boolean;
     recoveryCodes: number;
   };

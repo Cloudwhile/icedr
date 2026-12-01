@@ -1,3 +1,5 @@
+import { parse as parseDomain } from "tldts";
+
 export type PasskeySettingsField = "origin" | "rpId" | "rpName";
 
 export type PasskeySettingsErrorKey =
@@ -36,11 +38,20 @@ export function validatePasskeySettingsInput(input: {
     errors.rpName = "admin.passkeyRpNameTooLong";
   }
 
+  const parsedRpId = parseDomain(normalized.rpId, {
+    allowPrivateDomains: true,
+  });
+  const isRpIdIp =
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(normalized.rpId) ||
+    normalized.rpId.includes(":") ||
+    parsedRpId.isIp === true;
   if (
     !normalized.rpId ||
     /\s/.test(normalized.rpId) ||
     normalized.rpId.includes("/") ||
-    normalized.rpId.includes("://")
+    normalized.rpId.includes("://") ||
+    normalized.rpId.includes(":") ||
+    isRpIdIp
   ) {
     errors.rpId = "admin.passkeyRpIdInvalid";
   }
@@ -66,18 +77,27 @@ export function validatePasskeySettingsInput(input: {
     errors.origin = "admin.passkeyOriginInvalid";
   } else {
     const hostname = normalizeHostname(originUrl.hostname);
-    if (originUrl.protocol !== "https:" && !isLocalHostname(hostname)) {
+    const isIpHost =
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) ||
+      hostname.includes(":") ||
+      parseDomain(hostname).isIp === true;
+    if (originUrl.protocol !== "https:" && hostname !== "localhost") {
       errors.origin = "admin.passkeyOriginSecureRequired";
     }
-    const isIpHost =
-      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname) || hostname.includes(":");
+    const isValidRegistrableRpId =
+      normalized.rpId === "localhost" ||
+      Boolean(parsedRpId.domain) ||
+      (!normalized.rpId.includes(".") && normalized.rpId === hostname);
     const matchesRpId =
-      hostname === normalized.rpId ||
-      (!isIpHost &&
-        normalized.rpId.includes(".") &&
-        hostname.endsWith(`.${normalized.rpId}`));
+      !isIpHost &&
+      isValidRegistrableRpId &&
+      (hostname === normalized.rpId ||
+        (normalized.rpId.includes(".") &&
+          hostname.endsWith(`.${normalized.rpId}`)));
     if (!errors.rpId && !matchesRpId) {
-      errors.rpId = "admin.passkeyRpHostMismatch";
+      errors.rpId = isIpHost || !isValidRegistrableRpId
+        ? "admin.passkeyRpIdInvalid"
+        : "admin.passkeyRpHostMismatch";
     }
     normalized.origin = originUrl.origin;
   }
@@ -98,13 +118,4 @@ function normalizeHostname(value: string) {
     .toLowerCase()
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "");
-}
-
-function isLocalHostname(hostname: string) {
-  return (
-    hostname === "localhost" ||
-    /^127(?:\.\d{1,3}){3}$/.test(hostname) ||
-    hostname === "::1" ||
-    hostname === "0:0:0:0:0:0:0:1"
-  );
 }

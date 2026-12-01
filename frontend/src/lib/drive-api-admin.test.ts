@@ -312,10 +312,10 @@ describe("storage integrity api", () => {
     await expect(
       createStorageIntegrityTask({
         ...base,
-        bandwidthLimitBytesPerSecond: 1_000_000_001,
+        bandwidthLimitBytesPerSecond: 1_073_741_825,
       }),
     ).rejects.toThrow(
-      "bandwidthLimitBytesPerSecond must be between 1 and 1000000000",
+      "bandwidthLimitBytesPerSecond must be between 1048576 and 1073741824",
     );
   });
 

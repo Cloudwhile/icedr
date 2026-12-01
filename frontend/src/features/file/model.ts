@@ -326,7 +326,7 @@ export function getItemKind(item: DriveItem): DriveItemKind {
 export function formatFileSize(sizeBytes: number | null, locale: Locale) {
   if (sizeBytes === null) return "--";
 
-  const units = ["B", "KB", "MB", "GB", "TB"];
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let value = sizeBytes;
   let unitIndex = 0;
 

@@ -20,7 +20,7 @@ export type ShareSelectionInput =
       visibility: "entire-folder" | "selected-items";
       selectedItemIds?: string[];
     };
-export type RegisteredShareSpeedUnit = "KB/s" | "MB/s";
+export type RegisteredShareSpeedUnit = "KB/s" | "MB/s" | "KiB/s" | "MiB/s";
 export type RegisteredShareTimeUnit = "seconds" | "minutes";
 export type RegisteredShareExpiryUnit = "hours" | "days";
 
@@ -80,12 +80,12 @@ export type RegisteredShare = {
   policy: RegisteredSharePolicy;
   downloadPolicy?: ShareDownloadPolicy;
   scopeMode?: RegisteredShareScopeMode;
-  contentSummary?: ShareContentSummary;
+  contentSummary?: ShareContentSummary | null;
   selection?: ShareSelectionInput;
   createdAt: string;
   url?: string;
   revokedAt?: string | null;
-  status?: "active" | "revoked" | "expired";
+  status?: "active" | "revoked" | "expired" | "exhausted";
   visitCount?: number;
   downloadCount?: number;
   lastAccessAt?: string | null;
@@ -97,7 +97,7 @@ export type RegisteredShare = {
 type ShareApiResponse = RegisteredShare & {
   url: string;
   revokedAt: string | null;
-  status?: "active" | "revoked" | "expired";
+  status?: "active" | "revoked" | "expired" | "exhausted";
   visitCount?: number;
   downloadCount?: number;
   lastAccessAt?: string | null;
@@ -244,9 +244,15 @@ export function getVisibleRegisteredShareItems(record: RegisteredShare, folderId
 
 export function getRegisteredShareParent(record: RegisteredShare, folderId: string | null, sourceItems?: DriveItem[]) {
   if (!folderId) return null;
+  if (record.rootItemIds.includes(folderId)) return null;
   const folder = findDriveItem(folderId, sourceItems);
   if (!folder?.parentId) return null;
-  if (folder.parentId === record.dynamicRootId) return null;
+  if (
+    folder.parentId === record.dynamicRootId &&
+    !record.rootItemIds.includes(record.dynamicRootId)
+  ) {
+    return null;
+  }
   return getShareItems(record, sourceItems).allowed.has(folder.parentId) ? folder.parentId : null;
 }
 

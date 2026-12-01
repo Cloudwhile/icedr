@@ -7,6 +7,7 @@ import {
 import { resolveAuthNextTarget } from "./auth-navigation";
 
 const storageKey = "icedr.oauth.browser-flow";
+const stepUpCodeStorageKey = "icedr.oauth.stepup-code";
 const flowTtlMs = 10 * 60 * 1000;
 const exchanges = new Map<string, Promise<unknown>>();
 type OAuthBrowserFlow = {
@@ -87,9 +88,20 @@ export function getOAuthLoginReturnTo() {
   }
 }
 
+export function storeOAuthStepUpCode(code: string) {
+  safeSetSessionStorage(stepUpCodeStorageKey, code);
+}
+
+export function consumeOAuthStepUpCode() {
+  const code = safeGetSessionStorage(stepUpCodeStorageKey) ?? "";
+  safeRemoveSessionStorage(stepUpCodeStorageKey);
+  return code;
+}
+
 export function clearOAuthBrowserFlow() {
   exchanges.clear();
   safeRemoveSessionStorage(storageKey);
+  safeRemoveSessionStorage(stepUpCodeStorageKey);
 }
 
 export function completeOAuthRequestOnce<T>(

@@ -112,6 +112,7 @@ export type AdminHealthCheck = {
   checkedAt: string;
   durationMs: number;
   reason: string | null;
+  reasonCode?: string | null;
   settingsPath: string | null;
 };
 

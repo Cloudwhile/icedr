@@ -19,19 +19,40 @@ describe("Passkey settings validation", () => {
 
   it("rejects a host mismatch that would make browser verification fail", () => {
     const result = validatePasskeySettingsInput({
-      origin: "http://localhost:13000",
-      rpId: "127.0.0.1",
+      origin: "https://drive.example.com",
+      rpId: "other.example.com",
       rpName: "ICEDR",
     });
 
     expect(result.errors.rpId).toBe("admin.passkeyRpHostMismatch");
   });
 
-  it("allows HTTP only for local loopback development", () => {
+  it("allows HTTP only for localhost development and rejects IP literals and public suffixes", () => {
+    expect(
+      validatePasskeySettingsInput({
+        origin: "http://localhost:13000",
+        rpId: "localhost",
+        rpName: "ICEDR",
+      }).valid,
+    ).toBe(true);
     expect(
       validatePasskeySettingsInput({
         origin: "http://127.0.0.1:13000",
         rpId: "127.0.0.1",
+        rpName: "ICEDR",
+      }).errors.rpId,
+    ).toBe("admin.passkeyRpIdInvalid");
+    expect(
+      validatePasskeySettingsInput({
+        origin: "https://app.co.uk",
+        rpId: "co.uk",
+        rpName: "ICEDR",
+      }).errors.rpId,
+    ).toBe("admin.passkeyRpIdInvalid");
+    expect(
+      validatePasskeySettingsInput({
+        origin: "https://drive.example.com",
+        rpId: "example.com",
         rpName: "ICEDR",
       }).valid,
     ).toBe(true);

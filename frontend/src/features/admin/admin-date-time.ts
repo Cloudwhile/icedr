@@ -21,7 +21,11 @@ export function formatZonedDateTimeLocal(
   return `${pad(parts.year, 4)}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 }
 
-export function parseZonedDateTimeLocal(value: string, timeZone?: string) {
+export function parseZonedDateTimeLocal(
+  value: string,
+  timeZone?: string,
+  options: { endOfMinute?: boolean } = {},
+) {
   if (!value) return undefined;
   const desired = parseDateTimeLocal(value);
   if (!desired) return undefined;
@@ -33,7 +37,10 @@ export function parseZonedDateTimeLocal(value: string, timeZone?: string) {
     const actual = readZonedParts(new Date(candidate), timeZone);
     if (!actual) return undefined;
     const difference = desiredWallTime - toUtcTimestamp(actual);
-    if (difference === 0) return new Date(candidate).toISOString();
+    if (difference === 0) {
+      const resolvedMs = options.endOfMinute ? candidate + 59_999 : candidate;
+      return new Date(resolvedMs).toISOString();
+    }
     candidate += difference;
   }
 

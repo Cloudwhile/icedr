@@ -51,19 +51,18 @@ export const oauthProviderTemplates: OAuthProviderTemplate[] = [
   },
   {
     accent: "#5e5ce6",
-    authorizationUrl:
-      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    authorizationUrl: "",
     audience: "",
-    displayName: "Microsoft",
+    displayName: "Microsoft Entra ID",
     docsUrl:
       "https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow",
-    issuerUrl: "https://login.microsoftonline.com/common/v2.0",
+    issuerUrl: "https://login.microsoftonline.com/<tenant-id>/v2.0",
     key: "microsoft",
     profile: "oidc",
     scopes: "openid email profile",
-    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    userinfoUrl: "https://graph.microsoft.com/oidc/userinfo",
-    trustVerifiedEmail: true,
+    tokenUrl: "",
+    userinfoUrl: "",
+    trustVerifiedEmail: false,
   },
   {
     accent: "#fc6d26",

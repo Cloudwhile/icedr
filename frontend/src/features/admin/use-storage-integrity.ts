@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AdminScope } from "./admin-scope";
 import {
   acknowledgeStorageIntegrityResult,
+  cancelStorageIntegrityTask,
   createStorageIntegrityTask,
   fetchStorageIntegrityResults,
   fetchStorageIntegritySummary,
@@ -566,8 +567,46 @@ export function useStorageIntegrity({
     }
   }, [publishTask, scope, scopeKey]);
 
+  const cancel = useCallback(async () => {
+    const activeTask = taskRef.current;
+    if (
+      !activeTask ||
+      (activeTask.status !== "queued" && activeTask.status !== "running") ||
+      operationTokenRef.current
+    ) {
+      return null;
+    }
+    const requestScopeKey = scopeKey;
+    const operationToken = Symbol("storage-integrity-cancel");
+    operationTokenRef.current = operationToken;
+    setOperationPending(true);
+    setError(null);
+    setPollError(null);
+    try {
+      const cancelled = await cancelStorageIntegrityTask(activeTask.id);
+      if (currentScopeKeyRef.current !== requestScopeKey) return null;
+      publishTask(cancelled);
+      setHistoryRevision((value) => value + 1);
+      setResultsRevision((value) => value + 1);
+      return cancelled;
+    } catch (requestError: unknown) {
+      if (currentScopeKeyRef.current === requestScopeKey) {
+        setError(errorMessage(requestError));
+      }
+      return null;
+    } finally {
+      if (operationTokenRef.current === operationToken) {
+        operationTokenRef.current = null;
+        if (currentScopeKeyRef.current === requestScopeKey) {
+          setOperationPending(false);
+        }
+      }
+    }
+  }, [publishTask, scopeKey]);
+
   return {
     acknowledge,
+    cancel,
     error: error ?? pollError,
     history,
     historyOffset,

@@ -40,42 +40,88 @@ export function createDriveApiUnavailableError(): DriveApiError {
   return new DriveApiError("Drive API is unavailable", undefined, "DRIVE_API_UNAVAILABLE");
 }
 
+function parseRetryAfterHeader(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after")?.trim();
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) {
+    const seconds = Number.parseInt(raw, 10);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+  }
+  const timestamp = Date.parse(raw);
+  if (Number.isFinite(timestamp)) {
+    return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
+  }
+  return undefined;
+}
+
 export async function readDriveApiError(response: Response, fallback = "Drive API request failed"): Promise<DriveApiErrorMessage> {
-  const contentType = response.headers.get("content-type") ?? "";
+  const headerRetryAfter = parseRetryAfterHeader(response);
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
   if (contentType.includes("text/html")) {
     return {
       message: "Drive API returned an HTML response",
       code: "DRIVE_API_HTML_RESPONSE",
+      ...(headerRetryAfter !== undefined ? { retryAfter: headerRetryAfter } : {}),
     };
   }
-  if (!contentType.includes("application/json")) {
-    return { message: fallback, code: undefined };
+  if (
+    !contentType.includes("application/json") &&
+    !contentType.includes("application/problem+json") &&
+    !contentType.includes("+json")
+  ) {
+    return {
+      message: fallback,
+      code: undefined,
+      ...(headerRetryAfter !== undefined ? { retryAfter: headerRetryAfter } : {}),
+    };
   }
 
   try {
     const body = (await response.json()) as unknown;
     if (!body || typeof body !== "object") {
-      return { message: fallback, code: undefined };
+      return {
+        message: fallback,
+        code: undefined,
+        ...(headerRetryAfter !== undefined ? { retryAfter: headerRetryAfter } : {}),
+      };
     }
-    const code = (body as { code?: unknown }).code;
-    const currentStatus = (body as { currentStatus?: unknown }).currentStatus;
-    const message = (body as { message?: unknown }).message;
-    const retryAfter = (body as { retryAfter?: unknown }).retryAfter;
+    const record = body as {
+      code?: unknown;
+      currentStatus?: unknown;
+      detail?: unknown;
+      message?: unknown;
+      retryAfter?: unknown;
+      title?: unknown;
+    };
+    const code = record.code;
+    const currentStatus = record.currentStatus;
+    const message = record.message;
+    const retryAfter = record.retryAfter;
     const resolvedMessage = Array.isArray(message)
       ? message.filter((item): item is string => typeof item === "string").join("; ")
-      : typeof message === "string"
+      : typeof message === "string" && message.trim()
         ? message
-        : fallback;
+        : typeof record.detail === "string" && record.detail.trim()
+          ? record.detail
+          : typeof record.title === "string" && record.title.trim()
+            ? record.title
+            : fallback;
+    const resolvedRetryAfter =
+      typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0
+        ? retryAfter
+        : headerRetryAfter;
     return {
       message: resolvedMessage || fallback,
       code: typeof code === "string" ? code : undefined,
       ...(typeof currentStatus === "string" ? { currentStatus } : {}),
-      ...(typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0
-        ? { retryAfter }
-        : {}),
+      ...(resolvedRetryAfter !== undefined ? { retryAfter: resolvedRetryAfter } : {}),
     };
   } catch {
-    return { message: fallback, code: undefined };
+    return {
+      message: fallback,
+      code: undefined,
+      ...(headerRetryAfter !== undefined ? { retryAfter: headerRetryAfter } : {}),
+    };
   }
 }
 

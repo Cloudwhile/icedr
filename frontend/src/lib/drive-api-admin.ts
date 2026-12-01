@@ -207,6 +207,60 @@ export function fetchStorageIntegrityTargetVersions(
   );
 }
 
+export function cancelStorageIntegrityTask(taskId: string) {
+  return requestDriveApi<StorageIntegrityTask>(
+    `/admin/storage-integrity/tasks/${encodeURIComponent(taskId)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export type StorageReconcileTask = {
+  id: string;
+  workspaceId: string | null;
+  status: string;
+  failureCode: string | null;
+  cleanup: boolean;
+  staleUploadMinutes: number;
+  summary: {
+    referencedObjects: number;
+    storageObjects: number;
+    missingObjects: number;
+    orphanObjects: number;
+    staleUploads: number;
+    deletedObjects: number;
+  };
+  startedAt: string;
+  finishedAt: string;
+};
+
+export function fetchStorageReconcileTasks(workspaceId?: string) {
+  const query = workspaceId
+    ? `?workspaceId=${encodeURIComponent(workspaceId)}`
+    : "";
+  return requestDriveApi<StorageReconcileTask[]>(
+    `/storage/reconcile/tasks${query}`,
+  );
+}
+
+export function runStorageReconcile(input: {
+  cleanup?: boolean;
+  staleUploadMinutes?: number;
+  workspaceId?: string;
+} = {}) {
+  return requestDriveApi<StorageReconcileTask>("/storage/reconcile", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function cleanupExpiredTrash() {
+  return requestDriveApi<{
+    deleted: number;
+    ok: boolean;
+    trashRetentionDays: number;
+  }>("/file-nodes/trash/cleanup", { method: "POST" });
+}
+
 function normalizeStorageIntegrityTaskInput(
   input: CreateStorageIntegrityTaskInput,
 ): CreateStorageIntegrityTaskInput {
@@ -215,8 +269,8 @@ function normalizeStorageIntegrityTaskInput(
   if (input.bandwidthLimitBytesPerSecond != null) {
     assertIntegerRange(
       input.bandwidthLimitBytesPerSecond,
-      1,
-      1_000_000_000,
+      1_048_576,
+      1_073_741_824,
       "bandwidthLimitBytesPerSecond",
     );
   }

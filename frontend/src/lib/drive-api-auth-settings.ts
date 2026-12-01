@@ -137,7 +137,10 @@ export function fetchOAuthProviders() {
 }
 
 export function testOAuthProvider(
-  settings: Partial<OAuthSettingsInput> & { clientSecret?: string },
+  settings: Partial<OAuthSettingsInput> & {
+    clientSecret?: string;
+    clearClientSecret?: boolean;
+  },
 ) {
   return requestDriveApi<OAuthConnectionTestResult>(
     "/identity/oauth/settings/providers/test",
@@ -148,7 +151,10 @@ export function testOAuthProvider(
   );
 }
 export function createOAuthProvider(
-  settings: Partial<OAuthSettingsInput> & { clientSecret?: string },
+  settings: Partial<OAuthSettingsInput> & {
+    clientSecret?: string;
+    clearClientSecret?: boolean;
+  },
 ) {
   return requestDriveApi<OAuthSettingsResponse>(
     "/identity/oauth/settings/providers",
@@ -161,7 +167,10 @@ export function createOAuthProvider(
 
 export function updateOAuthProvider(
   id: string,
-  settings: Partial<OAuthSettingsInput> & { clientSecret?: string },
+  settings: Partial<OAuthSettingsInput> & {
+    clientSecret?: string;
+    clearClientSecret?: boolean;
+  },
 ) {
   return requestDriveApi<OAuthSettingsResponse>(
     `/identity/oauth/settings/providers/${encodeURIComponent(id)}`,
@@ -191,7 +200,10 @@ export function deleteOAuthProvider(id: string) {
 }
 
 export function toOAuthSettingsInput(
-  settings: Partial<OAuthSettingsInput> & { clientSecret?: string },
+  settings: Partial<OAuthSettingsInput> & {
+    clientSecret?: string;
+    clearClientSecret?: boolean;
+  },
 ) {
   return {
     ...(settings.id !== undefined ? { id: settings.id } : {}),
@@ -236,6 +248,9 @@ export function toOAuthSettingsInput(
     ...(settings.clientSecret !== undefined
       ? { clientSecret: settings.clientSecret }
       : {}),
+    ...(settings.clearClientSecret !== undefined
+      ? { clearClientSecret: settings.clearClientSecret }
+      : {}),
   };
 }
 
@@ -276,6 +291,7 @@ export async function startOAuthLogin(providerId?: string, returnTo = '/') {
   const response = await requestDriveApi<OAuthStartResponse>(
     `/auth/oauth/start${query}`,
     {
+      credentials: "include",
       headers: { "X-OAuth-Flow": flowToken },
       method: "POST",
     },
@@ -285,17 +301,23 @@ export async function startOAuthLogin(providerId?: string, returnTo = '/') {
   return response;
 }
 
-export async function exchangeOAuthCode(input: { code: string }) {
+export async function exchangeOAuthCode(input: { code?: string } = {}) {
   const flow = requireOAuthBrowserFlow('login');
-  return completeOAuthRequestOnce(`login:${input.code}`, () => requestDriveApi<AuthSession>("/auth/oauth/exchange", {
+  const key = `login:${input.code || 'cookie'}:${flow.flowToken}`;
+  return completeOAuthRequestOnce(key, () => requestDriveApi<AuthSession>("/auth/oauth/exchange", {
+    credentials: "include",
     method: "POST",
-    body: JSON.stringify({ ...input, flowToken: flow.flowToken }),
+    body: JSON.stringify({
+      ...(input.code ? { code: input.code } : {}),
+      flowToken: flow.flowToken,
+    }),
   }, publicRequest));
 }
 
 export async function completeOAuthCallback(input: { callbackUrl: string }) {
   const flow = requireOAuthBrowserFlow(undefined, input.callbackUrl);
   return completeOAuthRequestOnce(`callback:${input.callbackUrl}`, () => requestDriveApi<OAuthFrontendCallbackResponse>("/auth/oauth/callback", {
+    credentials: "include",
     method: "POST",
     body: JSON.stringify({ ...input, flowToken: flow.flowToken }),
   }, publicRequest));
@@ -431,25 +453,31 @@ export function reauthenticateWithRecoveryCode(code: string) {
 }
 
 export async function startOAuthStepUp(providerId?: string) {
+  const flowToken = createOAuthFlowToken();
   const query = providerId
     ? `?providerId=${encodeURIComponent(providerId)}`
     : "";
   const response = await requestDriveApi<OAuthStartResponse>(
     `/auth/security/reauth/oauth-start${query}`,
-    { method: "POST" },
+    {
+      credentials: "include",
+      headers: { "X-OAuth-Flow": flowToken },
+      method: "POST",
+    },
     reauthenticationRequest,
   );
-  storeOAuthBrowserFlow('step-up', response.authorizationUrl, createOAuthFlowToken());
+  storeOAuthBrowserFlow('step-up', response.authorizationUrl, flowToken);
   return response;
 }
 
-export async function exchangeOAuthStepUpCode(code: string) {
+export async function exchangeOAuthStepUpCode(code?: string) {
   requireOAuthBrowserFlow('step-up');
   return requestDriveApi<AuthenticationStepUp>(
     "/auth/security/reauth/oauth-exchange",
     {
+      credentials: "include",
       method: "POST",
-      body: JSON.stringify({ code }),
+      body: JSON.stringify(code ? { code } : {}),
     },
     reauthenticationRequest,
   );
