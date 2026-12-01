@@ -256,6 +256,12 @@ model Workspace {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
+  shareSetting   WorkspaceShareSetting?
+  fileNodes      FileNode[]
+  uploadSessions UploadSession[]
+  transferTasks  TransferTask[]
+  shareLinks     ShareLink[]
+
   @@map("workspaces")
 }
 
@@ -279,6 +285,8 @@ model WorkspaceShareSetting {
   allowPermanent     Boolean  @map("allow_permanent")
   auditSettings      Json     @map("audit_settings")
   updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("workspace_share_settings")
 }
@@ -313,10 +321,11 @@ model FileNode {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
 
-  owner    User?         @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
-  parent   FileNode?     @relation("FileNodeHierarchy", fields: [parentNodeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  children FileNode[]    @relation("FileNodeHierarchy")
-  versions FileVersion[]
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  owner     User?         @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  parent    FileNode?     @relation("FileNodeHierarchy", fields: [parentNodeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  children  FileNode[]    @relation("FileNodeHierarchy")
+  versions  FileVersion[]
 
   @@index([workspaceId, spaceScope])
   @@index([workspaceId, spaceScope, parentNodeId], map: "file_nodes_workspace_scope_parent_idx")
@@ -414,17 +423,19 @@ model UploadSession {
   parentNodeId      String?  @map("parent_node_id")
   mimeType          String   @map("mime_type")
   sizeBytes         BigInt   @map("size_bytes")
-  chunkSizeBytes    Int      @map("chunk_size_bytes")
+  chunkSizeBytes    BigInt   @map("chunk_size_bytes")
   status            String
   failureCode         String?   @map("failure_code")
   expiresAt           DateTime? @map("expires_at") @db.Timestamptz
   completionToken     String?   @map("completion_token")
   completionStartedAt DateTime? @map("completion_started_at") @db.Timestamptz
   storageFinalizedAt  DateTime? @map("storage_finalized_at") @db.Timestamptz
+  multipartCleanedAt  DateTime? @map("multipart_cleaned_at") @db.Timestamptz
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
-  parts UploadSessionPart[]
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  parts     UploadSessionPart[]
 
   @@index([ownerUserId])
   @@index([transferId], map: "upload_sessions_transfer_id_idx")
@@ -452,6 +463,7 @@ model UploadSessionPart {
 model StorageSetting {
   settingKey                String   @id @map("setting_key")
   distributedStorageEnabled Boolean  @map("distributed_storage_enabled")
+  storageProfileExplicit    Boolean  @default(false) @map("storage_profile_explicit")
   quotaBytes                BigInt?  @map("quota_bytes")
   endpoint                  String   @default("")
   region                    String   @default("us-east-1")
@@ -479,6 +491,8 @@ model TransferTask {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
   @@index([ownerUserId])
   @@index([objectKey], map: "transfer_tasks_object_key_idx")
   @@map("transfer_tasks")
@@ -503,6 +517,7 @@ model ShareLink {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
   revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
 
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   emailCodes      ShareEmailCode[]
   accessSessions  ShareAccessSession[]
   downloadIntents ShareDownloadIntent[]

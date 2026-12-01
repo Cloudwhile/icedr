@@ -465,6 +465,28 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       'conflict_target_object_key',
       'TEXT',
     );
+    await this.ensureSqliteColumn(
+      'upload_sessions',
+      'multipart_cleaned_at',
+      'TEXT',
+    );
+    await this.ensureSqliteColumn(
+      'storage_settings',
+      'storage_profile_explicit',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await this.activeClient.$executeRawUnsafe(
+      `UPDATE "storage_settings" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
+    );
+    await this.activeClient.$executeRawUnsafe(
+      `UPDATE "workspaces" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
+    );
+    await this.activeClient.$executeRawUnsafe(
+      `UPDATE "workspaces" SET "default_user_quota_bytes" = NULL WHERE "default_user_quota_bytes" IS NOT NULL AND "default_user_quota_bytes" <= 0`,
+    );
+    await this.activeClient.$executeRawUnsafe(
+      `UPDATE "users" SET "storage_quota_bytes" = NULL WHERE "storage_quota_bytes" IS NOT NULL AND "storage_quota_bytes" <= 0`,
+    );
     await this.activeClient.$executeRawUnsafe(
       `UPDATE "upload_sessions"
        SET "requested_file_name" = "file_name"

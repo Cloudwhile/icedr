@@ -320,7 +320,9 @@ describe('PrismaService', () => {
             'requested_file_name',
             'conflict_target_node_id',
             'conflict_target_object_key',
+            'multipart_cleaned_at',
           ],
+          storage_settings: ['storage_profile_explicit'],
         };
         return Promise.resolve(
           (table ? columns[table] : undefined)?.map((name) => ({ name })) ?? [],
