@@ -616,6 +616,8 @@ model AuditEvent {
   @@index([workspaceId, createdAt], map: "audit_events_workspace_created_at_idx")
   @@index([action, createdAt], map: "audit_events_action_created_at_idx")
   @@index([actor, createdAt], map: "audit_events_actor_created_at_idx")
+  @@index([shareToken, action, createdAt], map: "audit_events_share_token_action_created_at_idx")
+  @@index([createdAt, id], map: "audit_events_created_at_id_idx")
   @@map("audit_events")
 }
 

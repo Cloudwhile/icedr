@@ -124,7 +124,7 @@ export function persistDatabaseSource(source: PostgresDatabaseSource) {
       null,
       2,
     )}\n`,
-    'utf8',
+    { encoding: 'utf8', mode: 0o600 },
   );
 }
 

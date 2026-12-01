@@ -115,11 +115,13 @@ const sensitivePlaceholders = new Set([
 ]);
 
 export function getAppEnv(env: EnvironmentVariables = process.env) {
-  return env.APP_ENV ?? env.NODE_ENV ?? 'development';
+  return (env.APP_ENV ?? env.NODE_ENV ?? 'development').trim().toLowerCase();
 }
 
 export function isProductionEnv(env: EnvironmentVariables = process.env) {
-  return getAppEnv(env) === 'production' || env.NODE_ENV === 'production';
+  return (
+    getAppEnv(env) === 'production' || normalize(env.NODE_ENV) === 'production'
+  );
 }
 
 export function validateProductionEnv(env: EnvironmentVariables = process.env) {
@@ -162,7 +164,25 @@ export function validateProductionEnv(env: EnvironmentVariables = process.env) {
     const value = env[name];
     if (hasValue(value) && isLocalhostUrl(value)) {
       errors.push(`${name} must not point to localhost in production`);
+    } else if (
+      hasValue(value) &&
+      (name === 'API_CORS_ORIGIN' ||
+        name === 'API_PUBLIC_BASE_URL' ||
+        name === 'PUBLIC_SHARE_BASE_URL') &&
+      isHttpUrl(value) &&
+      !isHttpsUrl(value)
+    ) {
+      errors.push(`${name} must use https in production`);
     }
+  }
+
+  if (
+    hasValue(env.API_TRUST_PROXY) &&
+    ['true', 'yes', 'on'].includes(normalize(env.API_TRUST_PROXY))
+  ) {
+    errors.push(
+      'API_TRUST_PROXY must not be boolean true in production; set a hop count (e.g. 1) or trusted subnet (e.g. loopback)',
+    );
   }
 
   for (const name of portEnv) {
@@ -317,6 +337,14 @@ function isHttpUrl(value: string) {
   }
 }
 
+function isHttpsUrl(value: string) {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function isSameOriginApiBase(value: string) {
   return value.trim().replace(/\/+$/, '') === '/api';
 }
@@ -331,10 +359,17 @@ function isLocalhostUrl(value: string) {
 }
 
 function isLocalhostHostname(hostname: string) {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const normalized = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
   return (
     normalized === 'localhost' ||
+    normalized.endsWith('.localhost') ||
     /^127(?:\.\d{1,3}){3}$/.test(normalized) ||
+    normalized === '0.0.0.0' ||
+    normalized === '::' ||
+    normalized === '0:0:0:0:0:0:0:0' ||
     normalized === '::1' ||
     normalized === '0:0:0:0:0:0:0:1'
   );

@@ -64,12 +64,14 @@ ENV APP_ENV=production
 ENV API_HOST=0.0.0.0
 ENV API_PORT=13000
 ENV FRONTEND_DIST_DIR=/workspace/backend/public
-COPY --from=builder /workspace/prisma.config.ts ../prisma.config.ts
-COPY --from=builder /workspace/database ../database
-COPY --from=backend-prod /workspace/backend-prod/node_modules ./node_modules
-COPY --from=backend-prod /workspace/backend-prod/package.json ./package.json
-COPY --from=backend-prod /workspace/backend-prod/scripts ./scripts
-COPY --from=builder /workspace/backend/dist ./dist
-COPY --from=builder /workspace/frontend/dist ./public
+RUN mkdir -p /workspace/backend/data/local-files && chown -R node:node /workspace
+COPY --chown=node:node --from=builder /workspace/prisma.config.ts ../prisma.config.ts
+COPY --chown=node:node --from=builder /workspace/database ../database
+COPY --chown=node:node --from=backend-prod /workspace/backend-prod/node_modules ./node_modules
+COPY --chown=node:node --from=backend-prod /workspace/backend-prod/package.json ./package.json
+COPY --chown=node:node --from=backend-prod /workspace/backend-prod/scripts ./scripts
+COPY --chown=node:node --from=builder /workspace/backend/dist ./dist
+COPY --chown=node:node --from=builder /workspace/frontend/dist ./public
+USER node
 EXPOSE 13000
 CMD ["pnpm", "start:prod"]

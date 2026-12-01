@@ -7,6 +7,27 @@ import {
 
 const processVisitorHashSecret = randomBytes(32).toString('base64url');
 
+function readTrustProxy(value: string | undefined): boolean | number | string {
+  const next = readOptionalString(value);
+  if (!next) return false;
+  const normalized = next.toLowerCase();
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number(normalized);
+    if (Number.isSafeInteger(hops) && hops > 0 && hops <= 10) return hops;
+  }
+  if (['true', 'yes', 'on'].includes(normalized)) return true;
+  return next;
+}
+
+function normalizeOrigin(value: string) {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return value.replace(/\/+$/, '');
+  }
+}
+
 function readBoolean(value: string | undefined, defaultValue = false) {
   const next = readOptionalString(value);
   if (next === undefined) return defaultValue;
@@ -93,10 +114,9 @@ export default () => {
     api: {
       port: apiPort,
       host: apiHost,
-      trustProxy: readBoolean(process.env.API_TRUST_PROXY, false),
-      corsOrigin: readString(
-        process.env.API_CORS_ORIGIN,
-        'http://localhost:13000',
+      trustProxy: readTrustProxy(process.env.API_TRUST_PROXY),
+      corsOrigin: normalizeOrigin(
+        readString(process.env.API_CORS_ORIGIN, 'http://localhost:13000'),
       ),
       publicBaseUrl: apiPublicBaseUrl,
     },

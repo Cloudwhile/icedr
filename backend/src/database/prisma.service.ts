@@ -490,6 +490,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.activeClient.$executeRawUnsafe(
       'CREATE INDEX IF NOT EXISTS "auth_challenges_flow_expires_at_used_at_idx" ON "auth_challenges"("flow", "expires_at", "used_at")',
     );
+    await this.activeClient.$executeRawUnsafe(
+      'CREATE INDEX IF NOT EXISTS "audit_events_share_token_action_created_at_idx" ON "audit_events"("share_token", "action", "created_at")',
+    );
+    await this.activeClient.$executeRawUnsafe(
+      'CREATE INDEX IF NOT EXISTS "audit_events_created_at_id_idx" ON "audit_events"("created_at", "id")',
+    );
   }
 
   private async ensureFileNodeNameKeys() {
@@ -837,29 +843,103 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async copyData(source: ActivePrismaClient, target: PrismaClient) {
+    const modelRows = new Map<(typeof copyModels)[number], unknown[]>();
     for (const model of copyModels) {
       const sourceModel = source[model] as unknown as {
         findMany: () => Promise<unknown[]>;
       };
-      const targetModel = target[model] as unknown as {
-        createMany: (args: {
-          data: unknown[];
-          skipDuplicates: boolean;
-        }) => Promise<{ count: number }>;
-      };
       const rows = await sourceModel.findMany();
       if (rows.length === 0) continue;
-      const result = await targetModel.createMany({
-        data: rows,
-        skipDuplicates: false,
-      });
-      if (result.count !== rows.length) {
-        throw new Error(
-          `Database migration copied ${result.count} of ${rows.length} ${model} rows`,
-        );
+      modelRows.set(
+        model,
+        model === 'fileNode' ? sortFileNodesTopologically(rows) : rows,
+      );
+    }
+
+    const writeAll = async (
+      tx: Pick<PrismaClient, (typeof copyModels)[number]>,
+    ) => {
+      for (const model of copyModels) {
+        const rows = modelRows.get(model);
+        if (!rows || rows.length === 0) continue;
+        const targetModel = tx[model] as unknown as {
+          createMany: (args: {
+            data: unknown[];
+            skipDuplicates: boolean;
+          }) => Promise<{ count: number }>;
+        };
+        const result = await targetModel.createMany({
+          data: rows,
+          skipDuplicates: false,
+        });
+        if (result.count !== rows.length) {
+          throw new Error(
+            `Database migration copied ${result.count} of ${rows.length} ${model} rows`,
+          );
+        }
       }
+    };
+
+    if (typeof target.$transaction === 'function') {
+      await target.$transaction((tx) => writeAll(tx), {
+        maxWait: 30_000,
+        timeout: 5 * 60 * 1000,
+      });
+    } else {
+      await writeAll(target);
     }
   }
+}
+
+function sortFileNodesTopologically(rows: unknown[]): unknown[] {
+  const byId = new Map<string, unknown>();
+  const childrenByParent = new Map<string | null, unknown[]>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const record = row as { id?: unknown; parentNodeId?: unknown };
+    if (typeof record.id === 'string') {
+      byId.set(record.id, row);
+    }
+  }
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const record = row as { id?: unknown; parentNodeId?: unknown };
+    const parentId =
+      typeof record.parentNodeId === 'string' && byId.has(record.parentNodeId)
+        ? record.parentNodeId
+        : null;
+    const list = childrenByParent.get(parentId) ?? [];
+    list.push(row);
+    childrenByParent.set(parentId, list);
+  }
+  const ordered: unknown[] = [];
+  const visited = new Set<string>();
+  const queue: unknown[] = [...(childrenByParent.get(null) ?? [])];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object') continue;
+    const id = (current as { id?: unknown }).id;
+    if (typeof id === 'string') {
+      if (visited.has(id)) continue;
+      visited.add(id);
+      ordered.push(current);
+      const children = childrenByParent.get(id);
+      if (children) queue.push(...children);
+    } else {
+      ordered.push(current);
+    }
+  }
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') {
+      ordered.push(row);
+      continue;
+    }
+    const id = (row as { id?: unknown }).id;
+    if (typeof id !== 'string' || !visited.has(id)) {
+      ordered.push(row);
+    }
+  }
+  return ordered;
 }
 
 function sqliteColumnsInclude(columns: unknown, columnName: string) {
