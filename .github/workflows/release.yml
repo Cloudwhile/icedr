@@ -50,7 +50,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-windows-x86_64
-          path: dist/binaries/icedr_*_windows-x86_64*
+          path: |
+            dist/binaries/icedr_*_windows-x86_64.exe
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   build-windows-arm64:
@@ -94,7 +97,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-windows-arm64
-          path: dist/binaries/icedr_*_windows-arm64*
+          path: |
+            dist/binaries/icedr_*_windows-arm64.exe
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   build-linux-x86_64:
@@ -138,7 +144,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-linux-x86_64
-          path: dist/binaries/icedr_*_linux-x86_64*
+          path: |
+            dist/binaries/icedr_*_linux-x86_64
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   build-linux-arm64:
@@ -182,7 +191,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-linux-arm64
-          path: dist/binaries/icedr_*_linux-arm64*
+          path: |
+            dist/binaries/icedr_*_linux-arm64
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   build-macos-x86_64:
@@ -226,7 +238,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-macos-x86_64
-          path: dist/binaries/icedr_*_macos-x86_64*
+          path: |
+            dist/binaries/icedr_*_macos-x86_64
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   build-macos-arm64:
@@ -270,7 +285,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: icedr-macos-arm64
-          path: dist/binaries/icedr_*_macos-arm64*
+          path: |
+            dist/binaries/icedr_*_macos-arm64
+            !dist/binaries/*.md5
+            !dist/binaries/*.sha256
           if-no-files-found: error
 
   github-release:

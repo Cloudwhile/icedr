@@ -119,8 +119,8 @@ async function main() {
   const content = readFileSync(binaryPath);
   const md5 = createHash('md5').update(content).digest('hex');
   const sha256 = createHash('sha256').update(content).digest('hex');
-  writeFileSync(`${binaryPath}.md5`, `${md5}  ${path.basename(binaryPath)}\n`, 'utf8');
-  writeFileSync(`${binaryPath}.sha256`, `${sha256}  ${path.basename(binaryPath)}\n`, 'utf8');
+  rmSync(`${binaryPath}.md5`, { force: true });
+  rmSync(`${binaryPath}.sha256`, { force: true });
   console.log(`Created ${path.relative(workspaceRoot, binaryPath)}`);
   console.log(`MD5 ${md5}`);
   console.log(`SHA256 ${sha256}`);

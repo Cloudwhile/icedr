@@ -85,7 +85,6 @@ Get-FileHash .\icedr_0.0.1-alpha.5_windows-x86_64.exe -Algorithm SHA256
 每个 Release 会包含：
 
 - 平台二进制。
-- 每个文件的 `.sha256` 和 `.md5`。
 - 汇总的 `SHA256SUMS.txt` 与 `MD5SUMS.txt`。
 - `release-manifest.json`。
 
