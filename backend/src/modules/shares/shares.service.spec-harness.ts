@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { Readable } from 'stream';
 import { PrismaService } from '../../database/prisma.service';
@@ -825,9 +825,12 @@ export function createSharesServiceHarness() {
         );
       },
     ),
-    getFileNode: jest.fn((id: string) =>
-      Promise.resolve(nodes.get(id) ?? null),
-    ),
+    getFileNode: jest.fn((id: string) => {
+      const found = nodes.get(id);
+      if (!found)
+        return Promise.reject(new NotFoundException('File node not found'));
+      return Promise.resolve(found);
+    }),
     getFileNodes: jest.fn((ids: string[]) =>
       Promise.resolve(
         ids
@@ -880,6 +883,17 @@ export function createSharesServiceHarness() {
     | 'getPreviewStatus'
   >;
   const storageService = {
+    headObject: jest.fn(() =>
+      Promise.resolve({
+        acceptRanges: 'bytes' as const,
+        contentLength: 4,
+        contentRange: null,
+        contentType: 'application/octet-stream',
+        etag: null,
+        lastModified: null,
+        statusCode: 200 as const,
+      }),
+    ),
     openObjectStream: jest.fn(() =>
       Promise.resolve({
         acceptRanges: 'bytes' as const,
@@ -892,7 +906,7 @@ export function createSharesServiceHarness() {
         stream: Readable.from(['test']),
       }),
     ),
-  } satisfies Pick<StorageService, 'openObjectStream'>;
+  } satisfies Pick<StorageService, 'headObject' | 'openObjectStream'>;
   const mailService = {
     sendShareAccessCode: jest.fn(({ email, code }) => {
       sentCodes.set(email, code);

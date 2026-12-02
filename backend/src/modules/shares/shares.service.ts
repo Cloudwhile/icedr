@@ -50,6 +50,7 @@ import {
   normalizePolicyDomains,
   normalizePolicyEmailAllowlist,
   resolveShareDownloadDecision,
+  resolveShareExpiresAtMs,
   toSharePolicyAuditMetadata,
 } from './share-download-policy';
 import { resolveShareRateLimitProfile } from './share-rate-limit-policy';
@@ -66,7 +67,9 @@ type VisitorAuditMetadata = AuditMetadata & {
 type AccountAuditUser = Pick<
   AuthUserResponse,
   'avatarUrl' | 'displayName' | 'email' | 'id'
->;
+> & {
+  emailVerified?: boolean;
+};
 type ShareMetadataResponse = Omit<ShareResponse, 'contentSummary'> & {
   contentSummary: ShareContentSummary | null;
   items?: never;
@@ -264,6 +267,14 @@ export class SharesService {
       scope: 'access-session',
       shareToken: share.token,
     });
+    if (user.emailVerified !== true) {
+      await this.recordAccessIdentityDenied(
+        share,
+        'email_unverified',
+        auditMetadata,
+      );
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_EMAIL_UNVERIFIED);
+    }
     await this.assertEmailAllowedAndAudit(share, user.email, auditMetadata);
     const session = await this.createAccessSession(
       share,
@@ -573,7 +584,7 @@ export class SharesService {
         share.token,
         'share.viewed',
       );
-      if (views >= (share.policy.maxViews ?? 0)) {
+      if (views > (share.policy.maxViews ?? 0)) {
         throw createShareError(SHARE_ERROR_CODES.VIEW_LIMIT_REACHED);
       }
     }
@@ -797,6 +808,7 @@ export class SharesService {
   private toExternalShare(
     share: ShareMetadataResponse | ShareDetailResponse,
   ): ExternalShareMetadataResponse | ExternalShareDetailResponse {
+    const expiresAtMs = resolveShareExpiresAtMs(share);
     const externalShare: ExternalShareMetadataResponse = {
       token: share.token,
       url: share.url,
@@ -809,12 +821,16 @@ export class SharesService {
       allowDownload: share.allowDownload,
       allowPreview: share.allowPreview,
       expiresDays: share.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
       remark: share.remark,
       policy: {
         waitValue: share.policy.waitValue,
         waitUnit: share.policy.waitUnit,
         speedValue: share.policy.speedValue,
         speedUnit: share.policy.speedUnit,
+        expiresValue: share.policy.expiresValue,
+        expiresUnit: share.policy.expiresUnit,
         downloadLimit: share.policy.downloadLimit,
       },
       downloadPolicy: {
@@ -850,6 +866,14 @@ export class SharesService {
   ): Promise<ShareAccessSession | null> {
     if (accountUser) {
       try {
+        if (accountUser.emailVerified !== true) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'email_unverified',
+            visitor,
+          );
+          throw createShareError(SHARE_ERROR_CODES.ACCOUNT_EMAIL_UNVERIFIED);
+        }
         await this.assertEmailAllowedAndAudit(
           share,
           accountUser.email,

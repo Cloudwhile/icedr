@@ -187,6 +187,9 @@ describe('AuthService setup preflight', () => {
       email: localUser.email,
       displayName: adminDto.displayName,
       role: 'admin',
+      emailVerifiedAt: expect.any(Date) as unknown,
+      legalConsentVersion: '2026-04-01',
+      legalConsentAcceptedAt: expect.any(Date) as unknown,
     });
     expect(context.repository.createUser).not.toHaveBeenCalled();
   });

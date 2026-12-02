@@ -22,9 +22,10 @@ import type {
 export class AuthRepositoryMapper {
   mapSettingsRow(row: AuthSettingsRow): AuthSettings {
     return {
-      localEnabled: row.local_enabled,
-      oauthEnabled: row.oauth_enabled,
-      passkeyEnabled: row.passkey_enabled,
+      localEnabled: Boolean(row.local_enabled),
+      localSignupEnabled: Boolean(row.local_signup_enabled),
+      oauthEnabled: Boolean(row.oauth_enabled),
+      passkeyEnabled: Boolean(row.passkey_enabled),
       minimumAuthenticationMethods: Math.max(
         1,
         Math.min(2, Number(row.minimum_authentication_methods ?? 1)),
@@ -34,6 +35,12 @@ export class AuthRepositoryMapper {
   }
 
   mapUserRow(row: UserRow): AuthUserResponse {
+    const emailVerifiedAt = row.email_verified_at
+      ? this.toIsoString(row.email_verified_at)
+      : null;
+    const legalConsentAcceptedAt = row.legal_consent_accepted_at
+      ? this.toIsoString(row.legal_consent_accepted_at)
+      : null;
     return {
       id: row.id,
       email: row.email,
@@ -43,20 +50,34 @@ export class AuthRepositoryMapper {
       locale: row.locale,
       theme: row.theme,
       timezone: row.timezone,
+      emailVerified: Boolean(emailVerifiedAt),
+      emailVerifiedAt,
+      legalConsentVersion: row.legal_consent_version ?? null,
+      legalConsentAcceptedAt,
       createdAt: this.toIsoString(row.created_at),
     };
   }
 
   mapPrismaUser(row: PrismaUserWithMeta): AuthUserResponse {
+    const emailVerifiedAt = row.emailVerifiedAt
+      ? this.toIsoString(row.emailVerifiedAt)
+      : null;
+    const legalConsentAcceptedAt = row.legalConsentAcceptedAt
+      ? this.toIsoString(row.legalConsentAcceptedAt)
+      : null;
     return {
       id: row.id,
       email: row.email,
       displayName: row.displayName,
-      role: (row.role as 'admin' | 'member') ?? 'member',
+      role: (row.role as 'admin' | 'member' | 'owner') ?? 'member',
       avatarUrl: row.meta?.avatarUrl ?? null,
       locale: row.meta?.locale ?? null,
       theme: row.meta?.theme ?? null,
       timezone: row.meta?.timezone ?? null,
+      emailVerified: Boolean(emailVerifiedAt),
+      emailVerifiedAt,
+      legalConsentVersion: row.legalConsentVersion ?? null,
+      legalConsentAcceptedAt,
       createdAt: this.toIsoString(row.createdAt),
     };
   }
@@ -98,7 +119,13 @@ export class AuthRepositoryMapper {
     };
   }
 
-  mapJoinedUserRow(row: AuthSessionRow | PasswordResetRow) {
+  mapJoinedUserRow(row: AuthSessionRow | PasswordResetRow): AuthUserResponse {
+    const emailVerifiedAt = row.email_verified_at
+      ? this.toIsoString(row.email_verified_at)
+      : null;
+    const legalConsentAcceptedAt = row.legal_consent_accepted_at
+      ? this.toIsoString(row.legal_consent_accepted_at)
+      : null;
     return {
       id: row.user_id,
       email: row.email,
@@ -108,6 +135,10 @@ export class AuthRepositoryMapper {
       locale: row.locale,
       theme: row.theme,
       timezone: row.timezone,
+      emailVerified: Boolean(emailVerifiedAt),
+      emailVerifiedAt,
+      legalConsentVersion: row.legal_consent_version ?? null,
+      legalConsentAcceptedAt,
       createdAt: this.toIsoString(row.user_created_at),
     };
   }

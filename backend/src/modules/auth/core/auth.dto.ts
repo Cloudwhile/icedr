@@ -10,8 +10,11 @@ import {
 
 export type AuthLocale = 'en' | 'zh';
 
+export const CURRENT_LEGAL_CONSENT_VERSION = '2026-04-01';
+
 export type AuthSettings = {
   localEnabled: boolean;
+  localSignupEnabled: boolean;
   oauthEnabled: boolean;
   passkeyEnabled: boolean;
   minimumAuthenticationMethods: number;
@@ -19,6 +22,8 @@ export type AuthSettings = {
 };
 
 export type AuthSettingsResponse = AuthSettings & {
+  emailVerificationAvailable?: boolean;
+  legalConsentVersion?: string;
   oauthConfigured: boolean;
   passkeyConfigured: boolean;
 };
@@ -27,11 +32,15 @@ export type AuthUserResponse = {
   id: string;
   email: string;
   displayName: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'owner';
   avatarUrl: string | null;
   locale: string | null;
   theme: string | null;
   timezone: string | null;
+  emailVerified: boolean;
+  emailVerifiedAt: string | null;
+  legalConsentVersion: string | null;
+  legalConsentAcceptedAt: string | null;
   createdAt: string;
 };
 
@@ -74,6 +83,10 @@ export class UpdateAuthSettingsDto {
 
   @IsBoolean()
   @IsOptional()
+  localSignupEnabled?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
   oauthEnabled?: boolean;
 
   @IsBoolean()
@@ -92,7 +105,7 @@ export class UpdateCurrentUserDto {
   displayName?: string;
 
   @IsString()
-  @Length(0, 200000)
+  @Length(0, 360000)
   @IsOptional()
   avatarUrl?: string | null;
 
@@ -122,7 +135,37 @@ export class RegisterDto {
   @IsString()
   @Length(1, 80)
   displayName!: string;
+
+  @IsString()
+  @Length(1, 64)
+  legalConsentVersion!: string;
 }
+
+export class AcceptLegalConsentDto {
+  @IsString()
+  @Length(1, 64)
+  version!: string;
+}
+
+export class EmailVerificationRequestDto {
+  @IsIn(['en', 'zh'])
+  @IsOptional()
+  locale?: AuthLocale;
+}
+
+export class EmailVerificationConfirmDto {
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^[A-Za-z0-9]{6}$/)
+  code!: string;
+}
+
+export type EmailVerificationRequestResponse = {
+  alreadyVerified?: boolean;
+  configured: boolean;
+  delivery: 'email';
+  expiresAt: string;
+};
 
 export class LoginDto {
   @IsEmail()

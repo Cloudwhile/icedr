@@ -115,6 +115,8 @@ describe('SharesService email and account access', () => {
     expect(locked).not.toHaveProperty('creatorUserId');
     expect(Object.keys(locked.policy).sort()).toEqual([
       'downloadLimit',
+      'expiresUnit',
+      'expiresValue',
       'speedUnit',
       'speedValue',
       'waitUnit',
@@ -171,6 +173,7 @@ describe('SharesService email and account access', () => {
       avatarUrl: null,
       displayName: 'Allowed User',
       email: 'allowed@example.test',
+      emailVerified: true,
     };
 
     const unlocked = await service.getShare(
@@ -208,6 +211,7 @@ describe('SharesService email and account access', () => {
         avatarUrl: null,
         displayName: 'Ica User',
         email: 'ica@example.test',
+        emailVerified: true,
       },
     );
     const intent = await service.createDownloadIntent(
@@ -256,6 +260,7 @@ describe('SharesService email and account access', () => {
         avatarUrl: null,
         displayName: 'Main User',
         email: 'main@example.test',
+        emailVerified: true,
       },
     );
 
@@ -292,6 +297,7 @@ describe('SharesService email and account access', () => {
       avatarUrl: null,
       displayName: 'Main User',
       email: 'main@example.test',
+      emailVerified: true,
     };
     const request = () =>
       service.createDownloadIntent(
@@ -467,6 +473,7 @@ describe('SharesService email and account access', () => {
       avatarUrl: null,
       displayName: 'Rate Limited User',
       email: 'account@example.test',
+      emailVerified: true,
     };
     const visitor = { ip: '203.0.113.42', userAgent: 'Spec Browser' };
 
@@ -618,5 +625,133 @@ describe('SharesService email and account access', () => {
     await expect(
       repository.countAuditEvents('share.access_code_sent'),
     ).resolves.toBe(0);
+  });
+
+  it('rejects unverified accounts from external share account privileges', async () => {
+    const created = await service.createShare({
+      ...createDto(),
+      policy: {
+        ...createDto().policy,
+        allowedDomain: 'example.test',
+      },
+    });
+    const unverifiedAccount = {
+      id: 'user_unverified',
+      avatarUrl: null,
+      displayName: 'Unverified User',
+      email: 'unverified@example.test',
+      emailVerified: false,
+    };
+
+    const locked = await service.getShare(
+      created.token,
+      {},
+      { accountUser: unverifiedAccount, actor: 'account' },
+    );
+    expect(locked).not.toHaveProperty('items');
+
+    const sessionError = await expectShareError(
+      service.createVerifiedAccountAccessSession(
+        created.token,
+        unverifiedAccount,
+      ),
+      'SHARE_ACCOUNT_EMAIL_UNVERIFIED',
+    );
+    expect(sessionError).toBeInstanceOf(ForbiddenException);
+
+    const downloadError = await expectShareError(
+      service.createDownloadIntent(
+        created.token,
+        'roadmap',
+        undefined,
+        {},
+        unverifiedAccount,
+      ),
+      'SHARE_ACCOUNT_EMAIL_UNVERIFIED',
+    );
+    expect(downloadError).toBeInstanceOf(ForbiddenException);
+  });
+
+  it('allows the first visitor on a maxViews=1 share to preview and download', async () => {
+    const created = await service.createShare({
+      ...createDto(),
+      policy: {
+        ...createDto().policy,
+        maxViews: 1,
+      },
+    });
+    const session = await createEmailSession(created.token);
+
+    const viewed = await service.getShare(
+      created.token,
+      {},
+      { accessSessionId: session.sessionId },
+    );
+    expect(viewed.items).toHaveLength(1);
+
+    const preview = await service.createPreviewIntent(
+      created.token,
+      'roadmap',
+      session.sessionId,
+    );
+    expect(preview.previewId).toMatch(/^spv1\./);
+
+    const intent = await service.createDownloadIntent(
+      created.token,
+      'roadmap',
+      session.sessionId,
+    );
+    expect(intent.purpose).toBe('download');
+  });
+
+  it('ignores Range headers on throttled share downloads while exposing expiry metadata', async () => {
+    const created = await service.createShare({
+      ...createDto(),
+      expiresDays: 3,
+      policy: {
+        ...createDto().policy,
+        expiresValue: 12,
+        expiresUnit: 'hours',
+      },
+    });
+    const external = await service.getShare(created.token);
+    expect(external.expiresAt).toEqual(expect.any(String));
+    expect(external.policy.expiresValue).toBe(12);
+    expect(external.policy.expiresUnit).toBe('hours');
+
+    const session = await createEmailSession(created.token);
+    const intent = await service.createDownloadIntent(
+      created.token,
+      'roadmap',
+      session.sessionId,
+    );
+
+    const head = await service.headSharedNode(
+      created.token,
+      'roadmap',
+      intent.downloadId,
+      {},
+      { range: 'bytes=0-3' },
+    );
+    expect(head.method).toBe('stream');
+    if (head.method === 'stream') {
+      expect(head.statusCode).toBe(200);
+      expect(head.acceptRanges).toBe('none');
+      expect(head.contentRange).toBeNull();
+    }
+
+    const download = await service.downloadSharedNode(
+      created.token,
+      'roadmap',
+      intent.downloadId,
+      {},
+      { range: 'bytes=0-3' },
+    );
+    expect(download.method).toBe('stream');
+    if (download.method === 'stream') {
+      expect(download.statusCode).toBe(200);
+      expect(download.acceptRanges).toBe('none');
+      expect(download.contentRange).toBeNull();
+    }
   });
 });

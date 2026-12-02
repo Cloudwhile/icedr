@@ -28,6 +28,7 @@ import {
 } from '../../../common/security/auth-unauthorized-error';
 import { SettingsService } from '../../admin/settings/settings.service';
 import { AuthAuditService } from './auth-audit.service';
+import type { AuthUserResponse } from './auth.dto';
 import { AuthRepository } from './auth.repository';
 import {
   PasskeyAuthenticationVerificationDto,
@@ -167,6 +168,12 @@ export class PasskeyService {
     request?: Request,
   ) {
     const session = await this.adminGuard.requireSession(authorization);
+    await this.passkeyRepository.assertRateLimit({
+      action: 'passkey-rename',
+      scopeHash: this.requestScopeHash(request, session.user.id),
+      limit: 20,
+      windowSeconds: 60,
+    });
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Passkey name is required');
     const renamed = await this.passkeyRepository.renamePasskey(
@@ -188,9 +195,14 @@ export class PasskeyService {
     const passkeys = await this.passkeyRepository.listPasskeysForUser(
       session.user.id,
     );
-    return this.toPasskeyResponse(
-      passkeys.find((passkey) => passkey.id === passkeyId)!,
-    );
+    const updated = passkeys.find((passkey) => passkey.id === passkeyId);
+    if (!updated) {
+      throw new NotFoundException({
+        code: 'PASSKEY_NOT_FOUND',
+        message: 'Passkey was not found',
+      });
+    }
+    return this.toPasskeyResponse(updated);
   }
 
   async deletePasskey(
@@ -200,6 +212,12 @@ export class PasskeyService {
     request?: Request,
   ) {
     const session = await this.adminGuard.requireSession(authorization);
+    await this.passkeyRepository.assertRateLimit({
+      action: 'passkey-delete',
+      scopeHash: this.requestScopeHash(request, session.user.id),
+      limit: 10,
+      windowSeconds: 300,
+    });
     const tokenHash = this.passkeyRepository.hashOpaqueToken(dto.stepUpToken);
     try {
       const deleted = await this.passkeyRepository.deletePasskey({
@@ -534,6 +552,12 @@ export class PasskeyService {
     request?: Request,
   ) {
     const session = await this.adminGuard.requireSession(authorization);
+    await this.passkeyRepository.assertRateLimit({
+      action: 'recovery-codes-generate',
+      scopeHash: this.requestScopeHash(request, session.user.id),
+      limit: 5,
+      windowSeconds: 300,
+    });
     const codes = Array.from({ length: recoveryCodeCount }, () =>
       this.createRecoveryCode(),
     );
@@ -875,17 +899,7 @@ export class PasskeyService {
 
   private async failStepUpCeremony(
     ceremony: { id: string; claimToken: string },
-    user: {
-      id: string;
-      email: string;
-      displayName: string;
-      role: 'admin' | 'member';
-      avatarUrl: string | null;
-      locale: string | null;
-      theme: string | null;
-      timezone: string | null;
-      createdAt: string;
-    },
+    user: AuthUserResponse,
     request: Request | undefined,
     stage: string,
   ): Promise<never> {
@@ -905,17 +919,7 @@ export class PasskeyService {
   private async issueStepUpToken(
     session: {
       tokenHash: string;
-      user: {
-        id: string;
-        email: string;
-        displayName: string;
-        role: 'admin' | 'member';
-        avatarUrl: string | null;
-        locale: string | null;
-        theme: string | null;
-        timezone: string | null;
-        createdAt: string;
-      };
+      user: AuthUserResponse;
     },
     method: 'password' | 'oauth' | 'recovery',
     request?: Request,

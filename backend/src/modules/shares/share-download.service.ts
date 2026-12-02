@@ -46,7 +46,9 @@ export type ShareVisitorAuditMetadata = Record<string, unknown> & {
 export type ShareAccountAuditUser = Pick<
   AuthUserResponse,
   'avatarUrl' | 'displayName' | 'email' | 'id'
->;
+> & {
+  emailVerified?: boolean;
+};
 
 @Injectable()
 export class ShareDownloadService {
@@ -117,7 +119,7 @@ export class ShareDownloadService {
         share.token,
         'share.viewed',
       );
-      if (views >= (share.policy.maxViews ?? 0)) {
+      if (views > (share.policy.maxViews ?? 0)) {
         throw createShareError(SHARE_ERROR_CODES.VIEW_LIMIT_REACHED);
       }
     }
@@ -215,9 +217,10 @@ export class ShareDownloadService {
     }
     if (pendingIntent.method === 'stream' && node.objectKey) {
       const object = await this.storageService.headObject({
-        ifRange: options.ifRange,
+        ifRange:
+          pendingIntent.purpose === 'download' ? undefined : options.ifRange,
         objectKey: node.objectKey,
-        range: options.range,
+        range: pendingIntent.purpose === 'download' ? undefined : options.range,
       });
       return {
         ...object,
@@ -451,9 +454,9 @@ export class ShareDownloadService {
       throw new NotFoundException('File object not found');
     }
     const object = await this.storageService.openObjectStream({
-      ifRange,
+      ifRange: purpose === 'download' ? undefined : ifRange,
       objectKey: node.objectKey,
-      range,
+      range: purpose === 'download' ? undefined : range,
     });
     const stream =
       speedLimitBytesPerSecond && speedLimitBytesPerSecond > 0
@@ -562,6 +565,14 @@ export class ShareDownloadService {
   ): Promise<ShareAccessSession | null> {
     if (accountUser) {
       try {
+        if (accountUser.emailVerified !== true) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'email_unverified',
+            visitor,
+          );
+          throw createShareError(SHARE_ERROR_CODES.ACCOUNT_EMAIL_UNVERIFIED);
+        }
         await this.assertEmailAllowedAndAudit(
           share,
           accountUser.email,

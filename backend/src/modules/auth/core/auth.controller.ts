@@ -17,6 +17,9 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
 import {
+  AcceptLegalConsentDto,
+  EmailVerificationConfirmDto,
+  EmailVerificationRequestDto,
   LoginDto,
   OAuthCallbackDto,
   OAuthExchangeDto,
@@ -99,6 +102,44 @@ export class AuthController {
     return this.authService.updateCurrentUser(dto, authorization);
   }
 
+  @Post('legal-consent')
+  @HttpCode(200)
+  acceptLegalConsent(
+    @Body() dto: AcceptLegalConsentDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    return this.authService.acceptLegalConsent(dto, authorization, request);
+  }
+
+  @Post('email-verification/request')
+  @HttpCode(200)
+  requestEmailVerification(
+    @Body() dto: EmailVerificationRequestDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    return this.authService.requestEmailVerification(
+      dto,
+      authorization,
+      request,
+    );
+  }
+
+  @Post('email-verification/confirm')
+  @HttpCode(200)
+  confirmEmailVerification(
+    @Body() dto: EmailVerificationConfirmDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    return this.authService.confirmEmailVerification(
+      dto,
+      authorization,
+      request,
+    );
+  }
+
   @Post('password-reset/request')
   requestPasswordReset(
     @Body() dto: PasswordResetRequestDto,
@@ -145,15 +186,32 @@ export class AuthController {
   @Get('oauth/callback')
   async oauthCallback(@Req() request: Request, @Res() response: Response) {
     const flowToken = readCookieValue(request, OAUTH_FLOW_COOKIE);
-    const result = await this.authService.handleOAuthCallback(
-      `${request.protocol}://${request.get('host')}${request.originalUrl}`,
-      { flowToken },
-      request,
-    );
-    clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
-    setOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, result.code, 60, request);
-    const target = this.authService.buildOAuthFrontendCallbackUrl(result.flow);
-    response.redirect(302, target);
+    const currentUrl = `${request.protocol}://${request.get('host')}${request.originalUrl}`;
+    try {
+      const result = await this.authService.handleOAuthCallback(
+        currentUrl,
+        { flowToken },
+        request,
+      );
+      clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+      setOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, result.code, 60, request);
+      const target = this.authService.buildOAuthFrontendCallbackUrl(
+        result.flow,
+      );
+      response.redirect(302, target);
+    } catch (error) {
+      clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
+      clearOAuthCookie(response, OAUTH_EXCHANGE_COOKIE, request);
+      const flow =
+        typeof this.authService.resolveOAuthCallbackFlow === 'function'
+          ? await this.authService.resolveOAuthCallbackFlow(currentUrl)
+          : 'login';
+      const target =
+        typeof this.authService.buildOAuthFrontendErrorUrl === 'function'
+          ? this.authService.buildOAuthFrontendErrorUrl(error, flow)
+          : '/login?oauthError=OAUTH_CALLBACK_FAILED';
+      response.redirect(302, target);
+    }
   }
 
   @Post('oauth/callback')
@@ -374,13 +432,7 @@ const OAUTH_FLOW_COOKIE = 'icedr_oauth_flow';
 const OAUTH_EXCHANGE_COOKIE = 'icedr_oauth_exchange';
 
 function isSecureCookieRequest(request?: Request) {
-  if (!request) return false;
-  if (request.secure) return true;
-  const forwardedProto = request.headers['x-forwarded-proto'];
-  if (typeof forwardedProto === 'string') {
-    return forwardedProto.split(',')[0]?.trim().toLowerCase() === 'https';
-  }
-  return false;
+  return Boolean(request?.secure);
 }
 
 function readCookieValue(request: Request | undefined, name: string) {

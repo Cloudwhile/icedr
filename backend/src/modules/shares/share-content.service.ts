@@ -437,7 +437,7 @@ export class ShareContentService {
     if (share.scopeMode === 'entire-folder' && share.dynamicRootId) {
       const root =
         liveById.get(share.dynamicRootId) ??
-        (await this.fileNodesService.getFileNode(share.dynamicRootId, {
+        (await this.findNodeOrNull(share.dynamicRootId, {
           actorRole: 'admin',
         }));
       if (root && !root.archivedAt) {
@@ -612,7 +612,7 @@ export class ShareContentService {
   ) {
     const rootId = share.dynamicRootId;
     if (!rootId) return false;
-    const root = await this.fileNodesService.getFileNode(rootId, {
+    const root = await this.findNodeOrNull(rootId, {
       actorRole: 'admin',
     });
     if (
@@ -633,7 +633,7 @@ export class ShareContentService {
       if (parentId === rootId) return true;
       if (visited.has(parentId)) return false;
       visited.add(parentId);
-      const parent = await this.fileNodesService.getFileNode(parentId, {
+      const parent = await this.findNodeOrNull(parentId, {
         actorRole: 'admin',
       });
       if (!parent || parent.archivedAt) return false;
@@ -849,11 +849,23 @@ export class ShareContentService {
         throw new BadRequestException('File node hierarchy contains a cycle');
       }
       visited.add(parentId);
-      const parent = await this.fileNodesService.getFileNode(parentId, access);
+      const parent = await this.findNodeOrNull(parentId, access);
       if (!parent || parent.archivedAt) return false;
       parentId = parent.parentNodeId;
     }
     return false;
+  }
+
+  private async findNodeOrNull(
+    nodeId: string,
+    access: ShareCreatorAccess,
+  ): Promise<FileNodeResponse | null> {
+    try {
+      return await this.fileNodesService.getFileNode(nodeId, access);
+    } catch (error) {
+      if (error instanceof NotFoundException) return null;
+      throw error;
+    }
   }
 
   private assertSameNodeScope(nodes: FileNodeResponse[]) {

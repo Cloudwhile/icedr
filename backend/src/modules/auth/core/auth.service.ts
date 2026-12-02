@@ -26,12 +26,18 @@ import { SettingsService } from '../../admin/settings/settings.service';
 import type {
   OAuthSettings,
   PasskeySettings,
+  SetupAdminDto,
 } from '../../admin/settings/settings.dto';
 import {
+  AcceptLegalConsentDto,
   AuthSessionResponse,
   AuthSettings,
   AuthSettingsResponse,
   AuthUserResponse,
+  CURRENT_LEGAL_CONSENT_VERSION,
+  EmailVerificationConfirmDto,
+  EmailVerificationRequestDto,
+  EmailVerificationRequestResponse,
   LoginDto,
   OAuthExchangeDto,
   OAuthExchangeResponse,
@@ -80,8 +86,7 @@ const oauthStateTtlMs = 10 * 60 * 1000;
 const oauthExchangeTtlMs = 2 * 60 * 1000;
 const invalidCredentialsCode = 'AUTH_INVALID_CREDENTIALS';
 const setupAdminEmailOccupiedCode = 'SETUP_ADMIN_EMAIL_OCCUPIED';
-const invalidCredentialsPasswordHash =
-  'scrypt$icedr-auth-invalid$5m3ozKIOc8ztEI2scnbBUoChYL6g8J2r8wIcRIgbsUSqFB3aJyC9v6VmxtTqUsoUxNQqR5Fe61bLEJO55CpWPA';
+const invalidCredentialsPasswordHash = `scrypt$N=32768,r=8,p=1$icedr-auth-invalid-salt$${'A'.repeat(86)}`;
 
 @Injectable()
 export class AuthService {
@@ -184,7 +189,20 @@ export class AuthService {
     dto: RegisterDto,
     request?: Request,
   ): Promise<AuthSessionResponse> {
-    await this.assertLocalAuthEnabled();
+    const settings = await this.assertLocalAuthEnabled();
+    if (!settings.localSignupEnabled) {
+      throw new ForbiddenException({
+        code: 'AUTH_LOCAL_SIGNUP_DISABLED',
+        message: 'Public local registration is disabled',
+      });
+    }
+    const consentVersion = dto.legalConsentVersion?.trim();
+    if (consentVersion !== CURRENT_LEGAL_CONSENT_VERSION) {
+      throw new BadRequestException({
+        code: 'AUTH_LEGAL_CONSENT_REQUIRED',
+        message: 'Current user agreement and privacy policy must be accepted',
+      });
+    }
     await this.assertAuthRateLimit({
       action: 'auth-register',
       scope: this.requestIp(request),
@@ -198,14 +216,19 @@ export class AuthService {
     const existing = await this.findAnyUserByEmail(email);
     if (existing) throw new ConflictException('Email is already registered');
 
+    const now = new Date();
     const user = await this.authRepository.createUser({
       email,
       displayName,
       passwordHash: await this.hashPassword(dto.password),
       role: 'member',
+      emailVerifiedAt: null,
+      legalConsentVersion: consentVersion,
+      legalConsentAcceptedAt: now,
     });
     const session = await this.createSession(user);
     await this.recordAuthAudit('auth.registered', session.user, {
+      metadata: { legalConsentVersion: consentVersion },
       method: 'local',
       request,
     });
@@ -213,34 +236,40 @@ export class AuthService {
   }
 
   async createSetupAdmin(
-    dto: RegisterDto,
+    dto: SetupAdminDto | RegisterDto,
     request?: Request,
   ): Promise<AuthSessionResponse> {
     const email = this.normalizeEmail(dto.email);
     const displayName = dto.displayName.trim();
     if (!displayName) throw new BadRequestException('Display name is required');
+    const now = new Date();
     const existing = await this.resolveSetupAdmin(email);
     const user = existing
       ? await this.promoteExistingSetupAdmin(
           existing,
           dto.password,
           displayName,
+          now,
         )
       : await this.authRepository.createUser({
           email,
           displayName,
           passwordHash: await this.hashPassword(dto.password),
           role: 'admin',
+          emailVerifiedAt: now,
+          legalConsentVersion: CURRENT_LEGAL_CONSENT_VERSION,
+          legalConsentAcceptedAt: now,
         });
     const session = await this.createSession(user);
     await this.recordAuthAudit('auth.registered', session.user, {
+      metadata: { legalConsentVersion: CURRENT_LEGAL_CONSENT_VERSION },
       method: 'setup',
       request,
     });
     return session;
   }
 
-  async validateSetupAdmin(dto: RegisterDto) {
+  async validateSetupAdmin(dto: SetupAdminDto | RegisterDto) {
     const email = this.normalizeEmail(dto.email);
     const displayName = dto.displayName.trim();
     if (!displayName) throw new BadRequestException('Display name is required');
@@ -372,10 +401,164 @@ export class AuthService {
 
   async requireAdminSession(authorization?: string) {
     const session = await this.requireSession(authorization);
-    if (session.user.role !== 'admin') {
+    if (session.user.role !== 'admin' && session.user.role !== 'owner') {
       throw new ForbiddenException('Administrator access is required');
     }
     return session;
+  }
+
+  async acceptLegalConsent(
+    dto: AcceptLegalConsentDto,
+    authorization?: string,
+    request?: Request,
+  ): Promise<AuthUserResponse> {
+    const session = await this.requireSession(authorization);
+    const version = dto.version.trim();
+    if (version !== CURRENT_LEGAL_CONSENT_VERSION) {
+      throw new BadRequestException({
+        code: 'AUTH_LEGAL_CONSENT_VERSION_INVALID',
+        message:
+          'Provided legal consent version does not match the current policy',
+      });
+    }
+    const updated = await this.authRepository.recordLegalConsent(
+      session.user.id,
+      version,
+      new Date(),
+    );
+    await this.authAuditService.recordSuccess(
+      'auth.legal_consent_accepted',
+      updated,
+      {
+        metadata: { legalConsentVersion: version },
+        method: 'local',
+        request,
+      },
+    );
+    return this.toUserResponse(updated);
+  }
+
+  async requestEmailVerification(
+    dto: EmailVerificationRequestDto,
+    authorization?: string,
+    request?: Request,
+  ): Promise<EmailVerificationRequestResponse> {
+    const session = await this.requireSession(authorization);
+    if (session.user.emailVerified) {
+      return {
+        alreadyVerified: true,
+        configured: true,
+        delivery: 'email',
+        expiresAt: new Date().toISOString(),
+      };
+    }
+    await this.assertMailConfiguredForAuth();
+    await this.assertAuthRateLimit({
+      action: 'auth-email-verify-request-ip',
+      scope: this.requestIp(request),
+      limit: 10,
+      windowSeconds: 300,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-email-verify-request-user',
+      scope: session.user.id,
+      limit: 5,
+      windowSeconds: 300,
+    });
+    const code = this.createPasswordResetCode();
+    const expiresAtDate = new Date(Date.now() + resetTtlMs);
+    const expiresAt = expiresAtDate.toISOString();
+    await this.authRepository.createEmailVerificationChallenge({
+      userId: session.user.id,
+      email: session.user.email,
+      codeHash: this.hashEmailVerificationCode(session.user.id, code),
+      expiresAt: expiresAtDate,
+    });
+    await this.mailService.sendEmailVerificationCode({
+      email: session.user.email,
+      code,
+      expiresAt,
+      expiresInMinutes: resetTtlMinutes,
+      locale: this.resolvePasswordResetLocale(session.user.locale, dto.locale),
+    });
+    return {
+      configured: true,
+      delivery: 'email',
+      expiresAt,
+    };
+  }
+
+  async confirmEmailVerification(
+    dto: EmailVerificationConfirmDto,
+    authorization?: string,
+    request?: Request,
+  ): Promise<AuthUserResponse> {
+    const session = await this.requireSession(authorization);
+    if (session.user.emailVerified) {
+      return this.toUserResponse(session.user);
+    }
+    await this.assertAuthRateLimit({
+      action: 'auth-email-verify-confirm-ip',
+      scope: this.requestIp(request),
+      limit: 15,
+      windowSeconds: 300,
+    });
+    await this.assertAuthRateLimit({
+      action: 'auth-email-verify-confirm-user',
+      scope: session.user.id,
+      limit: 10,
+      windowSeconds: 300,
+    });
+    const challenge =
+      await this.authRepository.findLatestEmailVerificationChallenge(
+        session.user.id,
+      );
+    if (
+      !challenge ||
+      challenge.usedAt ||
+      challenge.expiresAt.getTime() < Date.now() ||
+      challenge.attemptCount >= resetCodeMaxAttempts
+    ) {
+      throw new UnauthorizedException({
+        code: 'AUTH_EMAIL_VERIFICATION_CODE_INVALID',
+        message: 'Email verification code is invalid or expired',
+      });
+    }
+    const expectedHash = this.hashEmailVerificationCode(
+      session.user.id,
+      this.normalizePasswordResetCode(dto.code),
+    );
+    if (!this.tokenHashesEqual(expectedHash, challenge.challenge)) {
+      await this.authRepository.incrementEmailVerificationAttempts(
+        challenge.id,
+        resetCodeMaxAttempts,
+      );
+      throw new UnauthorizedException({
+        code: 'AUTH_EMAIL_VERIFICATION_CODE_INVALID',
+        message: 'Email verification code is invalid or expired',
+      });
+    }
+    const consumed =
+      await this.authRepository.consumeEmailVerificationChallenge(
+        challenge.id,
+        resetCodeMaxAttempts,
+      );
+    if (!consumed) {
+      throw new UnauthorizedException({
+        code: 'AUTH_EMAIL_VERIFICATION_CODE_INVALID',
+        message: 'Email verification code is invalid or expired',
+      });
+    }
+    const verifiedUser = await this.authRepository.markEmailVerified(
+      session.user.id,
+      new Date(),
+    );
+    await this.authAuditService.recordSuccess(
+      'auth.email_verified',
+      verifiedUser,
+      { method: 'local', request },
+    );
+    return this.toUserResponse(verifiedUser);
   }
 
   async requestPasswordReset(
@@ -383,6 +566,7 @@ export class AuthService {
     request?: Request,
   ): Promise<PasswordResetRequestResponse> {
     await this.assertLocalAuthEnabled();
+    await this.assertMailConfiguredForAuth();
     const email = this.normalizeEmail(dto.email);
     await this.assertAuthRateLimit({
       action: 'auth-password-reset-request-ip',
@@ -711,7 +895,8 @@ export class AuthService {
           provider: oauthUser.provider,
           subject: oauthUser.subject,
           emailSource: oauthUser.emailSource,
-          neutralizeUnverifiedLocal: false,
+          emailVerified: Boolean(oauthUser.emailVerified),
+          neutralizeUnverifiedLocal: true,
         });
       } else {
         if (oauth.allowSignup === false) {
@@ -724,6 +909,7 @@ export class AuthService {
           subject: oauthUser.subject,
           email: normalizedEmail,
           emailSource: oauthUser.emailSource,
+          emailVerified: Boolean(oauthUser.emailVerified),
           displayName: oauthUser.displayName,
         });
       }
@@ -750,6 +936,12 @@ export class AuthService {
     request?: Request,
   ) {
     const session = await this.requireSession(authorization);
+    await this.assertAuthRateLimit({
+      action: 'auth-oauth-stepup-exchange',
+      scope: `${session.user.id}:${this.requestIp(request)}`,
+      limit: 10,
+      windowSeconds: 60,
+    });
     if (!(await this.authRepository.getSettings()).oauthEnabled) {
       throw new ForbiddenException('OAuth login is disabled');
     }
@@ -868,6 +1060,37 @@ export class AuthService {
     return url.toString();
   }
 
+  buildOAuthFrontendErrorUrl(
+    error: unknown,
+    flow: 'login' | 'step-up' = 'login',
+  ) {
+    const origin =
+      this.config.get<string>('api.corsOrigin') ?? 'http://localhost:13000';
+    const url = new URL(
+      flow === 'step-up' ? '/settings' : '/login',
+      origin.replace(/\/$/, ''),
+    );
+    if (flow === 'step-up') {
+      url.searchParams.set('tab', 'security');
+    }
+    url.searchParams.set('oauthError', this.resolveOAuthErrorCode(error));
+    return url.toString();
+  }
+
+  async resolveOAuthCallbackFlow(
+    currentUrl: string,
+  ): Promise<'login' | 'step-up'> {
+    try {
+      const url = new URL(currentUrl);
+      const state = url.searchParams.get('state')?.trim();
+      if (!state) return 'login';
+      const stored = await this.authRepository.findOAuthState(state);
+      return stored?.flow === 'step-up' ? 'step-up' : 'login';
+    } catch {
+      return 'login';
+    }
+  }
+
   private async createOAuthStart(
     providerId?: string,
     binding?: {
@@ -924,6 +1147,7 @@ export class AuthService {
     existing: StoredAuthUser,
     password: string,
     displayName: string,
+    now: Date,
   ) {
     if (!(await this.verifyPassword(password, existing.passwordHash))) {
       throw new UnauthorizedException(
@@ -935,6 +1159,14 @@ export class AuthService {
       email: existing.email,
       displayName,
       role: 'admin',
+      emailVerifiedAt: existing.emailVerifiedAt
+        ? new Date(existing.emailVerifiedAt)
+        : now,
+      legalConsentVersion:
+        existing.legalConsentVersion ?? CURRENT_LEGAL_CONSENT_VERSION,
+      legalConsentAcceptedAt: existing.legalConsentAcceptedAt
+        ? new Date(existing.legalConsentAcceptedAt)
+        : now,
     });
   }
 
@@ -989,6 +1221,41 @@ export class AuthService {
     if (!settings.localEnabled) {
       throw new ForbiddenException('Local authentication is disabled');
     }
+    return settings;
+  }
+
+  private async assertMailConfiguredForAuth() {
+    if (
+      typeof this.settingsService.getMailSettings !== 'function' ||
+      typeof this.settingsService.mailConfigured !== 'function'
+    ) {
+      return;
+    }
+    const mailSettings = await this.settingsService.getMailSettings();
+    if (!this.settingsService.mailConfigured(mailSettings)) {
+      throw new ServiceUnavailableException({
+        code: 'MAIL_NOT_CONFIGURED',
+        message: 'Mail delivery is not configured',
+      });
+    }
+  }
+
+  private resolveOAuthErrorCode(error: unknown) {
+    if (error && typeof error === 'object' && 'getResponse' in error) {
+      const response = (error as { getResponse: () => unknown }).getResponse();
+      if (
+        response &&
+        typeof response === 'object' &&
+        'code' in response &&
+        typeof (response as { code?: unknown }).code === 'string'
+      ) {
+        return (response as { code: string }).code;
+      }
+    }
+    if (error instanceof ConflictException) return 'OAUTH_ACCOUNT_CONFLICT';
+    if (error instanceof ForbiddenException) return 'OAUTH_ACCESS_DENIED';
+    if (error instanceof UnauthorizedException) return 'OAUTH_STATE_INVALID';
+    return 'OAUTH_CALLBACK_FAILED';
   }
 
   private invalidCredentialsException() {
@@ -1105,7 +1372,11 @@ export class AuthService {
   private async recordAuthAudit(
     action: 'auth.login' | 'auth.registered' | 'auth.password_reset_completed',
     user: AuthUserResponse,
-    options: { method: AuthAuditMethod; request?: Request },
+    options: {
+      metadata?: Record<string, unknown>;
+      method: AuthAuditMethod;
+      request?: Request;
+    },
   ) {
     await this.authAuditService.recordSuccess(action, user, options);
   }
@@ -1175,8 +1446,17 @@ export class AuthService {
   ): Promise<AuthSettingsResponse> {
     const oauth = await this.settingsService.getOAuthSettings();
     const passkey = await this.settingsService.getPasskeySettings();
+    const emailVerificationAvailable =
+      typeof this.settingsService.getMailSettings === 'function' &&
+      typeof this.settingsService.mailConfigured === 'function'
+        ? this.settingsService.mailConfigured(
+            await this.settingsService.getMailSettings(),
+          )
+        : false;
     return {
       ...settings,
+      emailVerificationAvailable,
+      legalConsentVersion: CURRENT_LEGAL_CONSENT_VERSION,
       oauthConfigured: this.settingsService.oauthConfigured(oauth),
       passkeyConfigured: this.settingsService.passkeyConfigured(passkey),
     };
@@ -1185,6 +1465,7 @@ export class AuthService {
   private toUserResponse(
     user: StoredAuthUser | AuthUserResponse,
   ): AuthUserResponse {
+    const emailVerifiedAt = user.emailVerifiedAt ?? null;
     return {
       id: user.id,
       email: user.email,
@@ -1194,6 +1475,10 @@ export class AuthService {
       locale: user.locale,
       theme: user.theme,
       timezone: user.timezone,
+      emailVerified: Boolean(user.emailVerified ?? emailVerifiedAt),
+      emailVerifiedAt,
+      legalConsentVersion: user.legalConsentVersion ?? null,
+      legalConsentAcceptedAt: user.legalConsentAcceptedAt ?? null,
       createdAt: user.createdAt,
     };
   }
@@ -1257,23 +1542,18 @@ export class AuthService {
       }
       return trimmed;
     }
-    if (trimmed.length > 2048) {
-      throw new BadRequestException('Avatar URL is too long');
-    }
-    let parsed: URL;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      throw new BadRequestException(
-        'Avatar URL must be an HTTPS URL or raster data image',
-      );
-    }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-      throw new BadRequestException(
-        'Avatar URL must use HTTPS without embedded credentials',
-      );
-    }
-    return parsed.toString();
+    throw new BadRequestException(
+      'Avatar must be a PNG, JPEG, or WebP data image',
+    );
+  }
+
+  private hashEmailVerificationCode(userId: string, code: string) {
+    const secret =
+      this.config.get<string>('auth.securitySecret') ||
+      'icedr-dev-auth-security-secret';
+    return createHmac('sha256', secret)
+      .update(`email-verification:${userId}:${code}`)
+      .digest('hex');
   }
 
   private hashPasswordResetCode(userId: string, code: string) {

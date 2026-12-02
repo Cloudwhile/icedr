@@ -222,7 +222,13 @@ export type ShareResponse = {
 
 export type ExternalSharePolicy = Pick<
   SharePolicyDto,
-  'waitValue' | 'waitUnit' | 'speedValue' | 'speedUnit' | 'downloadLimit'
+  | 'waitValue'
+  | 'waitUnit'
+  | 'speedValue'
+  | 'speedUnit'
+  | 'expiresValue'
+  | 'expiresUnit'
+  | 'downloadLimit'
 >;
 
 export type ExternalShareDownloadPolicy = Pick<
@@ -253,6 +259,7 @@ export type ExternalShareResponse = Pick<
   | 'createdAt'
   | 'revokedAt'
 > & {
+  expiresAt: string | null;
   policy: ExternalSharePolicy;
   downloadPolicy: ExternalShareDownloadPolicy;
 };

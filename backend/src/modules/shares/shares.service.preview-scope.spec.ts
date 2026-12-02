@@ -184,6 +184,7 @@ describe('SharesService preview and scope', () => {
         avatarUrl: null,
         displayName: 'Main User',
         email: 'main@example.test',
+        emailVerified: true,
       },
     );
 

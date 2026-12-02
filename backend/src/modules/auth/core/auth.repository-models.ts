@@ -7,9 +7,10 @@ import type {
 
 export type AuthSettingsRow = {
   setting_key: string;
-  local_enabled: boolean;
-  oauth_enabled: boolean;
-  passkey_enabled: boolean;
+  local_enabled: boolean | number;
+  local_signup_enabled?: boolean | number;
+  oauth_enabled: boolean | number;
+  passkey_enabled: boolean | number;
   minimum_authentication_methods: number | string;
   updated_at: Date | string;
 };
@@ -18,11 +19,14 @@ export type UserRow = {
   id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'owner';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;
   timezone: string | null;
+  email_verified_at?: Date | string | null;
+  legal_consent_version?: string | null;
+  legal_consent_accepted_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -38,11 +42,14 @@ export type AuthSessionRow = {
   user_id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'owner';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;
   timezone: string | null;
+  email_verified_at?: Date | string | null;
+  legal_consent_version?: string | null;
+  legal_consent_accepted_at?: Date | string | null;
   user_created_at: Date | string;
 };
 
@@ -55,11 +62,14 @@ export type PasswordResetRow = {
   user_id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'owner';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;
   timezone: string | null;
+  email_verified_at?: Date | string | null;
+  legal_consent_version?: string | null;
+  legal_consent_accepted_at?: Date | string | null;
   user_created_at: Date | string;
 };
 

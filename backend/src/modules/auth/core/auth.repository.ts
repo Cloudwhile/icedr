@@ -55,6 +55,7 @@ const localIdentityProvider = 'local';
 
 export const defaultAuthSettings: AuthSettings = {
   localEnabled: true,
+  localSignupEnabled: false,
   oauthEnabled: false,
   passkeyEnabled: false,
   minimumAuthenticationMethods: 1,
@@ -85,6 +86,7 @@ export class AuthRepository implements OnModuleInit {
       create: {
         settingKey: authSettingsKey,
         localEnabled: defaultAuthSettings.localEnabled,
+        localSignupEnabled: defaultAuthSettings.localSignupEnabled,
         oauthEnabled: defaultAuthSettings.oauthEnabled,
         passkeyEnabled: defaultAuthSettings.passkeyEnabled,
         minimumAuthenticationMethods:
@@ -113,6 +115,7 @@ export class AuthRepository implements OnModuleInit {
           async (tx) => {
             const data = {
               localEnabled: settings.localEnabled,
+              localSignupEnabled: Boolean(settings.localSignupEnabled),
               oauthEnabled: settings.oauthEnabled,
               passkeyEnabled: settings.passkeyEnabled,
               minimumAuthenticationMethods:
@@ -135,14 +138,16 @@ export class AuthRepository implements OnModuleInit {
         insert into auth_settings (
           setting_key,
           local_enabled,
+          local_signup_enabled,
           oauth_enabled,
           passkey_enabled,
           minimum_authentication_methods,
           updated_at
         )
-        values ($1, $2, $3, $4, $5, now())
+        values ($1, $2, $3, $4, $5, $6, now())
         on conflict (setting_key) do update set
           local_enabled = excluded.local_enabled,
+          local_signup_enabled = excluded.local_signup_enabled,
           oauth_enabled = excluded.oauth_enabled,
           passkey_enabled = excluded.passkey_enabled,
           minimum_authentication_methods = excluded.minimum_authentication_methods,
@@ -152,6 +157,7 @@ export class AuthRepository implements OnModuleInit {
       [
         authSettingsKey,
         settings.localEnabled,
+        Boolean(settings.localSignupEnabled),
         settings.oauthEnabled,
         settings.passkeyEnabled,
         settings.minimumAuthenticationMethods,
@@ -294,6 +300,9 @@ export class AuthRepository implements OnModuleInit {
     displayName: string;
     passwordHash: string;
     role?: 'admin' | 'member';
+    emailVerifiedAt?: Date | null;
+    legalConsentVersion?: string | null;
+    legalConsentAcceptedAt?: Date | null;
   }): Promise<StoredAuthUser> {
     const id = `user_${randomBytes(12).toString('base64url')}`;
     const now = new Date();
@@ -306,6 +315,9 @@ export class AuthRepository implements OnModuleInit {
             email: input.email,
             displayName: input.displayName,
             role: input.role ?? 'member',
+            emailVerifiedAt: input.emailVerifiedAt ?? null,
+            legalConsentVersion: input.legalConsentVersion ?? null,
+            legalConsentAcceptedAt: input.legalConsentAcceptedAt ?? null,
             createdAt: now,
             updatedAt: now,
           },
@@ -371,13 +383,26 @@ export class AuthRepository implements OnModuleInit {
     email: string;
     displayName: string;
     role: 'admin' | 'member';
+    emailVerifiedAt?: Date | null;
+    legalConsentVersion?: string | null;
+    legalConsentAcceptedAt?: Date | null;
   }): Promise<StoredAuthUser> {
+    const now = new Date();
     await this.prisma.user.update({
       where: { id: input.userId },
       data: {
         displayName: input.displayName,
         role: input.role,
-        updatedAt: new Date(),
+        ...(input.emailVerifiedAt !== undefined
+          ? { emailVerifiedAt: input.emailVerifiedAt }
+          : {}),
+        ...(input.legalConsentVersion !== undefined
+          ? { legalConsentVersion: input.legalConsentVersion }
+          : {}),
+        ...(input.legalConsentAcceptedAt !== undefined
+          ? { legalConsentAcceptedAt: input.legalConsentAcceptedAt }
+          : {}),
+        updatedAt: now,
       },
     });
     const updated = await this.findUserByEmail(input.email);
@@ -503,6 +528,7 @@ export class AuthRepository implements OnModuleInit {
     provider: string;
     subject: string;
     emailSource: OAuthEmailSource;
+    emailVerified?: boolean;
     neutralizeUnverifiedLocal?: boolean;
   }): Promise<StoredOAuthUser> {
     const now = new Date();
@@ -533,30 +559,53 @@ export class AuthRepository implements OnModuleInit {
       if (input.neutralizeUnverifiedLocal) {
         const targetUser = await tx.user.findUnique({
           where: { id: input.userId },
-          select: { role: true },
+          select: { email: true, emailVerifiedAt: true, role: true },
         });
-        const existingIdentities = await tx.userIdentity.findMany({
-          where: { userId: input.userId },
-          select: { id: true, provider: true },
-        });
-        const hasOtherVerifiedOAuth = existingIdentities.some(
-          (row) =>
-            row.provider !== localIdentityProvider && row.id !== upserted.id,
-        );
-        const passkeyCount = await tx.authPasskey.count({
-          where: { userId: input.userId },
-        });
-        if (
-          targetUser?.role === 'member' &&
-          !hasOtherVerifiedOAuth &&
-          passkeyCount === 0
-        ) {
+        if (targetUser && targetUser.emailVerifiedAt === null) {
           await tx.userIdentity.deleteMany({
             where: { userId: input.userId, provider: localIdentityProvider },
           });
+          if (typeof tx.authPasskey?.deleteMany === 'function') {
+            await tx.authPasskey.deleteMany({
+              where: { userId: input.userId },
+            });
+          }
+          if (typeof tx.authRecoveryCode?.deleteMany === 'function') {
+            await tx.authRecoveryCode.deleteMany({
+              where: { userId: input.userId },
+            });
+          }
           await tx.authSession.deleteMany({
             where: { userId: input.userId },
           });
+          if (typeof tx.authStepUpToken?.deleteMany === 'function') {
+            await tx.authStepUpToken.deleteMany({
+              where: { userId: input.userId },
+            });
+          }
+          if (typeof tx.authOAuthExchangeCode?.deleteMany === 'function') {
+            await tx.authOAuthExchangeCode.deleteMany({
+              where: { userId: input.userId },
+            });
+          }
+          const normalizedEmail = targetUser.email?.trim().toLowerCase();
+          if (
+            normalizedEmail &&
+            typeof tx.shareAccessSession?.deleteMany === 'function'
+          ) {
+            await tx.shareAccessSession.deleteMany({
+              where: {
+                identityType: 'ica',
+                email: normalizedEmail,
+              },
+            });
+          }
+          if (input.emailVerified !== false) {
+            await tx.user.update({
+              where: { id: input.userId },
+              data: { emailVerifiedAt: now, updatedAt: now },
+            });
+          }
         }
       }
       return upserted;
@@ -575,10 +624,13 @@ export class AuthRepository implements OnModuleInit {
     subject: string;
     email: string;
     emailSource: OAuthEmailSource;
+    emailVerified?: boolean;
     displayName: string;
   }): Promise<StoredOAuthUser> {
     const id = `user_${randomBytes(12).toString('base64url')}`;
     const now = new Date();
+    const markVerified =
+      input.emailVerified === true && input.emailSource === 'provider';
     let user;
     try {
       user = await this.prisma.$transaction(async (tx) => {
@@ -588,6 +640,7 @@ export class AuthRepository implements OnModuleInit {
             email: input.email,
             displayName: input.displayName,
             role: 'member',
+            emailVerifiedAt: markVerified ? now : null,
             createdAt: now,
             updatedAt: now,
           },
@@ -662,6 +715,9 @@ export class AuthRepository implements OnModuleInit {
           u.email,
           u.display_name,
           u.role,
+          u.email_verified_at,
+          u.legal_consent_version,
+          u.legal_consent_accepted_at,
           u.created_at as user_created_at,
           m.avatar_url,
           m.locale,
@@ -686,6 +742,105 @@ export class AuthRepository implements OnModuleInit {
 
   async deleteSessionsForUser(userId: string) {
     await this.query('delete from auth_sessions where user_id = $1', [userId]);
+  }
+
+  async recordLegalConsent(
+    userId: string,
+    version: string,
+    acceptedAt = new Date(),
+  ): Promise<AuthUserResponse> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        legalConsentVersion: version,
+        legalConsentAcceptedAt: acceptedAt,
+        updatedAt: acceptedAt,
+      },
+    });
+    const updated = await this.findUserById(userId);
+    if (!updated) throw new Error('Updated user is unavailable');
+    return updated;
+  }
+
+  async markEmailVerified(
+    userId: string,
+    verifiedAt = new Date(),
+  ): Promise<AuthUserResponse> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        emailVerifiedAt: verifiedAt,
+        updatedAt: verifiedAt,
+      },
+    });
+    const updated = await this.findUserById(userId);
+    if (!updated) throw new Error('Updated user is unavailable');
+    return updated;
+  }
+
+  async createEmailVerificationChallenge(input: {
+    userId: string;
+    email: string;
+    codeHash: string;
+    expiresAt: Date;
+  }) {
+    const now = new Date();
+    await this.prisma.authChallenge.updateMany({
+      where: {
+        flow: 'email-verification',
+        userId: input.userId,
+        usedAt: null,
+      },
+      data: { usedAt: now },
+    });
+    return this.prisma.authChallenge.create({
+      data: {
+        id: `ev_${randomBytes(12).toString('base64url')}`,
+        flow: 'email-verification',
+        challenge: input.codeHash,
+        userId: input.userId,
+        expiresAt: input.expiresAt,
+        metadata: { email: input.email },
+        createdAt: now,
+      },
+    });
+  }
+
+  async findLatestEmailVerificationChallenge(userId: string) {
+    return this.prisma.authChallenge.findFirst({
+      where: {
+        flow: 'email-verification',
+        userId,
+        usedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async incrementEmailVerificationAttempts(id: string, maxAttempts = 5) {
+    const updated = await this.prisma.authChallenge.updateMany({
+      where: { id, usedAt: null, attemptCount: { lt: maxAttempts } },
+      data: { attemptCount: { increment: 1 } },
+    });
+    if (updated.count === 1) {
+      await this.prisma.authChallenge.updateMany({
+        where: { id, usedAt: null, attemptCount: { gte: maxAttempts } },
+        data: { usedAt: new Date() },
+      });
+    }
+  }
+
+  async consumeEmailVerificationChallenge(id: string, maxAttempts = 5) {
+    const updated = await this.prisma.authChallenge.updateMany({
+      where: {
+        id,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        attemptCount: { lt: maxAttempts },
+      },
+      data: { usedAt: new Date() },
+    });
+    return updated.count === 1;
   }
 
   async revokeShareAccessSessionsForEmail(email: string) {
@@ -744,6 +899,9 @@ export class AuthRepository implements OnModuleInit {
           u.email,
           u.display_name,
           u.role,
+          u.email_verified_at,
+          u.legal_consent_version,
+          u.legal_consent_accepted_at,
           u.created_at as user_created_at,
           m.avatar_url,
           m.locale,
@@ -777,6 +935,9 @@ export class AuthRepository implements OnModuleInit {
           u.email,
           u.display_name,
           u.role,
+          u.email_verified_at,
+          u.legal_consent_version,
+          u.legal_consent_accepted_at,
           u.created_at as user_created_at,
           m.avatar_url,
           m.locale,

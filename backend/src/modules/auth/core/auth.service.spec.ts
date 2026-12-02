@@ -55,6 +55,10 @@ function createUserResponse(locale: string | null = null) {
     locale,
     theme: null,
     timezone: null,
+    emailVerified: false,
+    emailVerifiedAt: null,
+    legalConsentVersion: null,
+    legalConsentAcceptedAt: null,
     createdAt: new Date(0).toISOString(),
   };
 }
@@ -792,6 +796,7 @@ describe('AuthService', () => {
       subject: 'legacy-subject',
       email: 'legacy@example.com',
       emailSource: 'provider',
+      emailVerified: false,
       displayName: 'Legacy User',
     });
     expect(repository.markOAuthStateUsed).toHaveBeenCalledWith('stored-state');
@@ -1012,6 +1017,7 @@ describe('AuthService', () => {
       subject: 'legacy-subject',
       email: 'icetowne-blog-abcd1234+fallback123@identity.local',
       emailSource: 'derived',
+      emailVerified: false,
       displayName: 'ICETOWNE BLOG User',
     });
     expect(result).toEqual(

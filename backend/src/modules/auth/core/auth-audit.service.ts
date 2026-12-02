@@ -10,6 +10,8 @@ export type AuthAuditAction =
   | 'auth.login'
   | 'auth.login_failed'
   | 'auth.registered'
+  | 'auth.legal_consent_accepted'
+  | 'auth.email_verified'
   | 'auth.password_reset_completed'
   | 'auth.passkey_added'
   | 'auth.passkey_removed'
@@ -35,6 +37,7 @@ export class AuthAuditService {
     action: AuthAuditAction,
     user: AuthUserResponse,
     options: {
+      metadata?: Record<string, unknown>;
       method: AuthAuditMethod;
       request?: Request;
     },
