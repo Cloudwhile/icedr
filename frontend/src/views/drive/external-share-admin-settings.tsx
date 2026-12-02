@@ -23,6 +23,7 @@ import {
   type AuthSettings,
   type WorkspaceShareSettings,
 } from "@/lib/drive-api";
+import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
 import { ThemeActions } from "./drive-shell";
 import { LocalIcon, ToolButton } from "./drive-primitives";
 import {
@@ -357,9 +358,15 @@ export function ExternalShareAdminSettingsPanel({
         else clearUndoAction(key);
         showToast(t("admin.saved"), "success");
       })
-      .catch(() => {
+      .catch((error) => {
         applyWorkspaceForm(previous, preserveDomainDraft);
-        showToast(t("admin.saveFailed"), "error");
+        showToast(
+          getDriveApiErrorMessage(error, t, {
+            fallbackKey: "admin.saveFailed",
+            scope: "form",
+          }),
+          "error",
+        );
       })
       .finally(() => setSaving(false));
   };
@@ -382,10 +389,81 @@ export function ExternalShareAdminSettingsPanel({
     (savedWorkspace.emailRule !== emailRule ||
       settingChanged(savedWorkspace.allowedDomains, parseDomains())),
   );
+  const expiryDirty = Boolean(
+    savedWorkspace &&
+    (String(savedWorkspace.defaultExpiresDays) !== defaultExpiresDays.trim() ||
+      String(savedWorkspace.maxExpiresDays) !== maxExpiresDays.trim()),
+  );
+  const resetDrafts = () => {
+    if (!savedWorkspaceSnapshot) return;
+    setEmailRule(savedWorkspaceSnapshot.emailRule);
+    setDomains(savedWorkspaceSnapshot.allowedDomains.join("\n"));
+    setDefaultExpiresDays(String(savedWorkspaceSnapshot.defaultExpiresDays));
+    setMaxExpiresDays(String(savedWorkspaceSnapshot.maxExpiresDays));
+  };
   const resetDomainDraft = () => {
     if (!savedWorkspaceSnapshot) return;
     setEmailRule(savedWorkspaceSnapshot.emailRule);
     setDomains(savedWorkspaceSnapshot.allowedDomains.join("\n"));
+  };
+  const validateExpiryRange = (nextDefault: number, nextMax: number) => {
+    if (
+      !Number.isSafeInteger(nextDefault) ||
+      !Number.isSafeInteger(nextMax) ||
+      nextDefault < 1 ||
+      nextDefault > 365 ||
+      nextMax < 1 ||
+      nextMax > 365
+    ) {
+      showToast(t("admin.expiryRangeInvalid"), "error");
+      return false;
+    }
+    if (nextDefault > nextMax) {
+      showToast(t("admin.defaultExpiryExceedsMax"), "error");
+      return false;
+    }
+    return true;
+  };
+  const savePendingDrafts = async () => {
+    const previous = savedWorkspaceRef.current;
+    if (saving || savingRef.current)
+      throw new Error("Workspace share settings are already saving");
+    if (!previous || (!domainDirty && !expiryDirty)) return;
+    const parsedDefault = Number(defaultExpiresDays);
+    const parsedMax = Number(maxExpiresDays);
+    if (expiryDirty && !validateExpiryRange(parsedDefault, parsedMax)) {
+      throw new Error("Invalid expiry range");
+    }
+    const next = currentWorkspaceForm({
+      ...(domainDirty ? { allowedDomains: parseDomains(), emailRule } : {}),
+      ...(expiryDirty
+        ? { defaultExpiresDays: parsedDefault, maxExpiresDays: parsedMax }
+        : {}),
+    });
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const settings = await updateWorkspaceShareSettings(workspaceId, next);
+      applyWorkspaceShareSettings(settings);
+      if (domainDirty) {
+        setUndoAction("emailRule", () =>
+          saveWorkspaceForm("emailRule", previous, next, false),
+        );
+      }
+      showToast(t("admin.saved"), "success");
+    } catch (error) {
+      showToast(
+        getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        "error",
+      );
+      throw error;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
   const saveDomainDraft = async () => {
     const previous = savedWorkspaceRef.current;
@@ -406,7 +484,13 @@ export function ExternalShareAdminSettingsPanel({
       );
       showToast(t("admin.saved"), "success");
     } catch (error) {
-      showToast(t("admin.saveFailed"), "error");
+      showToast(
+        getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        "error",
+      );
       throw error;
     } finally {
       savingRef.current = false;
@@ -427,9 +511,9 @@ export function ExternalShareAdminSettingsPanel({
       {guardUnsavedChanges ? (
         <ExternalShareDomainGuard
           id={`external-share-domains:${workspaceId}`}
-          isDirty={domainDirty}
-          onDiscard={resetDomainDraft}
-          onSave={saveDomainDraft}
+          isDirty={domainDirty || expiryDirty}
+          onDiscard={resetDrafts}
+          onSave={savePendingDrafts}
         />
       ) : null}
       {!compact ? (
@@ -703,11 +787,21 @@ export function ExternalShareAdminSettingsPanel({
                 value={defaultExpiresDays}
                 onBlur={() => {
                   const parsed = Number(defaultExpiresDays);
+                  const currentMax = Number(maxExpiresDays) || savedWorkspaceRef.current?.maxExpiresDays || 30;
                   if (
                     !defaultExpiresDays.trim() ||
                     !Number.isSafeInteger(parsed) ||
-                    parsed < 1
+                    parsed < 1 ||
+                    parsed > 365
                   ) {
+                    showToast(t("admin.expiryRangeInvalid"), "error");
+                    setDefaultExpiresDays(
+                      String(savedWorkspaceRef.current?.defaultExpiresDays ?? 7),
+                    );
+                    return;
+                  }
+                  if (parsed > currentMax) {
+                    showToast(t("admin.defaultExpiryExceedsMax"), "error");
                     setDefaultExpiresDays(
                       String(savedWorkspaceRef.current?.defaultExpiresDays ?? 7),
                     );
@@ -749,11 +843,21 @@ export function ExternalShareAdminSettingsPanel({
                 value={maxExpiresDays}
                 onBlur={() => {
                   const parsed = Number(maxExpiresDays);
+                  const currentDefault = Number(defaultExpiresDays) || savedWorkspaceRef.current?.defaultExpiresDays || 7;
                   if (
                     !maxExpiresDays.trim() ||
                     !Number.isSafeInteger(parsed) ||
-                    parsed < 1
+                    parsed < 1 ||
+                    parsed > 365
                   ) {
+                    showToast(t("admin.expiryRangeInvalid"), "error");
+                    setMaxExpiresDays(
+                      String(savedWorkspaceRef.current?.maxExpiresDays ?? 30),
+                    );
+                    return;
+                  }
+                  if (currentDefault > parsed) {
+                    showToast(t("admin.defaultExpiryExceedsMax"), "error");
                     setMaxExpiresDays(
                       String(savedWorkspaceRef.current?.maxExpiresDays ?? 30),
                     );

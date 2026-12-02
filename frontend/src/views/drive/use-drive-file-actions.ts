@@ -98,7 +98,7 @@ export function useDriveFileActions({
     showFeedback(t("app.copied"), "success");
   };
   const downloadItems = (items: DriveItem[]) => {
-    const actionItems = getActionItems(items);
+    const actionItems = getActionItems(items).filter((item) => !item.archivedAt);
     if (actionItems.length === 0) {
       showFeedback(t("app.noSelection"), "warning");
       return;

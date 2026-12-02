@@ -795,7 +795,7 @@ button.admin-overview-stat-card:hover {
 }
 
 .admin-system-row strong[data-tone="success"] {
-  color: var(--drive-ui-success);
+  color: var(--ui-success-text, var(--drive-ui-success));
 }
 
 .admin-recent-activity-list {

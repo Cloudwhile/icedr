@@ -324,6 +324,7 @@ export function RadioRow({
       onClick={onClick}
       onKeyDown={handleKeyDown}
       role="radio"
+      tabIndex={active ? 0 : -1}
       style={
         {
           "--focus-visible-outline": "2px solid",
@@ -343,21 +344,22 @@ export function RadioRow({
         } as React.CSSProperties
       }
     >
-      <div
+      <span
         style={{
           alignItems: "center",
           display: "flex",
           gap: "8px",
         }}
       >
-        <div
+        <span
+          aria-hidden="true"
           style={{
             alignItems: "center",
             borderColor: active ? palette.primary : palette.controlBorder,
             borderRadius: "100%",
             borderStyle: "solid",
             borderWidth: "1px",
-            display: "flex",
+            display: "inline-flex",
             flex: "0 0 auto",
             height: "18px",
             justifyContent: "center",
@@ -365,21 +367,22 @@ export function RadioRow({
           }}
         >
           {active ? (
-            <div
+            <span
               style={{
                 background: palette.primaryHover,
                 borderRadius: "100%",
+                display: "block",
                 height: "8px",
                 width: "8px",
               }}
             />
           ) : null}
-        </div>
+        </span>
         <span>{label}</span>
         {tone === "risk" ? (
           <LocalIcon color={riskColor} name="exclamation" size={16} />
         ) : null}
-      </div>
+      </span>
     </button>
   );
 }
@@ -486,14 +489,15 @@ export function PolicyCheck({
         } as React.CSSProperties
       }
     >
-      <div
+      <span
         style={{
           alignItems: "center",
           display: "flex",
           gap: "8px",
         }}
       >
-        <div
+        <span
+          aria-hidden="true"
           style={{
             alignItems: "center",
             background: "transparent",
@@ -501,7 +505,7 @@ export function PolicyCheck({
             borderRadius: "var(--radius-sm)",
             borderStyle: "solid",
             borderWidth: "1px",
-            display: "flex",
+            display: "inline-flex",
             flex: "0 0 auto",
             height: "20px",
             justifyContent: "center",
@@ -512,21 +516,20 @@ export function PolicyCheck({
           }}
         >
           {checked ? (
-            <div
-              aria-hidden="true"
+            <span
               style={{
                 alignItems: "center",
                 color: palette.primaryText ?? palette.primaryHover,
-                display: "flex",
+                display: "inline-flex",
                 justifyContent: "center",
               }}
             >
               <AnimatedCheckMark size={13} />
-            </div>
+            </span>
           ) : null}
-        </div>
+        </span>
         <span>{label}</span>
-      </div>
+      </span>
     </button>
   );
 }

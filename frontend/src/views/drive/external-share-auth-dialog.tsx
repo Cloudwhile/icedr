@@ -99,7 +99,16 @@ export function ShareAuthDialog({
   const actionLabel = action === "download" ? t("actions.download") : t("share.openPreview");
 
   return (
-    <AppDialogShell aria-labelledby={headingId} open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} palette={palette} size="sm" style={{ maxWidth: "420px", overflow: "hidden" }}>
+    <AppDialogShell
+      aria-labelledby={headingId}
+      isDismissable={!busy}
+      isKeyboardDismissDisabled={busy}
+      open={open}
+      onOpenChange={(nextOpen) => !nextOpen && !busy && onClose()}
+      palette={palette}
+      size="sm"
+      style={{ maxWidth: "420px", overflow: "hidden" }}
+    >
           <Modal.Header
             style={{
               borderBottomWidth: "1px",
@@ -191,7 +200,7 @@ export function ShareAuthDialog({
                     palette={palette}
                     status={{
                       message: accountConfigured ? t("share.icaConfigured") : t("share.icaUnavailable"),
-                      tone: accountConfigured ? "success" : "error",
+                      tone: accountConfigured ? "success" : "info",
                     }}
                   />
                   <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "8px" }}>

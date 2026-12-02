@@ -177,13 +177,40 @@ export function ExternalShareStandalone({
       ? formatFileSize(sumDriveItemSizes(collection.rootItems, sourceItems), locale)
       : "--";
   const expiresLabel = registeredShare
-    ? registeredShare.expiresDays === 0
+    ? registeredShare.policy.expiresValue === 0 && registeredShare.expiresDays === 0
       ? t("share.permanent")
-      : t("share.expiryValue", {
-          count: registeredShare.expiresDays,
-          unit: t("share.units.days"),
-        })
+      : registeredShare.policy.expiresValue > 0 && registeredShare.policy.expiresUnit === "hours"
+        ? t("share.expiryValue", {
+            count: registeredShare.policy.expiresValue,
+            unit: t("share.units.hours"),
+          })
+        : t("share.expiryValue", {
+            count: registeredShare.policy.expiresValue > 0 ? registeredShare.policy.expiresValue : registeredShare.expiresDays,
+            unit: t("share.units.days"),
+          })
     : t("share.unavailable");
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const created = !meta;
+    const previousContent = meta?.getAttribute("content") ?? null;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "robots";
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", "noindex, nofollow");
+    return () => {
+      if (!meta) return;
+      if (created) {
+        meta.remove();
+      } else if (previousContent !== null) {
+        meta.setAttribute("content", previousContent);
+      } else {
+        meta.removeAttribute("content");
+      }
+    };
+  }, []);
   const refreshRegisteredShare = useCallback(async (accessSessionId: string) => {
     const share = await fetchRegisteredShare(token, accessSessionId);
     setSourceItems(share?.items?.map(item => mapRegisteredShareItemToDriveItem(item, share)) ?? []);
@@ -316,7 +343,8 @@ function ExternalSharePreview({
     ? registeredShare.contentSummary.fileCount + registeredShare.contentSummary.folderCount
     : Math.max(0, collection.allowedIds.size - (collection.dynamicRootId && collection.allowedIds.has(collection.dynamicRootId) ? 1 : 0));
   const experience = getSharePolicyExperience(registeredShare, visitorLevel, accessSession, t);
-  const verified = Boolean(accessSessionId) || stage === "verified" || stage === "waiting" || stage === "download";
+  const identityVerified = Boolean(accessSessionId) || stage === "verified" || stage === "waiting" || stage === "download";
+  const accessReady = identityVerified && remaining <= 0;
   const sendCooldownSeconds = emailCooldowns.send?.remainingSeconds ?? 0;
   const verifyCooldownSeconds = emailCooldowns.verify?.remainingSeconds ?? 0;
   const activeEmailCooldown = stage === "code"
@@ -662,10 +690,17 @@ function ExternalSharePreview({
       if (authBusy) return;
       setAuthBusy(true);
       const startSession = currentUser
-        ? createShareAccountAccessSession(registeredShare.token).then((session) => ({
-            level: "ica" as VisitorLevel,
-            session,
-          }))
+        ? createShareAccountAccessSession(registeredShare.token)
+            .then((session) => ({
+              level: "ica" as VisitorLevel,
+              session,
+            }))
+            .catch(() =>
+              createShareAnonymousAccessSession(registeredShare.token).then((session) => ({
+                level: "anonymous" as VisitorLevel,
+                session,
+              })),
+            )
         : createShareAnonymousAccessSession(registeredShare.token).then((session) => ({
             level: "anonymous" as VisitorLevel,
             session,
@@ -775,20 +810,25 @@ function ExternalSharePreview({
     : contentLocked
       ? () => requestVisitorAction(null, primaryAccessAction ?? "preview")
       : undefined;
-  const accessBannerMessage = verified
+  const accessBannerMessage = accessReady
     ? t("share.unlockedHint")
-    : !accessSessionRequired
-      ? t("share.ready")
-      : requiresAuthenticatedAccount
-        ? t("share.accountRequired")
-        : t("share.verificationHint");
+    : identityVerified && remaining > 0
+      ? t("share.waiting", { seconds: remaining })
+      : !accessSessionRequired
+        ? t("share.ready")
+        : requiresAuthenticatedAccount
+          ? t("share.accountRequired")
+          : t("share.verificationHint");
   const accessBannerButtonLabel = registeredShare.allowDownload
-    ? verified || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
-    : verified || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
+    ? accessReady || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
+    : accessReady || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
 
   return <div className="external-share-preview" style={{
     minHeight: "100dvh"
   }}>
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
       <header className="icedr-r-padding-inline external-share-topbar" style={{
       "--r-padding-inline-base": "16px",
       "--r-padding-inline-md": "24px",
@@ -810,7 +850,7 @@ function ExternalSharePreview({
         <div className="external-share-topbar-actions">
           <span className="external-share-topbar-status">
             <LocalIcon name="lock_keyhole" size={16} />
-            <span>{verified ? t("share.verifiedAccess") : t("share.title")}</span>
+            <span>{accessReady ? t("share.verifiedAccess") : identityVerified && remaining > 0 ? t("share.waiting", { seconds: remaining }) : t("share.title")}</span>
           </span>
           <button aria-label={t("share.returnHome")} className="external-share-topbar-home" type="button" onClick={() => router.push("/")}>
             <LocalIcon name="house" size={16} />
@@ -830,7 +870,7 @@ function ExternalSharePreview({
       paddingBlock: "26px",
       minHeight: "calc(100dvh - 56px)"
     } as React.CSSProperties}>
-        <main id="main-content" className="external-share-main-column" style={{
+        <main id="main-content" tabIndex={-1} className="external-share-main-column" style={{
         display: "flex",
         flexDirection: "column",
         gap: "0px",

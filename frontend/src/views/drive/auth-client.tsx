@@ -53,7 +53,7 @@ export function AuthRoute({
 }: {
   mode: AuthPageMode;
 }) {
-  return <Suspense fallback={<div aria-live="polite" role="status" style={{
+  return <Suspense fallback={<div aria-busy="true" style={{
     alignItems: "center",
     background: "var(--background)",
     color: "var(--muted)",
@@ -149,13 +149,17 @@ function AuthPage({
   }, [mode, next, pathname, router, t]);
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([fetchPublicSiteSettings(), fetchAuthSettings(), fetchIdentityConfig().catch(() => null)]).then(([site, settings, identity]) => {
+    void Promise.all([
+      fetchPublicSiteSettings().catch(() => null),
+      fetchAuthSettings().catch(() => null),
+      fetchIdentityConfig().catch(() => null),
+    ]).then(([site, settings, identity]) => {
       if (!cancelled) {
-        setSiteSettings(site);
-        setAuthSettings(settings);
+        if (site) setSiteSettings(site);
+        if (settings) setAuthSettings(settings);
         setOauthProviders(identity?.providers ?? []);
       }
-    }).catch(() => undefined);
+    });
     return () => {
       cancelled = true;
     };
@@ -263,6 +267,29 @@ function AuthPage({
     if (busy) return;
     router.replace(next);
   };
+  const queryOAuthError = searchParams.get("oauthError");
+  useEffect(() => {
+    if (!queryOAuthError) return;
+    let cancelled = false;
+    window.queueMicrotask(() => {
+      if (cancelled) return;
+      const url = new URL(window.location.href);
+      url.searchParams.delete("oauthError");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+      setStatusMode(mode);
+      setStatus({
+        message: t("auth.oauthExchangeFailed"),
+        tone: "error",
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, queryOAuthError, t]);
   useEffect(() => {
     if (!oauthCode || mode !== "login" || oauthCompleted.current) return;
     const returnTo = getOAuthLoginReturnTo();
@@ -412,7 +439,8 @@ function AuthPage({
     const action = mode === "register" ? registerLocalUser({
       email: nextEmail,
       password: nextPassword,
-      displayName: nextDisplayName
+      displayName: nextDisplayName,
+      legalConsentVersion: authSettings?.legalConsentVersion ?? "2026-04-01",
     }).then(finishSession) : mode === "forgot" ? passwordResetStep === "request" ? requestPasswordReset({
       email: nextEmail,
       locale: getAuthEmailLocale(locale)
@@ -623,7 +651,10 @@ function AuthPage({
     fontSize: "var(--text-ui-base)",
     letterSpacing: "0px"
   } as React.CSSProperties}>
-      <main id="main-content" className="icedr-auth-main">
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
+      <main id="main-content" tabIndex={-1} className="icedr-auth-main">
         <section className="icedr-auth-shell">
           <section className="icedr-auth-panel">
             <div className="icedr-auth-panel-top">
@@ -745,9 +776,19 @@ function AuthFormCard({
   const confirmPasswordError = fieldErrors.confirmPassword;
   const emailLocked = mode === "forgot" && passwordResetStep !== "request" || mode === "reset" && passwordResetStep === "reset";
   const showsEmailField = !showsCodeField || mode === "reset";
+  const localAuthDisabled = authSettings?.localEnabled === false;
+  const localSignupDisabled = mode === "register" && (localAuthDisabled || authSettings?.localSignupEnabled === false);
+  const localFlowUnavailable = localAuthDisabled || localSignupDisabled;
   const submitLabel = inPasswordResetFlow && passwordResetStep === "verify" ? t("auth.verifyCode") : inPasswordResetFlow && passwordResetStep === "reset" ? t("auth.resetPassword") : authCopy.submit;
   const resetPasswordIncomplete = inPasswordResetFlow && passwordResetStep === "reset" && (!isValidPasswordLength(password) || !confirmPassword || confirmPasswordInvalid);
-  const submitDisabled = busy || mode === "login" && authSettings?.localEnabled === false || showsCodeField && (code.length !== passwordResetCodeLength || !email.trim()) || resetPasswordIncomplete;
+  const submitDisabled = busy || localFlowUnavailable || showsCodeField && (code.length !== passwordResetCodeLength || !email.trim()) || resetPasswordIncomplete;
+  const effectiveStatus: AuthStatus = status ?? (
+    localSignupDisabled
+      ? { message: t("errors.localSignupDisabled"), tone: "info" }
+      : localAuthDisabled && mode !== "login"
+        ? { message: t("auth.localUnavailable"), tone: "info" }
+        : null
+  );
   return <Surface palette={palette} data-auth-mode={mode} className="icedr-auth-form-card" style={{
     "--auth-card-highlight": `color-mix(in srgb, ${palette.ink} 6%, transparent)`,
     borderColor: palette.hairline
@@ -765,9 +806,11 @@ function AuthFormCard({
             <AuthCurrentUserRow busy={busy} currentUser={currentUser} onLogout={onLogout} palette={palette} />
           </div> : null}
 
-        <MotionPresence layout show={Boolean(status)} preset="menu">
-          {status ? <AuthStatusNotice palette={palette} showIcon={false} status={status} /> : null}
-        </MotionPresence>
+        {effectiveStatus ? (
+          <div className="icedr-auth-status-slot" data-auth-form-row>
+            <AuthStatusNotice palette={palette} showIcon={false} status={effectiveStatus} />
+          </div>
+        ) : null}
 
         {continuingCurrentSession ? (
           <div data-auth-form-row>
@@ -814,7 +857,7 @@ function AuthFormCard({
 
                   <div data-auth-form-row className="icedr-auth-submit-row">
                     <AuthPrimaryButton icon={null} type="submit" disabled={submitDisabled} busy={busy} palette={palette}>
-                      {busy ? t("auth.working") : mode === "login" && authSettings?.localEnabled === false ? t("auth.localUnavailable") : submitLabel}
+                      {busy ? t("auth.working") : localSignupDisabled ? t("errors.localSignupDisabled") : localAuthDisabled ? t("auth.localUnavailable") : submitLabel}
                     </AuthPrimaryButton>
                   </div>
                 </div>
@@ -839,7 +882,7 @@ function AuthFormCard({
               </div> : null}
 
             <div data-auth-form-row>
-              <AuthLinks mode={mode} next={next} palette={palette} />
+              <AuthLinks authSettings={authSettings} mode={mode} next={next} palette={palette} />
             </div>
           </>
         )}
@@ -848,6 +891,12 @@ function AuthFormCard({
     </Surface>;
 }
 function getAuthFailureStatus(mode: AuthPageMode, error: unknown, t: ReturnType<typeof useTranslations>): NonNullable<AuthStatus> {
+  if (error instanceof DriveApiError && error.code === "MAIL_NOT_CONFIGURED") {
+    return {
+      message: t("errors.mailNotConfigured"),
+      tone: "error"
+    };
+  }
   if (mode === "login" && error instanceof DriveApiError && (error.code === "AUTH_INVALID_CREDENTIALS" || error.status === 400)) {
     return {
       message: t("auth.invalidCredentials"),
@@ -898,10 +947,12 @@ function getAuthEmailLocale(locale: Locale): "en" | "zh" {
   return locale === "zh" || locale.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 function AuthLinks({
+  authSettings,
   mode,
   next,
   palette
 }: {
+  authSettings: AuthSettings | null;
   mode: AuthPageMode;
   next: string;
   palette: Palette;
@@ -909,6 +960,8 @@ function AuthLinks({
   const t = useTranslations();
   const loginHref = next.startsWith("/share/s/") ? "/login" : `/login?next=${encodeURIComponent(next)}`;
   const registerHref = next.startsWith("/share/s/") ? "/register" : `/register?next=${encodeURIComponent(next)}`;
+  const canShowLocalForgot = authSettings?.localEnabled !== false;
+  const canShowRegister = authSettings?.localEnabled !== false && authSettings?.localSignupEnabled !== false;
   const linkVars = {
     "--auth-link-color": palette.subtle,
     "--auth-link-hover": palette.primaryText ?? palette.primaryHover
@@ -921,14 +974,14 @@ function AuthLinks({
   }}>
       {mode !== "login" ? <Link href={loginHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
           {t("auth.backToLogin")}
-        </Link> : <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
+        </Link> : canShowRegister ? <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
           {t("auth.createInstead")}
-        </Link>}
-      {mode !== "forgot" ? <Link href="/forgot-password" className="icedr-auth-link icedr-has-hover" style={linkVars}>
+        </Link> : null}
+      {mode !== "forgot" ? (canShowLocalForgot ? <Link href="/forgot-password" className="icedr-auth-link icedr-has-hover" style={linkVars}>
           {t("auth.forgot")}
-        </Link> : <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
+        </Link> : null) : canShowRegister ? <Link href={registerHref} className="icedr-auth-link icedr-has-hover" style={linkVars}>
           {t("auth.register")}
-        </Link>}
+        </Link> : null}
     </div>;
 }
 function getAuthCopy(mode: AuthPageMode, t: ReturnType<typeof useTranslations>) {

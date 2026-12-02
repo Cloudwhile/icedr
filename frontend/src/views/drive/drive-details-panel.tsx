@@ -420,9 +420,9 @@ export function DetailsPanel({
                   <span>{t("files.versions")}</span>
                   <span>{versions.length}</span>
                 </div>
-                {versionError ? <span className="drive-version-error">{versionError}</span> : null}
+                {versionError ? <span className="drive-version-error" role="alert">{versionError}</span> : null}
                 {versions.length === 0 && !versionError ? <span className="drive-version-empty">{t("files.noVersions")}</span> : null}
-                {versions.map((version, index) => (
+                {versions.map((version) => (
                   <div key={version.id} className="drive-version-row">
                     <div className="drive-version-meta">
                       <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
@@ -436,7 +436,7 @@ export function DetailsPanel({
                       </ToolButton>
                       <ToolButton
                         showLabel
-                        disabled={Boolean(restoringVersionId) || (index === 0 && versions.length > 1)}
+                        disabled={Boolean(restoringVersionId)}
                         isPending={restoringVersionId === version.id}
                         label={t("actions.restore")}
                         palette={palette}

@@ -433,7 +433,7 @@ test.describe("responsive Drive workspace", () => {
     await renameInput.fill("report.md");
     await renameInput.press("Enter");
 
-    let dialog = page.getByRole("dialog").filter({ hasText: "Changing the extension" });
+    let dialog = page.getByRole("alertdialog").filter({ hasText: "Changing the extension" });
     await expect(dialog).toContainText("Rename .txt to .md?");
     expect(api.renamePatchRequests).toBe(0);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -441,7 +441,7 @@ test.describe("responsive Drive workspace", () => {
     expect(api.renamePatchRequests).toBe(0);
 
     await renameInput.press("Enter");
-    dialog = page.getByRole("dialog").filter({ hasText: "Changing the extension" });
+    dialog = page.getByRole("alertdialog").filter({ hasText: "Changing the extension" });
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
 
     await expect.poll(() => api.renamePatchRequests).toBe(1);
@@ -460,7 +460,7 @@ test.describe("responsive Drive workspace", () => {
       .getByRole("menuitem", { name: "Delete permanently", exact: true })
       .click();
 
-    const dialog = page.getByRole("dialog").filter({ hasText: "Delete permanently?" });
+    const dialog = page.getByRole("alertdialog").filter({ hasText: "Delete permanently?" });
     await expect(dialog).toContainText("This action cannot be undone");
     expect(api.permanentDeleteRequests).toBe(0);
     await dialog.getByRole("button", { name: "Delete permanently", exact: true }).click();
@@ -533,7 +533,7 @@ test.describe("responsive Drive workspace", () => {
       const archivedRow = driveItem(page, "file-report");
       await archivedRow.getByRole("button", { name: "More", exact: true }).click();
       await page.getByRole("menu", { name: "More" }).getByRole("menuitem", { name: "Delete permanently", exact: true }).click();
-      await expect(page.getByRole("dialog")).toContainText("This action cannot be undone");
+      await expect(page.getByRole("alertdialog")).toContainText("This action cannot be undone");
       await expectThemeSurfaces(page, theme, [{ surface: ".icedr-dialog", text: ".icedr-confirmation-header h2" }]);
       await captureThemeShot(page, testInfo, theme, "danger-dialog");
 

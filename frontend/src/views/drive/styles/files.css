@@ -985,7 +985,7 @@
   justify-content: center;
   pointer-events: none;
   position: fixed;
-  z-index: var(--z-modal);
+  z-index: var(--z-blocking);
 }
 
 .drive-file-drop-overlay-card {

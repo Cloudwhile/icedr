@@ -22,6 +22,7 @@ import {
   type Locale,
   type Palette,
 } from "@/features/file/model";
+import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
 import { DriveSystemPlatformSettings } from "./drive-system-platform-settings";
 import {
   LifecyclePolicySection,
@@ -45,6 +46,7 @@ export type DriveSystemSettingsProps = {
   palette: Palette;
   section: DriveSystemSettingsSection;
   storageUsage: StorageUsage | null;
+  timeZone?: string;
   workspaceId: string | null;
 };
 
@@ -84,6 +86,7 @@ export function DriveSystemSettings({
   palette,
   section,
   storageUsage,
+  timeZone,
   workspaceId,
 }: DriveSystemSettingsProps) {
   const t = useTranslations();
@@ -200,10 +203,10 @@ export function DriveSystemSettings({
       },
       {
         label: t("settings.lastUpdated"),
-        value: formatSystemDate(storageUsage.updatedAt, locale),
+        value: formatSystemDate(storageUsage.updatedAt, locale, timeZone),
       },
     ];
-  }, [locale, storageUsage, t]);
+  }, [locale, storageUsage, t, timeZone]);
 
   const storagePolicyRows = useMemo(
     () => [
@@ -293,10 +296,17 @@ export function DriveSystemSettings({
     if (!workspaceId) return;
     const validatedQuota = getValidatedQuotaDraft();
     if (!validatedQuota) throw new Error("Invalid storage quota draft");
+    const defaultUserQuotaModified = isQuotaDraftModified(
+      defaultUserQuotaDraft,
+      baselineDefaultUserQuotaDraft,
+      defaultUserQuotaSource,
+    );
     setSavingKey("quota");
     try {
       const result = await updateAdminStoragePolicy({
-        defaultUserQuotaBytes: validatedQuota.defaultUserQuotaBytes,
+        ...(storageUsage !== null || defaultUserQuotaModified
+          ? { defaultUserQuotaBytes: validatedQuota.defaultUserQuotaBytes }
+          : {}),
         quotaBytes: validatedQuota.quotaBytes,
         workspaceId,
       });
@@ -316,7 +326,13 @@ export function DriveSystemSettings({
       } catch {
         // Keep the current drafts when the authoritative recovery read also fails.
       }
-      showAppToast({ title: t("admin.saveFailed"), tone: "error" });
+      showAppToast({
+        title: getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        tone: "error",
+      });
       throw error;
     } finally {
       setSavingKey(null);
@@ -337,7 +353,13 @@ export function DriveSystemSettings({
       await updateUserStorageQuota({ email, quotaBytes, workspaceId });
       showAppToast({ title: t("admin.saved"), tone: "success" });
     } catch (error) {
-      showAppToast({ title: t("admin.saveFailed"), tone: "error" });
+      showAppToast({
+        title: getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        tone: "error",
+      });
       throw error;
     } finally {
       setSavingKey(null);
@@ -352,7 +374,13 @@ export function DriveSystemSettings({
       setSavedPolicy(nextPolicy);
       showAppToast({ title: t("admin.saved"), tone: "success" });
     } catch (error) {
-      showAppToast({ title: t("admin.saveFailed"), tone: "error" });
+      showAppToast({
+        title: getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        tone: "error",
+      });
       throw error;
     } finally {
       setSavingKey(null);
@@ -464,6 +492,7 @@ export function DriveSystemSettings({
             palette={palette}
             policy={policy}
             savingKey={savingKey}
+            timeZone={timeZone}
           />
         ) : null}
       </div>

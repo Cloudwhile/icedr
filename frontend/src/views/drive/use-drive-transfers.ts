@@ -137,6 +137,7 @@ export function useDriveTransfers({
   const uploadRecoveryScopeGenerationRef = useRef(0);
   const uploadRecoverySelectionRef = useRef<UploadRecoveryDescriptor | null>(null);
   const uploadRecoverySelectionQueueRef = useRef<UploadRecoveryDescriptor[]>([]);
+  const uploadPickerFocusCleanupRef = useRef<(() => void) | null>(null);
   const uploadTaskMetaRef = useRef(new Map<string, UploadTaskMeta>());
   const uploadTasksRef = useRef(new Map<string, UploadDriveFileTask>());
   const uploadOwnerUserIdRef = useRef(uploadOwnerUserId);
@@ -727,11 +728,41 @@ export function useDriveTransfers({
     registerUploadTask(draftId, task, taskMeta);
     return attachUploadPromise(task.start(), task, taskMeta, draftId);
   };
+  const clearPickerFocusFallback = () => {
+    uploadPickerFocusCleanupRef.current?.();
+    uploadPickerFocusCleanupRef.current = null;
+  };
+  const handleUploadPickerCancel = () => {
+    clearPickerFocusFallback();
+    uploadRecoverySelectionRef.current = null;
+    uploadRecoverySelectionQueueRef.current = [];
+    if (uploadInputRef.current) {
+      uploadInputRef.current.value = "";
+      uploadInputRef.current.multiple = true;
+    }
+  };
+  useEffect(() => () => clearPickerFocusFallback(), []);
   const pauseUploadTransfer = (id: string) => uploadTasksRef.current.get(id)?.pause();
   const openRecoveryFilePicker = (descriptor: UploadRecoveryDescriptor) => {
+    clearPickerFocusFallback();
     uploadRecoverySelectionRef.current = descriptor;
     if (uploadInputRef.current) {
       uploadInputRef.current.multiple = false;
+      if (typeof window !== "undefined") {
+        let timerId: number | null = null;
+        const onWindowFocus = () => {
+          timerId = window.setTimeout(() => {
+            if (uploadRecoverySelectionRef.current?.transferId === descriptor.transferId) {
+              handleUploadPickerCancel();
+            }
+          }, 300);
+        };
+        window.addEventListener("focus", onWindowFocus, { once: true });
+        uploadPickerFocusCleanupRef.current = () => {
+          window.removeEventListener("focus", onWindowFocus);
+          if (timerId !== null) window.clearTimeout(timerId);
+        };
+      }
       uploadInputRef.current.click();
     }
   };
@@ -819,8 +850,10 @@ export function useDriveTransfers({
     const task = uploadTasksRef.current.get(id);
     const recovery = uploadRecoveryDescriptorsRef.current.get(id);
     const telemetrySnapshot = uploadTelemetry[id];
+    const cancelTaskPromise = task
+      ? Promise.resolve(task.cancel()).catch(() => undefined)
+      : Promise.resolve();
     if (task) {
-      task.cancel();
       if (task.getState().status === "canceled") uploadTaskMetaRef.current.get(id)?.onSettled?.("canceled");
       unregisterUploadTask(id);
     }
@@ -846,7 +879,8 @@ export function useDriveTransfers({
             recoverySessionCanceled = true;
           })
         : Promise.resolve();
-    void prepareDelete
+    void cancelTaskPromise
+      .then(() => prepareDelete)
       .then(() => deleteTransfer(id))
       .then(() => showFeedback(t("transfers.deleted"), "success"))
       .catch((error) => {
@@ -866,6 +900,7 @@ export function useDriveTransfers({
       });
   };
   const triggerUpload = () => {
+    clearPickerFocusFallback();
     uploadRecoverySelectionRef.current = null;
     uploadRecoverySelectionQueueRef.current = [];
     if (uploadInputRef.current) {
@@ -914,8 +949,22 @@ export function useDriveTransfers({
       }
       const latestUsage = await fetchLatestStorageUsage(workspaceId, targetSpaceScope);
       const selectedBytes = uploadFiles.reduce((total, file) => total + file.size, 0);
+      const replacedBytes = conflictStrategy === "overwrite"
+        ? (() => {
+            const directoryByName = new Map(
+              directoryItems.map((item) => [item.name.toLowerCase(), item.sizeBytes ?? 0]),
+            );
+            const seenNames = new Set<string>();
+            return uploadFiles.reduce((total, file) => {
+              const key = file.name.trim().toLowerCase();
+              if (seenNames.has(key)) return total;
+              seenNames.add(key);
+              return total + Math.max(0, directoryByName.get(key) ?? 0);
+            }, 0);
+          })()
+        : 0;
       const pendingUploadBytes = getPendingUploadBytes(Object.values(uploadTelemetry), targetSpaceScope);
-      if (!hasUploadStorageCapacity(latestUsage, pendingUploadBytes, selectedBytes)) {
+      if (!hasUploadStorageCapacity(latestUsage, pendingUploadBytes, selectedBytes, replacedBytes)) {
         showStorageInsufficient();
         return;
       }
@@ -953,6 +1002,7 @@ export function useDriveTransfers({
   };
 
   const handleUploadFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    clearPickerFocusFallback();
     const input = event.currentTarget;
     const selectedFiles = Array.from(event.target.files ?? []);
     const recoveryDescriptor = uploadRecoverySelectionRef.current;
@@ -1017,6 +1067,7 @@ export function useDriveTransfers({
     dismissUploadConflictPrompt,
     fetchLatestStorageUsage,
     handleUploadFiles,
+    handleUploadPickerCancel,
     uploadDroppedFiles,
     pauseUploadTransfer,
     refreshStorageUsage,

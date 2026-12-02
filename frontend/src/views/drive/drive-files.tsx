@@ -285,7 +285,7 @@ export function FilesModule({
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
       selected.length === 0 ||
-      document.querySelector('.drive-details-panel, [role="menu"], [role="dialog"][aria-modal="true"]')
+      document.querySelector('.drive-details-panel, [role="menu"], [role="dialog"], [role="alertdialog"]')
     ) return;
     event.preventDefault();
     onBlankSelect();

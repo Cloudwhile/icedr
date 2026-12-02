@@ -65,6 +65,7 @@ import {
 
 const defaultAuthSettings: AuthSettings = {
   localEnabled: true,
+  localSignupEnabled: false,
   oauthConfigured: false,
   oauthEnabled: false,
   passkeyConfigured: false,
@@ -94,6 +95,7 @@ type DriveSystemPlatformSettingsProps = {
 };
 
 type StorageDraftState = {
+  clearSecret: boolean;
   mode: boolean;
   secret: string;
   settings: StorageSettings;
@@ -137,6 +139,7 @@ function getAdminSaveFailedMessage(
 function storageInputFromSettings(
   settings: StorageSettings,
   secret?: string,
+  clearSecret?: boolean,
 ): StorageSettingsInput {
   return {
     accessKeyId: settings.accessKeyId.trim(),
@@ -145,13 +148,18 @@ function storageInputFromSettings(
     endpoint: settings.endpoint.trim(),
     forcePathStyle: settings.forcePathStyle,
     region: settings.region.trim(),
-    ...(secret?.trim() ? { secretAccessKey: secret.trim() } : {}),
+    ...(secret?.trim()
+      ? { secretAccessKey: secret.trim() }
+      : clearSecret
+        ? { clearSecretAccessKey: true }
+        : {}),
   };
 }
 
 function mailInputFromSettings(
   settings: MailSettings,
   password?: string,
+  clearPassword?: boolean,
 ): MailSettingsInput {
   return {
     enabled: settings.enabled,
@@ -160,14 +168,47 @@ function mailInputFromSettings(
     port: settings.port,
     secure: settings.secure,
     username: settings.username,
-    ...(password ? { password } : {}),
+    ...(password ? { password } : clearPassword ? { clearPassword: true } : {}),
     ...(settings.fromEmail.trim() ? { fromEmail: settings.fromEmail } : {}),
     replyTo: settings.replyTo.trim(),
   };
 }
 
+function resolvePlatformSectionFromHash(
+  hash: string,
+): PlatformSettingsSection | null {
+  const normalized = hash.replace(/^#/, "").trim().toLowerCase();
+  if (!normalized) return null;
+  if (normalized === "storage" || normalized === "storage-backend") {
+    return "storage";
+  }
+  if (
+    normalized === "mail" ||
+    normalized === "mail-settings" ||
+    normalized === "delivery"
+  ) {
+    return "delivery";
+  }
+  if (
+    normalized === "access" ||
+    normalized === "auth-methods" ||
+    normalized === "passkey-settings"
+  ) {
+    return "access";
+  }
+  if (
+    normalized === "general" ||
+    normalized === "site-brand" ||
+    normalized === "translation-bundles"
+  ) {
+    return "general";
+  }
+  return null;
+}
+
 function createStorageDraftState(settings: StorageSettings): StorageDraftState {
   return {
+    clearSecret: false,
     mode: settings.distributedStorageEnabled,
     secret: "",
     settings,
@@ -206,14 +247,19 @@ export function DriveSystemPlatformSettings({
   const [passkeySubmitAttempted, setPasskeySubmitAttempted] = useState(false);
   const [mail, setMail] = useState<MailSettings>(defaultMailSettings);
   const [mailPassword, setMailPassword] = useState("");
+  const [clearMailPassword, setClearMailPassword] = useState(false);
   const [mailTestEmail, setMailTestEmail] = useState("");
   const [translations, setTranslations] = useState<TranslationBundle[]>([]);
   const [storageDraftState, setStorageDraftState] = useState<StorageDraftState>(
     () => createStorageDraftState(storageSettings),
   );
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [activeSection, setActiveSection] =
-    useState<PlatformSettingsSection>("general");
+  const [activeSection, setActiveSection] = useState<PlatformSettingsSection>(
+    () =>
+      (typeof window !== "undefined"
+        ? resolvePlatformSectionFromHash(window.location.hash)
+        : null) ?? "general",
+  );
   const [savedSite, setSavedSite] = useState(site);
   const [savedAuth, setSavedAuth] = useState(auth);
   const [savedPasskey, setSavedPasskey] = useState<PasskeySettings | null>(
@@ -227,6 +273,26 @@ export function DriveSystemPlatformSettings({
   const storageDraft = resolvedStorageDraftState.settings;
   const storageChoice = resolvedStorageDraftState.mode;
   const storageSecret = resolvedStorageDraftState.secret;
+  const clearStorageSecret = resolvedStorageDraftState.clearSecret;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncHash = () => {
+      const targetSection = resolvePlatformSectionFromHash(window.location.hash);
+      if (targetSection) {
+        setActiveSection(targetSection);
+        const anchorId = window.location.hash.replace(/^#/, "").trim();
+        if (anchorId) {
+          window.requestAnimationFrame(() => {
+            document.getElementById(anchorId)?.scrollIntoView?.({ block: "start" });
+          });
+        }
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
 
   const showToast = useCallback(
     (message: string, tone: AppToastTone) => {
@@ -286,8 +352,13 @@ export function DriveSystemPlatformSettings({
     settingChanged(
       mailInputFromSettings(savedMail),
       mailInputFromSettings(mail),
-    ) || Boolean(mailPassword.trim());
-  const mailValidation = validateMailSettingsDraft(mail, mailPassword);
+    ) ||
+    mailPassword.length > 0 ||
+    clearMailPassword;
+  const mailValidation = validateMailSettingsDraft(
+    { ...mail, clearPassword: clearMailPassword },
+    mailPassword,
+  );
   const storageDirty =
     storageSettings.distributedStorageEnabled !== storageChoice ||
     settingChanged(
@@ -297,9 +368,14 @@ export function DriveSystemPlatformSettings({
         distributedStorageEnabled: storageChoice,
       }),
     ) ||
-    Boolean(storageSecret.trim());
+    Boolean(storageSecret.trim()) ||
+    clearStorageSecret;
   const storageValidation = validateObjectStorageDraft(
-    { ...storageDraft, distributedStorageEnabled: storageChoice },
+    {
+      ...storageDraft,
+      clearSecret: clearStorageSecret,
+      distributedStorageEnabled: storageChoice,
+    },
     storageSecret,
   );
   const canTestStorage = storageChoice;
@@ -433,6 +509,7 @@ export function DriveSystemPlatformSettings({
       const next = await updateAdminAuthPolicy({
         auth: {
           localEnabled: auth.localEnabled,
+          localSignupEnabled: Boolean(auth.localSignupEnabled),
           oauthEnabled: auth.oauthEnabled,
           passkeyEnabled: auth.passkeyEnabled,
           minimumAuthenticationMethods: auth.minimumAuthenticationMethods,
@@ -476,11 +553,16 @@ export function DriveSystemPlatformSettings({
     setSavingKey("mail");
     try {
       const next = await updateMailSettings(
-        mailInputFromSettings(mail, mailPassword.trim() || undefined),
+        mailInputFromSettings(
+          mail,
+          mailPassword.length > 0 ? mailPassword : undefined,
+          clearMailPassword,
+        ),
       );
       setMail(next);
       setSavedMail(next);
       setMailPassword("");
+      setClearMailPassword(false);
       showToast(t("admin.saved"), "success");
     } catch (error) {
       showToast(getAdminSaveFailedMessage(error, t), "error");
@@ -488,7 +570,7 @@ export function DriveSystemPlatformSettings({
     } finally {
       setSavingKey(null);
     }
-  }, [mail, mailPassword, mailValidation, showToast, t]);
+  }, [clearMailPassword, mail, mailPassword, mailValidation, showToast, t]);
 
   const runMailTest = () => {
     const recipientEmail = (mailTestEmail || mail.fromEmail).trim();
@@ -511,7 +593,15 @@ export function DriveSystemPlatformSettings({
         setSavedMail(next);
         showToast(t("admin.mailTestSent"), "success");
       })
-      .catch(() => showToast(t("admin.mailTestFailed"), "error"))
+      .catch((error) =>
+        showToast(
+          getDriveApiErrorMessage(error, t, {
+            fallbackKey: "admin.mailTestFailed",
+            scope: "form",
+          }),
+          "error",
+        ),
+      )
       .finally(() => setSavingKey(null));
   };
 
@@ -525,7 +615,11 @@ export function DriveSystemPlatformSettings({
     setSavingKey("storage-backend");
     try {
       const settings = await updateStorageSettings(
-        storageInputFromSettings(next, storageSecret.trim() || undefined),
+        storageInputFromSettings(
+          next,
+          storageSecret.trim() || undefined,
+          clearStorageSecret,
+        ),
       );
       setStorageDraftState(createStorageDraftState(settings));
       onStorageSettingsUpdated(settings);
@@ -547,6 +641,7 @@ export function DriveSystemPlatformSettings({
       setSavingKey(null);
     }
   }, [
+    clearStorageSecret,
     onStorageSettingsUpdated,
     showToast,
     storageChoice,
@@ -582,6 +677,7 @@ export function DriveSystemPlatformSettings({
     setPasskeySubmitAttempted(false);
     setMail(savedMail);
     setMailPassword("");
+    setClearMailPassword(false);
     setStorageDraftState(createStorageDraftState(storageSettings));
   }, [savedAuth, savedMail, savedPasskey, savedSite, storageSettings]);
 
@@ -600,10 +696,22 @@ export function DriveSystemPlatformSettings({
     }
     setSavingKey("storage-test");
     void testStorageSettings(
-      storageInputFromSettings(next, storageSecret.trim() || undefined),
+      storageInputFromSettings(
+        next,
+        storageSecret.trim() || undefined,
+        clearStorageSecret,
+      ),
     )
       .then(() => showToast(t("admin.objectStorageTested"), "success"))
-      .catch(() => showToast(t("admin.objectStorageTestFailed"), "error"))
+      .catch((error) =>
+        showToast(
+          getDriveApiErrorMessage(error, t, {
+            fallbackKey: "admin.objectStorageTestFailed",
+            scope: "form",
+          }),
+          "error",
+        ),
+      )
       .finally(() => setSavingKey(null));
   };
 
@@ -727,6 +835,7 @@ export function DriveSystemPlatformSettings({
                   >
                     <AppInput
                       id={siteNameId}
+                      maxLength={80}
                       palette={palette}
                       value={site.siteName}
                       onChange={(event) =>
@@ -843,6 +952,17 @@ export function DriveSystemPlatformSettings({
                     setAuth((current) => ({
                       ...current,
                       localEnabled: !current.localEnabled,
+                    }))
+                  }
+                  palette={palette}
+                />
+                <PolicyCheck
+                  checked={Boolean(auth.localSignupEnabled)}
+                  label={t("admin.localSignupEnabled")}
+                  onToggle={() =>
+                    setAuth((current) => ({
+                      ...current,
+                      localSignupEnabled: !current.localSignupEnabled,
                     }))
                   }
                   palette={palette}
@@ -1048,15 +1168,22 @@ export function DriveSystemPlatformSettings({
 
       {activeSection === "delivery" ? (
         <PlatformDeliverySection
+          clearPassword={clearMailPassword}
           mail={mail}
           mailDirty={mailDirty}
           mailPassword={mailPassword}
           mailTestEmail={mailTestEmail}
+          onClearPasswordChange={(value) => {
+            setClearMailPassword(value);
+            if (value) setMailPassword("");
+            setMail((current) => ({ ...current, verifiedAt: null }));
+          }}
           onMailChange={(patch) =>
             setMail((current) => ({ ...current, ...patch, verifiedAt: null }))
           }
           onPasswordChange={(value) => {
             setMailPassword(value);
+            if (value.length > 0) setClearMailPassword(false);
             setMail((current) => ({ ...current, verifiedAt: null }));
           }}
           onSave={() => void saveMail().catch(() => undefined)}
@@ -1070,11 +1197,22 @@ export function DriveSystemPlatformSettings({
       {activeSection === "storage" ? (
         <PlatformStorageSection
           canTestStorage={canTestStorage}
+          clearSecret={clearStorageSecret}
           onChoiceChange={(mode) =>
             setStorageDraftState((current) => ({
               ...resolveStorageDraftState(current, storageSettings),
               mode,
             }))
+          }
+          onClearSecretChange={(value) =>
+            setStorageDraftState((current) => {
+              const resolved = resolveStorageDraftState(current, storageSettings);
+              return {
+                ...resolved,
+                clearSecret: value,
+                ...(value ? { secret: "" } : {}),
+              };
+            })
           }
           onDraftChange={(patch) =>
             setStorageDraftState((current) => {
@@ -1092,6 +1230,7 @@ export function DriveSystemPlatformSettings({
           onSecretChange={(secret) =>
             setStorageDraftState((current) => ({
               ...resolveStorageDraftState(current, storageSettings),
+              clearSecret: secret.trim() ? false : resolveStorageDraftState(current, storageSettings).clearSecret,
               secret,
             }))
           }

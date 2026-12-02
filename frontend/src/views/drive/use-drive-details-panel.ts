@@ -40,7 +40,7 @@ export function useDriveDetailsPanel({
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
-        document.querySelector('[role="menu"], [role="dialog"][aria-modal="true"]')
+        document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')
       ) return;
       event.preventDefault();
       closeDetailsPanel();

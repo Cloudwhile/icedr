@@ -65,7 +65,7 @@ export function useDriveSearch({
     () => JSON.stringify({ activeNav, spaceScope, workspaceId }),
     [activeNav, spaceScope, workspaceId],
   );
-  const searchContextParentNodeId = searchFilters.state === "context" && activeNav === "drive"
+  const searchContextParentNodeId = searchFilters.state === "context" && activeNav === "drive" && currentFolderId
     ? currentFolderId
     : undefined;
   const searchRequestKey = useMemo(() => JSON.stringify({
@@ -149,8 +149,8 @@ export function useDriveSearch({
         ...(createdFrom ? { createdFrom } : {}),
         ...(updatedFrom ? { updatedFrom } : {}),
         ...sizeRange,
-        sortBy: activeNav === "recent" ? "updatedAt" : searchFilters.sortBy,
-        sortDirection: activeNav === "recent" ? "desc" : searchFilters.sortDirection,
+        sortBy: searchFilters.sortBy,
+        sortDirection: searchFilters.sortDirection,
         limit: searchPageSize,
         offset: searchOffset,
       }).then((result) => {

@@ -61,6 +61,9 @@ function LegalPage({
         letterSpacing: "0px",
       }}
     >
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
       <PublicPageNav
         palette={palette}
         setThemeMode={setThemeMode}
@@ -70,6 +73,7 @@ function LegalPage({
 
       <main
         id="main-content"
+        tabIndex={-1}
         style={{
           flex: "1 1 auto",
           minHeight: "0px",

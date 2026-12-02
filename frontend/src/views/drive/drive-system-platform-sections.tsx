@@ -18,10 +18,12 @@ import {
 } from "./external-share-admin-primitives";
 
 export function PlatformDeliverySection({
+  clearPassword = false,
   mail,
   mailDirty,
   mailPassword,
   mailTestEmail,
+  onClearPasswordChange,
   onMailChange,
   onPasswordChange,
   onSave,
@@ -30,10 +32,12 @@ export function PlatformDeliverySection({
   palette,
   savingKey,
 }: {
+  clearPassword?: boolean;
   mail: MailSettings;
   mailDirty: boolean;
   mailPassword: string;
   mailTestEmail: string;
+  onClearPasswordChange?: (value: boolean) => void;
   onMailChange: (patch: Partial<MailSettings>) => void;
   onPasswordChange: (value: string) => void;
   onSave: () => void;
@@ -46,6 +50,7 @@ export function PlatformDeliverySection({
   const [portDraft, setPortDraft] = useState<string | null>(null);
   const displayedPort = portDraft ?? String(mail.port);
   return (
+    <div id="mail">
     <SystemConfigBlock
       actions={
         <SystemBlockActions>
@@ -138,7 +143,7 @@ export function PlatformDeliverySection({
           <AuthInput
             palette={palette}
             placeholder={
-              mail.passwordConfigured ? t("admin.secretConfigured") : ""
+              mail.passwordConfigured && !clearPassword ? t("admin.secretConfigured") : ""
             }
             type="password"
             value={mailPassword}
@@ -180,6 +185,14 @@ export function PlatformDeliverySection({
           />
         </AuthField>
       </div>
+      {mail.passwordConfigured && onClearPasswordChange ? (
+        <PolicyCheck
+          checked={clearPassword}
+          label={t("admin.clearSavedPassword")}
+          onToggle={() => onClearPasswordChange(!clearPassword)}
+          palette={palette}
+        />
+      ) : null}
       <PolicyCheck
         checked={mail.secure}
         label={t("admin.smtpSecure")}
@@ -194,12 +207,15 @@ export function PlatformDeliverySection({
         {mail.verifiedAt ? t("admin.smtpVerified") : t("admin.smtpNeedsTest")}
       </SettingStatusLine>
     </SystemConfigBlock>
+    </div>
   );
 }
 
 export function PlatformStorageSection({
   canTestStorage,
+  clearSecret = false,
   onChoiceChange,
+  onClearSecretChange,
   onDraftChange,
   onSave,
   onSecretChange,
@@ -212,7 +228,9 @@ export function PlatformStorageSection({
   storageSecret,
 }: {
   canTestStorage: boolean;
+  clearSecret?: boolean;
   onChoiceChange: (value: boolean) => void;
+  onClearSecretChange?: (value: boolean) => void;
   onDraftChange: (patch: Partial<StorageSettings>) => void;
   onSave: () => void;
   onSecretChange: (value: string) => void;
@@ -227,6 +245,7 @@ export function PlatformStorageSection({
   const t = useTranslations();
 
   return (
+    <div id="storage">
     <SystemConfigBlock
       actions={
         <SystemBlockActions>
@@ -323,7 +342,7 @@ export function PlatformStorageSection({
               <AuthInput
                 palette={palette}
                 placeholder={
-                  storageDraft.secretAccessKeyConfigured
+                  storageDraft.secretAccessKeyConfigured && !clearSecret
                     ? t("admin.secretConfigured")
                     : ""
                 }
@@ -332,6 +351,14 @@ export function PlatformStorageSection({
                 onChange={(event) => onSecretChange(event.target.value)}
               />
             </AuthField>
+            {storageDraft.secretAccessKeyConfigured && onClearSecretChange ? (
+              <PolicyCheck
+                checked={clearSecret}
+                label={t("admin.clearSavedSecret")}
+                onToggle={() => onClearSecretChange(!clearSecret)}
+                palette={palette}
+              />
+            ) : null}
             <PolicyCheck
               checked={storageDraft.forcePathStyle}
               label={t("admin.s3ForcePathStyle")}
@@ -374,5 +401,6 @@ export function PlatformStorageSection({
         </SettingStatusLine>
       )}
     </SystemConfigBlock>
+    </div>
   );
 }

@@ -476,7 +476,7 @@ export function DriveWorkbench({
     controllableTransferIds,
     deleteTransferRow,
     dismissUploadConflictPrompt,
-    handleUploadFiles, uploadDroppedFiles,
+    handleUploadFiles, handleUploadPickerCancel, uploadDroppedFiles,
     pauseUploadTransfer,
     refreshStorageUsage,
     refreshTransfers,
@@ -508,7 +508,9 @@ export function DriveWorkbench({
     archivePending,
     canPasteClipboard,
     cancelPermanentDelete,
+    cancelRestoreToRoot,
     confirmPermanentDelete,
+    confirmRestoreToRoot,
     copyItem,
     copyItems,
     copyItemsLink,
@@ -524,6 +526,9 @@ export function DriveWorkbench({
     permanentDeletePending,
     restoreItems,
     restorePending,
+    restoreToRootItems,
+    restoreToRootOpen,
+    restoreToRootPending,
   } = useDriveFileActions({
     activeItem,
     activeNav: activeNavForView,
@@ -716,7 +721,7 @@ export function DriveWorkbench({
   };
   const openFolder = (id: string) => {
     const item = findDriveItem(id, allKnownItems);
-    if (!item || getItemKind(item) !== "folder") return;
+    if (!item || getItemKind(item) !== "folder" || item.archivedAt) return;
     activateNav("drive");
     setCurrentFolderId(id);
     setSelected([]);
@@ -757,7 +762,7 @@ export function DriveWorkbench({
   };
   const openPreview = (id: string) => {
     const item = findDriveItem(id, allKnownItems);
-    if (!item) return;
+    if (!item || item.archivedAt) return;
     setSelected([item.id]);
     setFocusedItemId(null);
     if (!canOpenFilePreview(item)) {
@@ -808,7 +813,7 @@ export function DriveWorkbench({
     openDetailsPanel(item.id);
   };
   const shareItems = (items: DriveItem[]) => {
-    const actionItems = getActionItems(items);
+    const actionItems = getActionItems(items).filter((item) => !item.archivedAt);
     if (actionItems.length === 0) {
       showFeedback(t("app.noSelection"), "warning");
       return;
@@ -888,7 +893,7 @@ export function DriveWorkbench({
         </div>
       ) : null}
       <a className="drive-skip-link" href="#drive-main-content">{t("app.skipToMain")}</a>
-      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
+      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} showSearch={activeModule === "drive"} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
 
       <div className="drive-main-grid" style={{
       "--drive-grid-columns": "var(--drive-ui-sidebar-width) minmax(0, 1fr)"
@@ -906,7 +911,7 @@ export function DriveWorkbench({
         setSidebarOpen(false);
       }} closeSidebar={() => setSidebarOpen(false)} />
 
-        <main id="drive-main-content" className="drive-workspace" inert={sidebarOpen || undefined}>
+        <main id="drive-main-content" tabIndex={-1} className="drive-workspace" inert={sidebarOpen || undefined}>
           <div className="drive-workspace-scroll" data-details-open={showDetailsPanel ? "true" : undefined}>
               {activeModule !== "settings" ? (
                 <WorkspaceBar
@@ -991,7 +996,7 @@ export function DriveWorkbench({
         </main>
       </div>
 
-      <DriveHiddenFileInput inputRef={uploadInputRef} onChange={handleUploadFiles} />
+      <DriveHiddenFileInput inputRef={uploadInputRef} onCancel={handleUploadPickerCancel} onChange={handleUploadFiles} />
       <UploadConflictDialogs
         discardOpen={uploadConflictDiscardOpen}
         onCancelDiscard={cancelUploadConflictDiscard}
@@ -1001,7 +1006,7 @@ export function DriveWorkbench({
         palette={palette}
         prompt={uploadConflictPrompt}
       />
-      <DriveDestructiveDialogs deleteItems={permanentDeleteItems} deleteOpen={permanentDeleteOpen} deletePending={permanentDeletePending} extensionPending={extensionRenamePending} extensionPrompt={extensionRenamePrompt} onCancelDelete={cancelPermanentDelete} onCancelExtension={cancelExtensionRename} onConfirmDelete={() => void confirmPermanentDelete()} onConfirmExtension={confirmExtensionRename} palette={palette} />
+      <DriveDestructiveDialogs deleteItems={permanentDeleteItems} deleteOpen={permanentDeleteOpen} deletePending={permanentDeletePending} extensionPending={extensionRenamePending} extensionPrompt={extensionRenamePrompt} onCancelDelete={cancelPermanentDelete} onCancelExtension={cancelExtensionRename} onCancelRestoreToRoot={cancelRestoreToRoot} onConfirmDelete={() => void confirmPermanentDelete()} onConfirmExtension={confirmExtensionRename} onConfirmRestoreToRoot={() => void confirmRestoreToRoot()} palette={palette} restoreToRootItems={restoreToRootItems} restoreToRootOpen={restoreToRootOpen} restoreToRootPending={restoreToRootPending} />
       <DriveShareDialog currentDirectoryItems={currentDirectoryItems} currentFolder={currentFolder} onClose={() => setShareOpen(false)} onShareCreated={share => {
       setRegisteredShares(current => [share, ...current.filter(item => item.token !== share.token)]);
       setLinksError(null);
@@ -1014,7 +1019,7 @@ export function DriveWorkbench({
         itemId={previewState?.itemId ?? null}
         locale={locale}
         onClose={closePreview}
-        onSaved={() => void refreshDriveItems()}
+        onSaved={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])}
         open={Boolean(previewState)}
         openWith={previewState?.openWith ?? null}
         palette={palette}

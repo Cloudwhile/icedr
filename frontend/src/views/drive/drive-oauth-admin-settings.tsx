@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
 import {
   UnsavedChangesDialog,
@@ -858,17 +858,26 @@ function GlobalOAuthPrompt({
   palette: Palette;
 }) {
   const t = useTranslations();
+  const titleId = useId();
+  const descriptionId = useId();
   return (
     <AppDialogShell
+      aria-describedby={descriptionId}
+      aria-labelledby={titleId}
       className="drive-oauth-global-dialog"
-      onOpenChange={(next) => !next && onClose()}
+      isDismissable={!loading}
+      isKeyboardDismissDisabled={loading}
+      onOpenChange={(next) => {
+        if (!next && !loading) onClose();
+      }}
       open={open}
       palette={palette}
       size="sm"
     >
       <AppDialogHeader>
-        <AppDialogTitle>{t("admin.oauthEnableGlobalTitle")}</AppDialogTitle>
+        <AppDialogTitle id={titleId}>{t("admin.oauthEnableGlobalTitle")}</AppDialogTitle>
         <ToolButton
+          disabled={loading}
           label={t("actions.close")}
           onClick={onClose}
           palette={palette}
@@ -877,9 +886,10 @@ function GlobalOAuthPrompt({
         </ToolButton>
       </AppDialogHeader>
       <AppDialogBody>
-        <p>{t("admin.oauthEnableGlobalDescription")}</p>
+        <p id={descriptionId}>{t("admin.oauthEnableGlobalDescription")}</p>
         <footer>
           <ToolButton showLabel
+            disabled={loading}
             label={t("actions.cancel")}
             onClick={onClose}
             palette={palette}

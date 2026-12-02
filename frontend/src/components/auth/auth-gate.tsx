@@ -5,9 +5,11 @@ import { clearStoredAuthToken, getStoredAuthToken } from "@/lib/drive-api-client
 import { createLoginRedirect } from "./auth-session-navigation";
 import { ApiErrorState } from "@/components/ui/app-error-boundary";
 import { useRouter } from "@/compat/navigation";
-import type { Palette } from "@/features/file/model";
-import { useTranslations } from "@/i18n/react";
+import type { Locale, Palette } from "@/features/file/model";
+import { useLocale, useTranslations } from "@/i18n/react";
 import {
+  acceptLegalConsent,
+  fetchAuthSettings,
   fetchCurrentUser,
   fetchSetupStatus,
   type AuthUser,
@@ -16,6 +18,7 @@ import {
   getDriveApiErrorMessage,
   isAuthExpiredApiError,
 } from "@/lib/drive-api-errors";
+import { LegalConsentDialog } from "@/views/drive/legal-consent-dialog";
 
 export function AuthGate({
   children,
@@ -25,9 +28,12 @@ export function AuthGate({
   palette: Palette;
 }) {
   const t = useTranslations();
+  const locale = useLocale() as Locale;
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [requiredConsentVersion, setRequiredConsentVersion] = useState<string | null>(null);
+  const [consentSaving, setConsentSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryRevision, setRetryRevision] = useState(0);
 
@@ -62,7 +68,17 @@ export function AuthGate({
           setRetryRevision((revision) => revision + 1);
           return;
         }
+        let nextRequiredConsent: string | null = null;
+        if (currentUser && "legalConsentVersion" in currentUser) {
+          const authSettings = await fetchAuthSettings().catch(() => null);
+          if (cancelled) return;
+          const expectedVersion = authSettings?.legalConsentVersion?.trim() || null;
+          if (expectedVersion && currentUser.legalConsentVersion !== expectedVersion) {
+            nextRequiredConsent = expectedVersion;
+          }
+        }
         setUser(currentUser);
+        setRequiredConsentVersion(nextRequiredConsent);
         setReady(true);
       } catch (error) {
         if (cancelled) return;
@@ -89,6 +105,23 @@ export function AuthGate({
     };
   }, [retryRevision, router, t]);
 
+  const handleAcceptConsent = () => {
+    if (!requiredConsentVersion || consentSaving) return;
+    setConsentSaving(true);
+    void acceptLegalConsent({ version: requiredConsentVersion })
+      .then((updatedUser) => {
+        setUser(updatedUser);
+        setRequiredConsentVersion(null);
+      })
+      .catch((error) => {
+        showAppToast({
+          title: getDriveApiErrorMessage(error, t, { fallbackKey: "errors.unknown" }),
+          tone: "error",
+        });
+      })
+      .finally(() => setConsentSaving(false));
+  };
+
   if (loadError) {
     return (
       <ApiErrorState
@@ -107,5 +140,20 @@ export function AuthGate({
     );
   }
   if (!ready) return <LdrsLoadingState label={t("app.loading")} minHeight="100dvh" palette={palette} />;
-  return typeof children === "function" ? children(user) : children;
+  return (
+    <>
+      {typeof children === "function" ? children(user) : children}
+      {requiredConsentVersion ? (
+        <LegalConsentDialog
+          busy={consentSaving}
+          dismissable={false}
+          locale={locale}
+          onAccept={handleAcceptConsent}
+          onClose={() => undefined}
+          open
+          palette={palette}
+        />
+      ) : null}
+    </>
+  );
 }

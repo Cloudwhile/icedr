@@ -3,7 +3,7 @@
 import { AdminUnsavedChangesProvider } from "@/components/admin/unsaved-changes-provider";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "@/compat/navigation";
 import { AppInput } from "@/components/ui/app-input";
 import { AppSelect } from "@/components/ui/app-select";
@@ -14,7 +14,11 @@ import { PasskeyManager } from "@/components/security/passkey-manager";
 import { useTranslations } from "@/i18n/react";
 import { formatFileSize, getIntlLocale, type LanguageOption, type Locale, type Palette, type ThemePreference } from "@/features/file/model";
 import {
+  confirmEmailVerification,
   fetchAuthenticationMethodStatus,
+  fetchAuthSettings,
+  getDriveApiErrorMessage,
+  requestEmailVerification,
   updateCurrentUserProfile,
   type AuthenticationMethodStatus,
   type AuthUser,
@@ -81,8 +85,18 @@ function DriveSettingsContent({
   const t = useTranslations();
   const requestedTab = parseSettingsTab(searchParams.get("tab"));
   const selectedUserTab = requestedTab ?? "profile";
+  const oauthError = searchParams.get("oauthError");
   const [methodStatus, setMethodStatus] =
     useState<AuthenticationMethodStatus | null>(null);
+
+  useEffect(() => {
+    if (!oauthError) return;
+    showAppToast({ title: t("auth.oauthExchangeFailed"), tone: "error" });
+    const next = new URLSearchParams(searchParams);
+    next.delete("oauthError");
+    const suffix = next.toString();
+    router.replace(suffix ? `/settings?${suffix}` : "/settings");
+  }, [oauthError, router, searchParams, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -212,11 +226,78 @@ function UserProfileSettings({
   const [avatarSaving, setAvatarSaving] = useState(false);
   const [displayNameDraft, setDisplayNameDraft] = useState(currentUser?.displayName ?? "");
   const [profileSaving, setProfileSaving] = useState(false);
+  const [emailVerificationAvailable, setEmailVerificationAvailable] = useState(false);
+  const [emailVerifyStep, setEmailVerifyStep] = useState<"idle" | "code">("idle");
+  const [emailVerifyCode, setEmailVerifyCode] = useState("");
+  const [emailVerifyBusy, setEmailVerifyBusy] = useState(false);
   const displayName = displayNameDraft.trim() || currentUser?.displayName || currentUser?.email || t("app.accountGuest");
-  const roleLabel = currentUser?.role === "admin" ? t("settings.roleAdmin") : t("settings.roleMember");
+  const roleLabel = currentUser?.role === "admin" || currentUser?.role === "owner" ? t("settings.roleAdmin") : t("settings.roleMember");
   const registeredAt = formatUserDate(currentUser?.createdAt, locale, timeZone);
   const profileDirty = displayNameDraft.trim() !== (currentUser?.displayName ?? "");
-  const emailBoundLabel = currentUser?.email ? t("settings.bound") : t("settings.notConfigured");
+  const emailVerified = Boolean(currentUser?.emailVerified ?? currentUser?.emailVerifiedAt);
+  const emailBoundLabel = !currentUser?.email
+    ? t("settings.notConfigured")
+    : emailVerified
+      ? t("settings.emailVerified")
+      : t("settings.emailUnverified");
+
+  useEffect(() => {
+    if (!currentUser?.email || emailVerified) return;
+    let cancelled = false;
+    void fetchAuthSettings()
+      .then((settings) => {
+        if (!cancelled) setEmailVerificationAvailable(Boolean(settings.emailVerificationAvailable));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.email, emailVerified]);
+
+  const sendEmailVerificationCode = () => {
+    if (!currentUser || emailVerifyBusy) return;
+    setEmailVerifyBusy(true);
+    const emailLocale = locale === "zh" || locale.toLowerCase().startsWith("zh") ? "zh" : "en";
+    void requestEmailVerification({ locale: emailLocale })
+      .then((result) => {
+        if (result.alreadyVerified) {
+          onUserUpdated({ ...currentUser, emailVerified: true, emailVerifiedAt: new Date().toISOString() });
+          setEmailVerifyStep("idle");
+          showAppToast({ title: t("settings.emailVerifiedSuccess"), tone: "success" });
+          return;
+        }
+        setEmailVerifyStep("code");
+        setEmailVerifyCode("");
+        showAppToast({ title: t("settings.emailVerificationCodeSent"), tone: "success" });
+      })
+      .catch((error) => {
+        showAppToast({
+          title: getDriveApiErrorMessage(error, t, { fallbackKey: "app.operationFailed", scope: "form" }),
+          tone: "error",
+        });
+      })
+      .finally(() => setEmailVerifyBusy(false));
+  };
+
+  const submitEmailVerificationCode = () => {
+    const normalized = emailVerifyCode.trim().toUpperCase();
+    if (!currentUser || emailVerifyBusy || normalized.length !== 6) return;
+    setEmailVerifyBusy(true);
+    void confirmEmailVerification({ code: normalized })
+      .then((updatedUser) => {
+        onUserUpdated(updatedUser);
+        setEmailVerifyStep("idle");
+        setEmailVerifyCode("");
+        showAppToast({ title: t("settings.emailVerifiedSuccess"), tone: "success" });
+      })
+      .catch((error) => {
+        showAppToast({
+          title: getDriveApiErrorMessage(error, t, { fallbackKey: "errors.emailVerificationCodeInvalid", scope: "form" }),
+          tone: "error",
+        });
+      })
+      .finally(() => setEmailVerifyBusy(false));
+  };
 
   const chooseAvatar = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -283,21 +364,88 @@ function UserProfileSettings({
             )} />
             <div className="drive-settings-profile-fields">
               <SettingsField helperText={t("settings.displayNameHint")} label={t("settings.nickname")}>
-                <AppInput
-                  aria-label={t("settings.nickname")}
-                  autoComplete="name"
-                  disabled={!currentUser || profileSaving}
-                  onChange={(event) => setDisplayNameDraft(event.target.value)}
-                  palette={palette}
-                  value={displayNameDraft}
-                />
+                {({ helperId, inputId }) => (
+                  <AppInput
+                    aria-describedby={helperId}
+                    autoComplete="name"
+                    disabled={!currentUser || profileSaving}
+                    id={inputId}
+                    maxLength={80}
+                    onChange={(event) => setDisplayNameDraft(event.target.value)}
+                    palette={palette}
+                    value={displayNameDraft}
+                  />
+                )}
               </SettingsField>
 
               <SettingsField label={t("auth.email")}>
-                <div className="drive-settings-email-field">
-                  <AppInput palette={palette} value={currentUser?.email ?? ""} readOnly aria-readonly />
-                  <StatusPill palette={palette} tone={currentUser?.email ? "secure" : "neutral"}>{emailBoundLabel}</StatusPill>
-                </div>
+                {({ inputId }) => (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <div className="drive-settings-email-field">
+                      <AppInput id={inputId} palette={palette} value={currentUser?.email ?? ""} readOnly aria-readonly />
+                      <StatusPill palette={palette} tone={!currentUser?.email ? "neutral" : emailVerified ? "secure" : "risk"}>{emailBoundLabel}</StatusPill>
+                    </div>
+                    {currentUser?.email && !emailVerified ? (
+                      emailVerificationAvailable ? (
+                        <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                          {emailVerifyStep === "code" ? (
+                            <>
+                              <AppInput
+                                aria-label={t("settings.emailVerificationCode")}
+                                autoComplete="one-time-code"
+                                disabled={emailVerifyBusy}
+                                maxLength={6}
+                                onChange={(event) => setEmailVerifyCode(event.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase())}
+                                palette={palette}
+                                placeholder={t("settings.emailVerificationCodePlaceholder")}
+                                value={emailVerifyCode}
+                              />
+                              <ToolButton
+                                showLabel
+                                disabled={emailVerifyBusy || emailVerifyCode.trim().length !== 6}
+                                isPending={emailVerifyBusy}
+                                label={t("settings.verifyEmail")}
+                                onClick={submitEmailVerificationCode}
+                                palette={palette}
+                                size="sm"
+                                tone="accent"
+                                visual="solid"
+                              >
+                                <LocalIcon name="tick" size={15} />
+                              </ToolButton>
+                              <ToolButton
+                                showLabel
+                                disabled={emailVerifyBusy}
+                                label={t("settings.resendVerificationCode")}
+                                onClick={sendEmailVerificationCode}
+                                palette={palette}
+                                size="sm"
+                                visual="surface"
+                              >
+                                <LocalIcon name="mail" size={15} />
+                              </ToolButton>
+                            </>
+                          ) : (
+                            <ToolButton
+                              showLabel
+                              disabled={emailVerifyBusy}
+                              isPending={emailVerifyBusy}
+                              label={t("settings.sendVerificationCode")}
+                              onClick={sendEmailVerificationCode}
+                              palette={palette}
+                              size="sm"
+                              visual="surface"
+                            >
+                              <LocalIcon name="mail" size={15} />
+                            </ToolButton>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="drive-settings-helper">{t("settings.emailVerificationUnavailable")}</span>
+                      )
+                    ) : null}
+                  </div>
+                )}
               </SettingsField>
 
             </div>
@@ -536,16 +684,18 @@ function SettingsField({
   label,
 }: {
   className?: string;
-  children: ReactNode;
+  children: ReactNode | ((ids: { helperId?: string; inputId: string }) => ReactNode);
   helperText?: string;
   label: string;
 }) {
+  const inputId = useId();
+  const helperId = helperText ? `${inputId}-helper` : undefined;
   return (
-    <label className={["drive-settings-field", className].filter(Boolean).join(" ")}>
-      <span className="drive-settings-label">{label}</span>
-      {children}
-      {helperText ? <span className="drive-settings-helper">{helperText}</span> : null}
-    </label>
+    <div className={["drive-settings-field", className].filter(Boolean).join(" ")}>
+      <label className="drive-settings-label" htmlFor={inputId}>{label}</label>
+      {typeof children === "function" ? children({ helperId, inputId }) : children}
+      {helperText ? <span className="drive-settings-helper" id={helperId}>{helperText}</span> : null}
+    </div>
   );
 }
 

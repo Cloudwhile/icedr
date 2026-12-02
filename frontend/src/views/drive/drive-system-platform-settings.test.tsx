@@ -332,6 +332,7 @@ describe("DriveSystemPlatformSettings", () => {
       expect(apiMocks.updateAdminAuthPolicy).toHaveBeenCalledWith({
         auth: {
           localEnabled: true,
+          localSignupEnabled: false,
           minimumAuthenticationMethods: 1,
           oauthEnabled: false,
           passkeyEnabled: true,
@@ -418,6 +419,7 @@ describe("DriveSystemPlatformSettings", () => {
     expect(apiMocks.updateAdminAuthPolicy).toHaveBeenCalledWith({
       auth: {
         localEnabled: false,
+        localSignupEnabled: false,
         minimumAuthenticationMethods: 1,
         oauthEnabled: true,
         passkeyEnabled: false,

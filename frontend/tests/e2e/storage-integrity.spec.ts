@@ -38,7 +38,7 @@ test("runs a targeted task, cancels polling, acknowledges a finding, and retries
     ),
   ).toBeVisible();
   await start.click();
-  const globalConfirmDialog = page.getByRole("dialog", {
+  const globalConfirmDialog = page.getByRole("alertdialog", {
     name: "Start integrity task",
   });
   await expect(globalConfirmDialog).toBeVisible();
@@ -106,7 +106,7 @@ test("runs a targeted task, cancels polling, acknowledges a finding, and retries
   await expect(page.getByRole("button", { name: /delete/i })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Retry mismatches and failures" }).click();
-  const retryDialog = page.getByRole("dialog", { name: "Retry mismatches and failures" });
+  const retryDialog = page.getByRole("alertdialog", { name: "Retry mismatches and failures" });
   await expect(retryDialog).toBeVisible();
   expect(state.retrySourceTaskId).toBeNull();
   await retryDialog.getByRole("button", { name: "Cancel", exact: true }).click();

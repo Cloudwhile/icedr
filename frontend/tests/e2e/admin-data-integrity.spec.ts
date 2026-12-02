@@ -155,7 +155,7 @@ test("blocks internal navigation and supports cancel, discard, and save", async 
     .getByRole("button", { name: "Audit log" })
     .click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Unsaved administration settings");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
@@ -169,7 +169,7 @@ test("blocks internal navigation and supports cancel, discard, and save", async 
     .getByRole("button", { name: "Audit log" })
     .click();
   await page
-    .getByRole("dialog")
+    .getByRole("alertdialog")
     .getByRole("button", { name: "Discard and continue" })
     .click();
   await expect(page).toHaveURL(/\/admin\/audit\?workspace=workspace-alpha/);
@@ -195,7 +195,7 @@ test("blocks internal navigation and supports cancel, discard, and save", async 
     .getByRole("button", { name: "Audit log" })
     .click();
   await page
-    .getByRole("dialog")
+    .getByRole("alertdialog")
     .getByRole("button", { name: "Save and continue" })
     .click();
 

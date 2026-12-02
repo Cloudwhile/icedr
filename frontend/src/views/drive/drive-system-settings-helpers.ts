@@ -83,13 +83,18 @@ export function formatPercent(value: number | null, locale: Locale) {
   }).format(value / 100);
 }
 
-export function formatSystemDate(value: string, locale: Locale) {
+export function formatSystemDate(
+  value: string,
+  locale: Locale,
+  timeZone?: string,
+) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime()) || date.getTime() <= 0)
     return "--";
   return new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }
 

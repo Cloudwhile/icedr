@@ -16,6 +16,7 @@ import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes
 import { AppInput } from "@/components/ui/app-input";
 import { UsageBreakdownList } from "@/components/admin/usage-breakdown-list";
 import { AppSelect } from "@/components/ui/app-select";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { EChart, type EChartOption } from "@/components/ui/e-chart";
 import { useTranslations } from "@/i18n/react";
 import {
@@ -25,6 +26,7 @@ import {
   type StorageReconcileTask,
   type StorageUsageBreakdown,
 } from "@/lib/drive-api";
+import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
 import {
   formatFileSize,
   getIntlLocale,
@@ -282,6 +284,7 @@ export function LifecyclePolicySection({
   palette,
   policy,
   savingKey,
+  timeZone,
 }: {
   locale: Locale;
   onPolicyChange: Dispatch<SetStateAction<FilePolicySettings>>;
@@ -289,6 +292,7 @@ export function LifecyclePolicySection({
   palette: Palette;
   policy: FilePolicySettings;
   savingKey: string | null;
+  timeZone?: string;
 }) {
   const t = useTranslations();
   return (
@@ -362,10 +366,10 @@ export function LifecyclePolicySection({
       <div className="drive-system-fact-grid">
         <SettingsFact
           label={t("settings.lastUpdated")}
-          value={formatSystemDate(policy.updatedAt, locale)}
+          value={formatSystemDate(policy.updatedAt, locale, timeZone)}
         />
       </div>
-      <LifecycleMaintenanceControls locale={locale} palette={palette} />
+      <LifecycleMaintenanceControls locale={locale} palette={palette} timeZone={timeZone} />
     </SettingsBlock>
   );
 }
@@ -373,12 +377,17 @@ export function LifecyclePolicySection({
 function LifecycleMaintenanceControls({
   locale,
   palette,
+  timeZone,
 }: {
   locale: Locale;
   palette: Palette;
+  timeZone?: string;
 }) {
   const t = useTranslations();
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    "reconcile-cleanup" | "trash-cleanup" | null
+  >(null);
   const [reconcileTask, setReconcileTask] =
     useState<StorageReconcileTask | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -396,10 +405,16 @@ function LifecycleMaintenanceControls({
           deleted: task.summary.deletedObjects,
         }),
       );
-    } catch {
-      setStatusMessage(t("settings.reconcileFailed"));
+    } catch (error) {
+      setStatusMessage(
+        getDriveApiErrorMessage(error, t, {
+          fallbackKey: "settings.reconcileFailed",
+          scope: "form",
+        }),
+      );
     } finally {
       setBusyAction(null);
+      setPendingConfirm(null);
     }
   };
 
@@ -413,15 +428,53 @@ function LifecycleMaintenanceControls({
           count: result.deleted,
         }),
       );
-    } catch {
-      setStatusMessage(t("settings.trashCleanupFailed"));
+    } catch (error) {
+      setStatusMessage(
+        getDriveApiErrorMessage(error, t, {
+          fallbackKey: "settings.trashCleanupFailed",
+          scope: "form",
+        }),
+      );
     } finally {
       setBusyAction(null);
+      setPendingConfirm(null);
     }
   };
 
   return (
     <div id="reconcile" className="drive-system-maintenance">
+      <ConfirmationDialog
+        confirmLabel={
+          pendingConfirm === "reconcile-cleanup"
+            ? t("settings.runReconcileCleanup")
+            : t("settings.runTrashCleanup")
+        }
+        description={
+          pendingConfirm === "reconcile-cleanup"
+            ? t("settings.reconcileCleanupConfirmDescription")
+            : t("settings.trashCleanupConfirmDescription")
+        }
+        icon={pendingConfirm === "reconcile-cleanup" ? "refresh" : "trash"}
+        isPending={busyAction !== null}
+        onClose={() => {
+          if (!busyAction) setPendingConfirm(null);
+        }}
+        onConfirm={() => {
+          if (pendingConfirm === "reconcile-cleanup") {
+            void handleReconcile(true);
+          } else if (pendingConfirm === "trash-cleanup") {
+            void handleTrashCleanup();
+          }
+        }}
+        open={pendingConfirm !== null}
+        palette={palette}
+        title={
+          pendingConfirm === "reconcile-cleanup"
+            ? t("settings.reconcileCleanupConfirmTitle")
+            : t("settings.trashCleanupConfirmTitle")
+        }
+        tone="danger"
+      />
       <div className="drive-system-maintenance-actions">
         <ToolButton
           showLabel
@@ -439,7 +492,7 @@ function LifecycleMaintenanceControls({
           disabled={busyAction !== null}
           isPending={busyAction === "reconcile-cleanup"}
           label={t("settings.runReconcileCleanup")}
-          onClick={() => void handleReconcile(true)}
+          onClick={() => setPendingConfirm("reconcile-cleanup")}
           palette={palette}
           visual="surface"
         >
@@ -450,7 +503,7 @@ function LifecycleMaintenanceControls({
           disabled={busyAction !== null}
           isPending={busyAction === "trash-cleanup"}
           label={t("settings.runTrashCleanup")}
-          onClick={() => void handleTrashCleanup()}
+          onClick={() => setPendingConfirm("trash-cleanup")}
           palette={palette}
           visual="surface"
         >
@@ -461,7 +514,7 @@ function LifecycleMaintenanceControls({
         <p className="drive-system-maintenance-status" role="status">
           {statusMessage}
           {reconcileTask
-            ? ` (${formatSystemDate(reconcileTask.finishedAt, locale)})`
+            ? ` (${formatSystemDate(reconcileTask.finishedAt, locale, timeZone)})`
             : ""}
         </p>
       ) : null}

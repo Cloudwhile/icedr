@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -13,6 +14,7 @@ import { AdminHealthCenter } from "@/components/admin/admin-health-center";
 import { AdminOverviewDashboard } from "@/components/admin/admin-overview-dashboard";
 import { AdminScopeSelector } from "@/components/admin/admin-scope-selector";
 import { AdminStorageIntegrityPanel } from "@/components/admin/admin-storage-integrity-panel";
+import { UnsavedChangesContext } from "@/components/admin/unsaved-changes-context";
 import { AdminUnsavedChangesProvider } from "@/components/admin/unsaved-changes-provider";
 import { showAppToast } from "@/components/ui/app-toast-store";
 import { UserAccountMenu } from "@/components/ui/user-account-menu";
@@ -223,6 +225,7 @@ function AdminPanelGate({
     ],
   );
   const workspaceId = scope.kind === "workspace" ? scope.workspaceId : null;
+  const effectiveStorageWorkspaceId = workspaceId ?? "workspace-default";
   const scopeKey = serializeAdminScope(scope);
 
   const loadOverview = useCallback(
@@ -244,14 +247,13 @@ function AdminPanelGate({
   );
   const loadWorkspaceStorage = useCallback(
     async (_signal: AbortSignal) => {
-      if (!workspaceId) throw new Error("Workspace scope is required");
       const [settings, usage] = await Promise.all([
         fetchStorageSettings(),
-        fetchStorageUsage(workspaceId),
+        fetchStorageUsage(effectiveStorageWorkspaceId),
       ]);
       return { settings, usage };
     },
-    [workspaceId],
+    [effectiveStorageWorkspaceId],
   );
   const overviewQuery = useRetainedAdminQuery({
     enabled: canUseAdminPanel && activePanel === "overview",
@@ -280,9 +282,8 @@ function AdminPanelGate({
     (activeSystemSection === "storage" ||
       activeSystemSection === "lifecycle");
   const storageQuery = useRetainedAdminQuery({
-    enabled:
-      canUseAdminPanel && needsWorkspaceStorage && Boolean(workspaceId),
-    key: `admin-storage:${workspaceId ?? "none"}`,
+    enabled: canUseAdminPanel && needsWorkspaceStorage,
+    key: `admin-storage:${effectiveStorageWorkspaceId}`,
     load: loadWorkspaceStorage,
   });
   const siteSettings = siteQuery.data ?? defaultPublicSiteSettings;
@@ -439,7 +440,8 @@ function AdminPanelGate({
       searchParams.has("scope") || searchParams.has("workspace");
     if (adminScopesEqual(requestedScope, scope) && hasExplicitScope) return;
     const next = writeAdminScopeSearchParams(searchParams, scope);
-    router.replace(`${pathname}?${next.toString()}`);
+    const hash = typeof window === "undefined" ? "" : window.location.hash;
+    router.replace(`${pathname}?${next.toString()}${hash}`);
   }, [
     activePanel,
     pathname,
@@ -450,14 +452,14 @@ function AdminPanelGate({
     workspaceQuery.data,
   ]);
 
-  const logout = () => {
+  const performLogout = useCallback(() => {
     void logoutLocalUser()
       .catch(() => undefined)
       .finally(() => {
         clearStoredAuthToken();
-        router.replace("/login");
+        router.replace("/login", { bypassBlockers: true });
       });
-  };
+  }, [router]);
 
   const activePanelMeta = useMemo(
     () =>
@@ -672,9 +674,9 @@ function AdminPanelGate({
                 <LocalIcon name="refresh" size={17} />
               </ToolButton>
             ) : null}
-            <UserAccountMenu
+            <AdminUserAccountMenu
               currentUser={currentUser}
-              onLogout={logout}
+              onLogout={performLogout}
               onOpenSettings={() => router.push("/settings")}
               palette={palette}
               t={t}
@@ -778,6 +780,7 @@ function AdminPanelGate({
                     <AdminSystemStatus
                       locale={locale}
                       systemOverview={systemOverview}
+                      timeZone={timeZone}
                     />
                   </div>
                 ) : null}
@@ -816,13 +819,14 @@ function AdminPanelGate({
                         </div>
                       ) : null}
                       <DriveSystemSettings
-                        key={workspaceId ?? "workspace-default"}
+                        key={effectiveStorageWorkspaceId}
                         section={activeSystemSection}
                         locale={locale}
                         onStorageUsageUpdated={() => void storageQuery.refresh()}
                         palette={palette}
                         storageUsage={storageUsage}
-                        workspaceId={workspaceId ?? "workspace-default"}
+                        timeZone={timeZone}
+                        workspaceId={effectiveStorageWorkspaceId}
                       />
                     </>
                   )
@@ -833,5 +837,37 @@ function AdminPanelGate({
       </div>
       </div>
     </AdminUnsavedChangesProvider>
+  );
+}
+
+function AdminUserAccountMenu({
+  currentUser,
+  onLogout,
+  onOpenSettings,
+  palette,
+  t,
+}: {
+  currentUser: AuthUser | null;
+  onLogout: () => void;
+  onOpenSettings: () => void;
+  palette: Palette;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  const unsavedStore = useContext(UnsavedChangesContext);
+  const handleLogout = () => {
+    if (unsavedStore) {
+      unsavedStore.requestLeave(onLogout);
+      return;
+    }
+    onLogout();
+  };
+  return (
+    <UserAccountMenu
+      currentUser={currentUser}
+      onLogout={handleLogout}
+      onOpenSettings={onOpenSettings}
+      palette={palette}
+      t={t}
+    />
   );
 }

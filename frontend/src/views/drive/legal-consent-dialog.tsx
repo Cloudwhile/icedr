@@ -19,12 +19,16 @@ import "./styles/legal-consent.css";
 const legalPages: LegalDocumentKey[] = ["terms", "privacy"];
 
 export function LegalConsentDialog({
+  busy = false,
+  dismissable = true,
   locale,
   onAccept,
   onClose,
   open,
   palette,
 }: {
+  busy?: boolean;
+  dismissable?: boolean;
   locale: Locale;
   onAccept: () => void;
   onClose: () => void;
@@ -68,7 +72,10 @@ export function LegalConsentDialog({
     });
   }, [activePage, markReadIfAtBottom, open]);
 
+  const canDismiss = dismissable && !busy;
+
   const closeDialog = () => {
+    if (!canDismiss) return;
     setPageIndex(0);
     setReadState({
       privacy: false,
@@ -87,8 +94,10 @@ export function LegalConsentDialog({
     <AppDialogShell
       aria-labelledby={headingId}
       className="icedr-legal-consent-dialog"
+      isDismissable={canDismiss}
+      isKeyboardDismissDisabled={!canDismiss}
       open={open}
-      onOpenChange={nextOpen => !nextOpen && closeDialog()}
+      onOpenChange={nextOpen => !nextOpen && canDismiss && closeDialog()}
       palette={palette}
       size="lg"
     >
@@ -106,14 +115,16 @@ export function LegalConsentDialog({
             <p>{t("legal.consent.subtitle")}</p>
           </div>
         </div>
-        <ToolButton
-          label={t("app.close")}
-          palette={palette}
-          onClick={closeDialog}
-          size="sm"
-        >
-          <LocalIcon name="cross" size={16} />
-        </ToolButton>
+        {canDismiss ? (
+          <ToolButton
+            label={t("app.close")}
+            palette={palette}
+            onClick={closeDialog}
+            size="sm"
+          >
+            <LocalIcon name="cross" size={16} />
+          </ToolButton>
+        ) : null}
       </Modal.Header>
       <Modal.Body>
         <div className="icedr-legal-consent-navigation">
@@ -184,7 +195,8 @@ export function LegalConsentDialog({
           <p>{allRead ? t("legal.consent.ready") : t("legal.consent.pending")}</p>
         </div>
         <AuthPrimaryButton
-          disabled={!allRead}
+          busy={busy}
+          disabled={!allRead || busy}
           icon="tick"
           palette={palette}
           onClick={onAccept}

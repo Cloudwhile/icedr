@@ -12,6 +12,7 @@ import { useTranslations } from "@/i18n/react";
 import {
   batchArchiveFileNodes,
   batchRestoreFileNodes,
+  DriveApiError,
   permanentlyDeleteFileNode,
   restoreFileNode,
   updateFileNodeState,
@@ -46,8 +47,11 @@ export function useDriveDestructiveActions({
   const permanentDeleteLockRef = useRef(false);
   const archiveNotificationSequenceRef = useRef(0);
   const permanentDeleteItemsRef = useRef<DriveItem[]>([]);
+  const restoreToRootItemsRef = useRef<Array<Pick<DriveItem, "id" | "name">>>([]);
   const [archivePending, setArchivePending] = useState(false);
   const [restorePending, setRestorePending] = useState(false);
+  const [restoreToRootPending, setRestoreToRootPending] = useState(false);
+  const [restoreToRootItems, setRestoreToRootItems] = useState<Array<Pick<DriveItem, "id" | "name">>>([]);
   const [permanentDeletePending, setPermanentDeletePending] = useState(false);
   const [permanentDeleteItems, setPermanentDeleteItems] = useState<DriveItem[]>([]);
 
@@ -97,18 +101,93 @@ export function useDriveDestructiveActions({
       await refreshAfterMutation();
       const succeededIds = result.succeeded.map((item) => item.id);
       if (isCurrentContext()) setSelected((current) => current.filter((id) => !succeededIds.includes(id)));
-      if (ids.length === 1 && result.summary.failed === 0) {
+      const parentUnavailableIds = new Set(
+        result.failed
+          .filter((entry) => /original parent folder|parent.*unavailable/i.test(entry.message))
+          .map((entry) => entry.id),
+      );
+      if (parentUnavailableIds.size > 0) {
+        const orphaned = sourceItems.filter((item) => parentUnavailableIds.has(item.id));
+        if (orphaned.length > 0) {
+          restoreToRootItemsRef.current = orphaned;
+          setRestoreToRootItems(orphaned);
+        }
+        if (result.summary.succeeded > 0) {
+          showFeedback(t("app.restored", { count: result.summary.succeeded }), "success");
+        }
+      } else if (ids.length === 1 && result.summary.failed === 0) {
         showFeedback(t("app.restored", { count: result.summary.succeeded }), "success");
       } else {
         showBatchResult(result, sourceItems);
       }
     } catch (error) {
+      if (error instanceof DriveApiError && error.code === "FILE_RESTORE_PARENT_UNAVAILABLE") {
+        restoreToRootItemsRef.current = [...sourceItems];
+        setRestoreToRootItems([...sourceItems]);
+        return false;
+      }
       showFeedback(getApiFeedback(error, "app.restoreFailed", "form"), "error");
     } finally {
       restoreLockRef.current = false;
       setRestorePending(false);
     }
     return true;
+  }, [getApiFeedback, isCurrentContext, refreshAfterMutation, setSelected, showBatchResult, showFeedback, t]);
+
+  const cancelRestoreToRoot = useCallback(() => {
+    if (restoreLockRef.current) return;
+    restoreToRootItemsRef.current = [];
+    setRestoreToRootItems([]);
+  }, []);
+
+  const confirmRestoreToRoot = useCallback(async () => {
+    const actionItems = restoreToRootItemsRef.current;
+    if (actionItems.length === 0 || restoreLockRef.current) return;
+
+    restoreLockRef.current = true;
+    setRestoreToRootPending(true);
+    try {
+      const settled = await Promise.allSettled(
+        actionItems.map((item) => restoreFileNode(item.id, { parentNodeId: null })),
+      );
+      const succeededNodes = settled
+        .filter((entry): entry is PromiseFulfilledResult<BatchFileNodeOperationResponse["succeeded"][number]> => (
+          entry.status === "fulfilled"
+        ))
+        .map((entry) => entry.value);
+      const succeededIds = succeededNodes.map((node) => node.id);
+      const failed = actionItems
+        .map((item, index) => ({ item, result: settled[index] }))
+        .filter((entry): entry is { item: Pick<DriveItem, "id" | "name">; result: PromiseRejectedResult } => (
+          entry.result.status === "rejected"
+        ))
+        .map(({ item, result }) => ({
+          id: item.id,
+          message: getApiFeedback(result.reason, "app.restoreFailed", "form"),
+        }));
+      await refreshAfterMutation();
+      if (isCurrentContext()) setSelected((current) => current.filter((id) => !succeededIds.includes(id)));
+      if (actionItems.length === 1 && failed.length === 0) {
+        showFeedback(t("app.restored", { count: succeededNodes.length }), "success");
+      } else {
+        showBatchResult({
+          failed,
+          succeeded: succeededNodes,
+          summary: {
+            failed: failed.length,
+            requested: actionItems.length,
+            succeeded: succeededNodes.length,
+          },
+        }, actionItems);
+      }
+    } catch (error) {
+      showFeedback(getApiFeedback(error, "app.restoreFailed", "form"), "error");
+    } finally {
+      restoreLockRef.current = false;
+      restoreToRootItemsRef.current = [];
+      setRestoreToRootItems([]);
+      setRestoreToRootPending(false);
+    }
   }, [getApiFeedback, isCurrentContext, refreshAfterMutation, setSelected, showBatchResult, showFeedback, t]);
 
   const archiveItems = useCallback(async (items: DriveItem[]) => {
@@ -233,13 +312,18 @@ export function useDriveDestructiveActions({
     archiveItems,
     archivePending,
     cancelPermanentDelete,
+    cancelRestoreToRoot,
     confirmPermanentDelete,
+    confirmRestoreToRoot,
     deletePermanentlyItems,
     permanentDeleteItems,
     permanentDeleteOpen: permanentDeleteItems.length > 0,
     permanentDeletePending,
     restoreItems,
     restorePending,
+    restoreToRootItems,
+    restoreToRootOpen: restoreToRootItems.length > 0,
+    restoreToRootPending,
   };
 }
 

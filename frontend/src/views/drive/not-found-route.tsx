@@ -50,6 +50,9 @@ function NotFoundContent({
         color: palette.ink,
       }}
     >
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
       <PublicPageNav
         palette={palette}
         setThemeMode={setThemeMode}
@@ -59,6 +62,7 @@ function NotFoundContent({
 
       <main
         id="main-content"
+        tabIndex={-1}
         className="icedr-r-padding-inline icedr-r-padding-block"
         style={
           {
@@ -99,8 +103,8 @@ function NotFoundContent({
               style={
                 {
                   color: palette.ink,
-                  "--r-font-size-base": "clamp(3.25rem, 8vw, 4.5rem)",
-                  "--r-font-size-md": "clamp(3.25rem, 8vw, 4.5rem)",
+                  "--r-font-size-base": "3.25rem",
+                  "--r-font-size-md": "4.25rem",
                   fontWeight: "var(--font-weight-bold)",
                   lineHeight: 1,
                   letterSpacing: "-0.03em",

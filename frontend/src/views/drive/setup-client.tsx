@@ -16,7 +16,7 @@ import {
   validateMailSettingsDraft,
   validateObjectStorageDraft,
 } from "@/features/settings/connection-input-validation";
-import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, type CompleteSetupInput, type DatabaseProfile, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
+import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, getDriveApiErrorMessage, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, type CompleteSetupInput, type DatabaseProfile, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
 import { type Palette, type ThemeMode } from "@/features/file/model";
 import { SetupAccessGate } from "@/components/setup/setup-access-gate";
 import {
@@ -88,7 +88,7 @@ const setupSteps = [{
 type SetupStepId = (typeof setupSteps)[number]["id"];
 type DatabaseSetupMode = DatabaseProfile["provider"];
 export function SetupRoute() {
-  return <Suspense fallback={<div aria-live="polite" role="status" style={{
+  return <Suspense fallback={<div aria-busy="true" style={{
     alignItems: "center",
     background: "var(--background)",
     color: "var(--muted)",
@@ -138,6 +138,7 @@ function SetupPage({
     password: ""
   });
   const localEnabled = true;
+  const [localSignupEnabled, setLocalSignupEnabled] = useState(false);
   const [oauthEnabled, setOAuthEnabled] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [distributedStorageEnabled, setDistributedStorageEnabled] = useState(false);
@@ -335,7 +336,7 @@ function SetupPage({
       if (setupAccess.handleOperationError(error)) return;
       setStatus({
         tone: "error",
-        message: t("setup.databaseFailed")
+        message: getDriveApiErrorMessage(error, t, { fallbackKey: "setup.databaseFailed", scope: "form" })
       });
     }).finally(() => setBusy(false));
   };
@@ -407,7 +408,7 @@ function SetupPage({
       if (setupAccess.handleOperationError(error)) return;
       setStatus({
         tone: "error",
-        message: t("setup.mailFailed")
+        message: getDriveApiErrorMessage(error, t, { fallbackKey: "setup.mailFailed", scope: "form" })
       });
     }).finally(() => setBusy(false));
   };
@@ -449,18 +450,21 @@ function SetupPage({
         email: normalizeEmailAddress(admin.email),
       },
       site,
-      oauth: toOAuthSettingsInput({
-        ...oauth,
-        enabled: oauthEnabled,
-        redirectUri: effectiveOAuthRedirectUri,
-        ...(oauthSecret ? {
-          clientSecret: oauthSecret
-        } : {})
-      }),
-      passkey: passkeyValidation.normalized,
+      ...(oauthEnabled ? {
+        oauth: toOAuthSettingsInput({
+          ...oauth,
+          enabled: true,
+          redirectUri: effectiveOAuthRedirectUri,
+          ...(oauthSecret ? {
+            clientSecret: oauthSecret
+          } : {})
+        }),
+      } : {}),
+      ...(passkeyEnabled ? { passkey: passkeyValidation.normalized } : {}),
       mail: currentMailInput(),
       storage: currentStorageInput(),
       localEnabled,
+      localSignupEnabled,
       oauthEnabled,
       passkeyEnabled,
       distributedStorageEnabled,
@@ -478,7 +482,7 @@ function SetupPage({
       if (setupAccess.handleOperationError(error)) return;
       setStatus({
         tone: "error",
-        message: t("setup.completeFailed")
+        message: getDriveApiErrorMessage(error, t, { fallbackKey: "setup.completeFailed", scope: "form" })
       });
     }).finally(() => setBusy(false));
   };
@@ -487,6 +491,13 @@ function SetupPage({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setStatus({
+        tone: "error",
+        message: t("setup.logoTypeUnsupported")
+      });
+      return;
+    }
     if (file.size > 256 * 1024) {
       setStatus({
         tone: "error",
@@ -521,6 +532,9 @@ function SetupPage({
   const passkeyOriginInvalid = Boolean(touchedFields["passkey.origin"] && passkeyValidation.errors.origin);
 
   return <div className="icedr-setup-page">
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
       <header className="icedr-setup-topbar">
         <div className="icedr-setup-brand">
           <span className="icedr-setup-logo-frame" data-custom-logo={hasCustomLogo ? "true" : undefined}>
@@ -560,7 +574,7 @@ function SetupPage({
             <InfoTile label={t("setup.mail")} value={mailSummary} palette={palette} tone={mailComplete ? "secure" : "warning"} />
           </div>
         </aside>
-        <main id="main-content" className="icedr-setup-main-scroll">
+        <main id="main-content" tabIndex={-1} className="icedr-setup-main-scroll">
           <div className="icedr-setup-main">
             {status ? <AuthStatusNotice palette={palette} status={status} /> : null}
 
@@ -688,6 +702,7 @@ function SetupPage({
 
             {currentStep.id === "auth" ? <SetupSection icon="key" palette={palette} title={t("setup.auth")}>
                 <ToggleRow checked={localEnabled} disabled label={t("admin.localAuth")} palette={palette} />
+                <ToggleRow checked={localSignupEnabled} label={t("admin.localSignupEnabled")} onToggle={() => setLocalSignupEnabled(value => !value)} palette={palette} />
                 <ToggleRow checked={oauthEnabled} label={t("admin.oauthAuth")} onToggle={() => setOAuthEnabled(value => !value)} palette={palette} />
                 {oauthEnabled ? <>
                   <div className="icedr-setup-section-actions">
@@ -941,7 +956,7 @@ function SetupPage({
                 gap: "var(--space-3)"
               }}>
                     <AuthField label={t("setup.siteName")} palette={palette} required>
-                      <AuthInput palette={palette} value={site.siteName} onChange={event => setSite(value => ({
+                      <AuthInput maxLength={80} palette={palette} value={site.siteName} onChange={event => setSite(value => ({
                     ...value,
                       siteName: event.target.value
                   }))} />

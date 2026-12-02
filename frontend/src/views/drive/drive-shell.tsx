@@ -69,7 +69,7 @@ export function resolveSystemLocale(): Locale {
 
 export function resolveSystemThemeMode(): ThemeMode {
   if (typeof window === "undefined") return "light";
-  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function resolveSystemTimeZone() {
@@ -192,7 +192,7 @@ export function LocalizedDriveShell({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
     const handleSystemThemeChange = () => setSystemThemeMode(resolveSystemThemeMode());
     media.addEventListener("change", handleSystemThemeChange);
     return () => media.removeEventListener("change", handleSystemThemeChange);

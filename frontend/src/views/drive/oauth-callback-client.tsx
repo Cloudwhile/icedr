@@ -21,14 +21,14 @@ import {
   getOAuthLoginReturnTo,
   storeOAuthStepUpCode,
 } from "@/features/auth/oauth-browser-flow";
+import { clearAuthPostLoginRedirect } from "@/features/auth/auth-navigation";
 
 export function OAuthCallbackRoute() {
   return (
     <Suspense
       fallback={
         <main
-          aria-live="polite"
-          role="status"
+          aria-busy="true"
           style={{
             alignItems: "center",
             background: "var(--background)",
@@ -91,6 +91,7 @@ function OAuthCallbackPage({ palette }: { palette: Palette }) {
         const session = result;
         setStoredAuthToken(session.token);
         clearOAuthBrowserFlow();
+        clearAuthPostLoginRedirect();
         setStatus({
           tone: "success",
           message: t("auth.oauthCompleted"),
@@ -112,19 +113,24 @@ function OAuthCallbackPage({ palette }: { palette: Palette }) {
   }, [callbackUrl, router, t]);
 
   return (
-    <main
-      id="main-content"
-      style={{
-        display: "flex",
-        minHeight: "100dvh",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "transparent",
-        color: palette.ink,
-        paddingInline: "var(--space-4)",
-        paddingBlock: "var(--space-6)",
-      }}
-    >
+    <>
+      <a className="icedr-skip-link" href="#main-content">
+        {t("app.skipToMain")}
+      </a>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        style={{
+          display: "flex",
+          minHeight: "100dvh",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "transparent",
+          color: palette.ink,
+          paddingInline: "var(--space-4)",
+          paddingBlock: "var(--space-6)",
+        }}
+      >
       <div
         style={{
           width: "min(420px, 100%)",
@@ -178,5 +184,6 @@ function OAuthCallbackPage({ palette }: { palette: Palette }) {
         </Surface>
       </div>
     </main>
+    </>
   );
 }

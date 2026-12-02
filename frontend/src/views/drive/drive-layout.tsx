@@ -43,6 +43,7 @@ export type DriveHeaderProps = {
   query: string;
   refreshing: boolean;
   setQuery: Dispatch<SetStateAction<string>>;
+  showSearch?: boolean;
   sidebarOpen?: boolean;
   siteName: string;
 };
@@ -64,6 +65,7 @@ export function AppHeader({
   searchResultCount,
   searchResults,
   setQuery,
+  showSearch = true,
   sidebarOpen = false,
   siteName,
 }: DriveHeaderProps) {
@@ -88,16 +90,18 @@ export function AppHeader({
       </div>
 
       <div className="drive-header-search-wrap">
-        <DriveSearchBox
-          activeScopeLabel={activeScopeLabel}
-          loading={searchLoading}
-          onOpenResult={onOpenSearchResult}
-          palette={palette}
-          query={query}
-          resultCount={searchResultCount}
-          results={searchResults}
-          setQuery={setQuery}
-        />
+        {showSearch ? (
+          <DriveSearchBox
+            activeScopeLabel={activeScopeLabel}
+            loading={searchLoading}
+            onOpenResult={onOpenSearchResult}
+            palette={palette}
+            query={query}
+            resultCount={searchResultCount}
+            results={searchResults}
+            setQuery={setQuery}
+          />
+        ) : null}
       </div>
 
       <div className="drive-header-actions">
@@ -343,12 +347,12 @@ function SpaceScopeSelector({
   }, [open]);
 
   return (
-    <div className="drive-space-switcher" aria-label={t("app.spaceScope")} ref={selectorRef}>
+    <div className="drive-space-switcher" ref={selectorRef}>
       <button
         {...buttonTypeAttr}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={t("app.spaceScope")}
+        aria-label={`${activeLabel}, ${t("app.spaceScope")}`}
         className="drive-space-trigger"
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
