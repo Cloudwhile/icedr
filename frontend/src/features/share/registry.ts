@@ -76,6 +76,7 @@ export type RegisteredShare = {
   allowDownload: boolean;
   allowPreview: boolean;
   expiresDays: number;
+  expiresAt?: string | null;
   remark: string;
   policy: RegisteredSharePolicy;
   downloadPolicy?: ShareDownloadPolicy;
@@ -118,6 +119,7 @@ function mapShareApiResponse(response: ShareApiResponse): RegisteredShare {
     allowDownload: response.allowDownload,
     allowPreview: response.allowPreview,
     expiresDays: response.expiresDays,
+    expiresAt: response.expiresAt ?? null,
     remark: response.remark,
     policy: response.policy,
     downloadPolicy: response.downloadPolicy,

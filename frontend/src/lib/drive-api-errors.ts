@@ -162,6 +162,8 @@ export function getDriveApiErrorMessageKey(
   const transferFailureKey = getTransferFailureMessageKey(error.code);
   if (transferFailureKey) return transferFailureKey;
   if (scope === "share") return getShareErrorMessageKey(error);
+  const sharedCodeKey = getCommonErrorCodeMessageKey(error.code);
+  if (sharedCodeKey) return sharedCodeKey;
   if (scope === "form") return getFormErrorMessageKey(error);
 
   switch (error.kind) {
@@ -292,6 +294,36 @@ function getShareErrorMessageKey(error: DriveApiError): string {
   }
 }
 
+function getCommonErrorCodeMessageKey(code?: string): string | null {
+  switch (code) {
+    case "STORAGE_QUOTA_EXCEEDED":
+      return "errors.storageQuotaExceeded";
+    case "STORAGE_QUOTA_INVALID":
+      return "errors.storageQuotaInvalid";
+    case "AUTH_LOCAL_SIGNUP_DISABLED":
+      return "errors.localSignupDisabled";
+    case "AUTH_LEGAL_CONSENT_REQUIRED":
+    case "AUTH_LEGAL_CONSENT_VERSION_INVALID":
+      return "errors.legalConsentRequired";
+    case "AUTH_EMAIL_VERIFICATION_CODE_INVALID":
+      return "errors.emailVerificationCodeInvalid";
+    case "MAIL_NOT_CONFIGURED":
+      return "errors.mailNotConfigured";
+    case "FILE_CONTENT_TOO_LARGE":
+      return "errors.fileContentTooLarge";
+    case "FILE_CONTENT_CONFLICT":
+      return "errors.fileContentConflict";
+    case "FILE_RESTORE_PARENT_UNAVAILABLE":
+      return "errors.fileRestoreParentUnavailable";
+    case "OAUTH_TEST_RATE_LIMITED":
+      return "errors.rateLimited";
+    case "SHARE_ACCOUNT_EMAIL_UNVERIFIED":
+      return "errors.shareAccountEmailUnverified";
+    default:
+      return null;
+  }
+}
+
 function getShareErrorCodeMessageKey(code?: string): string | null {
   switch (code) {
     case "SHARE_REVOKED":
@@ -310,6 +342,15 @@ function getShareErrorCodeMessageKey(code?: string): string | null {
       return "errors.shareAccessSessionInvalid";
     case "SHARE_ACCESS_WAITING":
       return "errors.shareAccessWaiting";
+    case "SHARE_ACCOUNT_EMAIL_UNVERIFIED":
+      return "errors.shareAccountEmailUnverified";
+    case "SHARE_EMAIL_DOMAIN_DENIED":
+      return "errors.shareEmailDomainDenied";
+    case "SHARE_EMAIL_NOT_ALLOWED":
+      return "errors.shareEmailNotAllowed";
+    case "SHARE_EMAIL_CODE_INVALID":
+    case "SHARE_EMAIL_CODE_EXPIRED":
+      return "errors.shareEmailCodeInvalid";
     case "SHARE_DOWNLOAD_DISABLED":
       return "share.downloadBlocked";
     case "SHARE_PREVIEW_DISABLED":
@@ -326,11 +367,11 @@ function classifyDriveApiStatus(status?: number, code?: string): DriveApiErrorKi
   if (code === "DRIVE_API_HTML_RESPONSE") return "html-response";
   if (code === "DRIVE_API_UNAVAILABLE") return "network";
   if (status === undefined) return "network";
-  if (status === 400 || status === 422) return "validation";
+  if (status === 400 || status === 413 || status === 422) return "validation";
   if (status === 401) return "auth-expired";
   if (status === 403) return "forbidden";
   if (status === 404) return "not-found";
-  if (status === 409) return "conflict";
+  if (status === 409 || status === 412) return "conflict";
   if (status === 410) return "gone";
   if (status === 429) return "rate-limited";
   if (status >= 500) return "server";

@@ -102,11 +102,14 @@ export type OAuthPublicProvider = {
 
 export type AuthSettings = {
   localEnabled: boolean;
+  localSignupEnabled?: boolean;
   oauthEnabled: boolean;
   passkeyEnabled: boolean;
   minimumAuthenticationMethods: number;
   oauthConfigured: boolean;
   passkeyConfigured: boolean;
+  emailVerificationAvailable?: boolean;
+  legalConsentVersion?: string;
   updatedAt: string;
 };
 
@@ -143,6 +146,7 @@ export type StorageSettingsInput = Partial<
     | "quotaBytes"
   >
 > & {
+  clearSecretAccessKey?: boolean;
   secretAccessKey?: string;
 };
 
@@ -249,11 +253,15 @@ export type AuthUser = {
   id: string;
   email: string;
   displayName: string;
-  role: "admin" | "member";
+  role: "owner" | "admin" | "member";
   avatarUrl: string | null;
   locale: string | null;
   theme: string | null;
   timezone: string | null;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
+  legalConsentVersion?: string | null;
+  legalConsentAcceptedAt?: string | null;
   createdAt: string;
 };
 
@@ -447,6 +455,7 @@ export type CompleteSetupInput = {
   mail?: MailSettingsInput;
   storage?: StorageSettingsInput;
   localEnabled: boolean;
+  localSignupEnabled?: boolean;
   oauthEnabled: boolean;
   passkeyEnabled: boolean;
   distributedStorageEnabled: boolean;
@@ -526,6 +535,13 @@ export type PasswordResetRequestResponse = {
 
 export type PasswordResetVerifyResponse = {
   verified: true;
+  expiresAt: string;
+};
+
+export type EmailVerificationRequestResponse = {
+  alreadyVerified?: boolean;
+  configured: boolean;
+  delivery: "email";
   expiresAt: string;
 };
 
@@ -643,6 +659,7 @@ export type FileNodeSearchResultResponse = {
 
 export type FileNodeContentResponse = {
   content: string;
+  etag?: string;
   id: string;
   mimeType: string;
   name: string;

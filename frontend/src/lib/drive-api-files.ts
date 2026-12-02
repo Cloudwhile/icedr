@@ -221,12 +221,24 @@ export function fetchFileNodeContent(id: string) {
   );
 }
 
-export function updateFileNodeContent(id: string, content: string) {
+export function updateFileNodeContent(
+  id: string,
+  content: string,
+  options?: { expectedEtag?: string },
+) {
+  const headers: Record<string, string> = {};
+  if (options?.expectedEtag) {
+    headers["If-Match"] = options.expectedEtag;
+  }
   return requestDriveApi<FileNodeContentResponse>(
     `/file-nodes/${encodeURIComponent(id)}/content`,
     {
       method: "PATCH",
-      body: JSON.stringify({ content }),
+      headers,
+      body: JSON.stringify({
+        content,
+        ...(options?.expectedEtag ? { expectedEtag: options.expectedEtag } : {}),
+      }),
     },
   );
 }

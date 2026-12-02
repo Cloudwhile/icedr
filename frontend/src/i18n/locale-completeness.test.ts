@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTslnLocale } from "./messages";
 
@@ -82,5 +82,43 @@ describe("i18n locale completeness and IEC/RFC compliance", () => {
     expect(en["admin.healthReason.MAIL_DISABLED"]).toBeTruthy();
     expect(zh["admin.healthReason.RECONCILE_NEVER_RUN"]).toBeTruthy();
     expect(en["admin.healthReason.RECONCILE_NEVER_RUN"]).toBeTruthy();
+  });
+
+  it("defines every static t(...) translation key referenced in frontend source", () => {
+    const srcRoot = resolve(__dirname, "..");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+          continue;
+        }
+        const ext = extname(entry.name);
+        if (ext !== ".ts" && ext !== ".tsx") continue;
+        if (/\.(test|spec)\.(ts|tsx)$/.test(entry.name)) continue;
+        files.push(fullPath);
+      }
+    };
+    walk(srcRoot);
+
+    const missing: Array<{ file: string; key: string }> = [];
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      if (/useTranslations\(\s*["'`][^"'`]+["'`]\s*\)/.test(source)) {
+        // Scoped namespaces are checked separately; skip bare relative keys here.
+        continue;
+      }
+      const matches = source.matchAll(/(?<![\w$.])t\(\s*(?:"([a-zA-Z0-9_.-]+)"|'([a-zA-Z0-9_.-]+)')\s*(?:,|\))/g);
+      for (const match of matches) {
+        const key = match[1] ?? match[2];
+        if (!key || !key.includes(".")) continue;
+        if (!(key in en) || !(key in zh)) {
+          missing.push({ file: relative(srcRoot, file).replaceAll("\\", "/"), key });
+        }
+      }
+    }
+
+    expect(missing).toEqual([]);
   });
 });

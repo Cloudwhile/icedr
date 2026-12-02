@@ -7,12 +7,14 @@ export type ConnectionValidation = {
 
 export function validateMailSettingsDraft(
   input: {
+    clearPassword?: boolean;
     enabled: boolean;
     fromEmail: string;
     host: string;
     passwordConfigured: boolean;
     port: number;
     replyTo: string;
+    secure?: boolean;
     username: string;
   },
   password: string,
@@ -22,15 +24,28 @@ export function validateMailSettingsDraft(
   }
   if (!input.enabled) return valid();
   if (!input.host.trim()) return invalid("admin.smtpHostRequired");
+  if (input.secure !== undefined) {
+    if (input.port === 465 && !input.secure) {
+      return invalid("admin.smtpTlsPortMismatch");
+    }
+    if (input.port === 587 && input.secure) {
+      return invalid("admin.smtpTlsPortMismatch");
+    }
+  }
   if (!isValidEmailAddress(input.fromEmail)) {
     return invalid("admin.smtpSenderInvalid");
   }
   if (input.replyTo.trim() && !isValidEmailAddress(input.replyTo)) {
     return invalid("admin.smtpReplyToInvalid");
   }
-  if (!input.username.trim()) return invalid("admin.smtpUsernameRequired");
-  if (!password.trim() && !input.passwordConfigured) {
+  const hasUsername = Boolean(input.username.trim());
+  const hasEffectivePassword =
+    password.length > 0 || (input.passwordConfigured && !input.clearPassword);
+  if (hasUsername && !hasEffectivePassword) {
     return invalid("admin.smtpPasswordRequired");
+  }
+  if (!hasUsername && password.length > 0) {
+    return invalid("admin.smtpUsernameRequired");
   }
   return valid();
 }
@@ -38,6 +53,7 @@ export function validateMailSettingsDraft(
 export function validateObjectStorageDraft(input: {
   accessKeyId: string;
   bucket: string;
+  clearSecret?: boolean;
   distributedStorageEnabled: boolean;
   endpoint: string;
   region: string;
@@ -48,7 +64,9 @@ export function validateObjectStorageDraft(input: {
   if (!input.region.trim()) return invalid("admin.storageRegionRequired");
   if (!input.bucket.trim()) return invalid("admin.storageBucketRequired");
   if (!input.accessKeyId.trim()) return invalid("admin.storageAccessKeyRequired");
-  if (!secret.trim() && !input.secretAccessKeyConfigured) {
+  const hasEffectiveSecret =
+    Boolean(secret.trim()) || (input.secretAccessKeyConfigured && !input.clearSecret);
+  if (!hasEffectiveSecret) {
     return invalid("admin.storageSecretRequired");
   }
   return valid();

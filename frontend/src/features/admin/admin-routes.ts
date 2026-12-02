@@ -84,8 +84,17 @@ export function getAdminSystemSectionScope(
 }
 
 export function buildAdminUrl(path: string, scope: AdminScope) {
-  const search = writeAdminScopeSearchParams(new URLSearchParams(), scope);
-  return `${path}?${search.toString()}`;
+  const hashIndex = path.indexOf("#");
+  const basePath = hashIndex >= 0 ? path.slice(0, hashIndex) : path;
+  const hash = hashIndex >= 0 ? path.slice(hashIndex) : "";
+  const queryIndex = basePath.indexOf("?");
+  const pathname = queryIndex >= 0 ? basePath.slice(0, queryIndex) : basePath;
+  const existingQuery = queryIndex >= 0 ? basePath.slice(queryIndex + 1) : "";
+  const search = writeAdminScopeSearchParams(
+    new URLSearchParams(existingQuery),
+    scope,
+  );
+  return `${pathname}?${search.toString()}${hash}`;
 }
 
 export function getAdminPanelScope(panel: AdminPanel, current: AdminScope) {

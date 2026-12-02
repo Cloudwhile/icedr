@@ -123,7 +123,7 @@ export type AdminHealthResponse = {
 };
 
 export type AdminStoragePolicyInput = {
-  defaultUserQuotaBytes: number | null;
+  defaultUserQuotaBytes?: number | null;
   quotaBytes: number | null;
   workspaceId: string;
 };
@@ -139,7 +139,9 @@ export type AdminAuthSettingsInput = Pick<
   | "oauthEnabled"
   | "passkeyEnabled"
   | "minimumAuthenticationMethods"
->;
+> & {
+  localSignupEnabled?: boolean;
+};
 
 export type AdminAuthPolicyInput = {
   auth: AdminAuthSettingsInput;

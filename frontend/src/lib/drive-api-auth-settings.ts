@@ -19,6 +19,7 @@ import type {
   AuthSession,
   AuthSettings,
   AuthUser,
+  EmailVerificationRequestResponse,
   IdentityConfigResponse,
   MailSettings,
   MailSettingsInput,
@@ -109,7 +110,7 @@ export function updateAuthSettings(
     | "oauthEnabled"
     | "passkeyEnabled"
     | "minimumAuthenticationMethods"
-  >,
+  > & { localSignupEnabled?: boolean },
 ) {
   return requestDriveApi<AuthSettings>("/auth/settings", {
     method: "PATCH",
@@ -494,11 +495,36 @@ export function registerLocalUser(input: {
   email: string;
   password: string;
   displayName: string;
+  legalConsentVersion?: string;
 }) {
   return requestDriveApi<AuthSession>("/auth/register", {
     method: "POST",
     body: JSON.stringify(input),
   }, publicRequest);
+}
+
+export function acceptLegalConsent(input: { version: string }) {
+  return requestDriveApi<AuthUser>("/auth/legal-consent", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function requestEmailVerification(input: { locale?: "en" | "zh" } = {}) {
+  return requestDriveApi<EmailVerificationRequestResponse>(
+    "/auth/email-verification/request",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function confirmEmailVerification(input: { code: string }) {
+  return requestDriveApi<AuthUser>("/auth/email-verification/confirm", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function loginLocalUser(input: { email: string; password: string }) {

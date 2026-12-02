@@ -162,12 +162,15 @@ export function validateOAuthDraft(
   { allowIncomplete = false } = {},
 ) {
   const hasSecret = secret.trim() || draft.clientSecretConfigured;
+  if ((draft.displayName ?? "").trim().length > 120) {
+    return { errorKey: "admin.oauthDisplayNameTooLong", valid: false } as const;
+  }
   if (!allowIncomplete && !draft.clientId.trim()) {
     return { errorKey: "admin.oauthClientIdRequired", valid: false } as const;
   }
   if (
     (!allowIncomplete || draft.redirectUri.trim()) &&
-    !isOAuthUrl(draft.redirectUri)
+    !isOAuthRedirectUrl(draft.redirectUri)
   ) {
     return { errorKey: "admin.oauthRedirectInvalid", valid: false } as const;
   }
@@ -181,7 +184,7 @@ export function validateOAuthDraft(
     }
   } else if (
     (!allowIncomplete || draft.issuerUrl.trim()) &&
-    !isOAuthUrl(draft.issuerUrl)
+    !isOAuthIssuerUrl(draft.issuerUrl)
   ) {
     return { errorKey: "admin.oauthIssuerInvalid", valid: false } as const;
   }
@@ -202,8 +205,10 @@ export function validateOAuthDraft(
 }
 
 function isOAuthUrl(value: string) {
+  const trimmed = value.trim();
+  if (/<[^>]+>/.test(trimmed)) return false;
   try {
-    const url = new URL(value.trim());
+    const url = new URL(trimmed);
     return (
       (url.protocol === "http:" || url.protocol === "https:") &&
       Boolean(url.hostname) &&
@@ -211,6 +216,26 @@ function isOAuthUrl(value: string) {
       !url.username &&
       !url.password
     );
+  } catch {
+    return false;
+  }
+}
+
+function isOAuthRedirectUrl(value: string) {
+  if (!isOAuthUrl(value)) return false;
+  try {
+    const url = new URL(value.trim());
+    return !url.search;
+  } catch {
+    return false;
+  }
+}
+
+function isOAuthIssuerUrl(value: string) {
+  if (!isOAuthUrl(value)) return false;
+  try {
+    const url = new URL(value.trim());
+    return !url.pathname.toLowerCase().includes("/.well-known/");
   } catch {
     return false;
   }

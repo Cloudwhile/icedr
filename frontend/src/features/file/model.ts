@@ -187,7 +187,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     surface2: "#171a22",
     surface3: "#1d212b",
     hairline: "#252934",
-    hairlineStrong: "#363c4b",
+    hairlineStrong: "#4a5266",
     danger: "#ef4444",
     dangerText: "#fca5a5",
     dangerRing: "rgba(239, 68, 68, 0.34)",
@@ -232,9 +232,9 @@ export const palettes: Record<ThemeMode, Palette> = {
     dangerRing: "rgba(220, 38, 38, 0.18)",
     info: "#0284c7",
     infoText: "#0369a1",
-    warning: "#d97706",
+    warning: "#b45309",
     warningText: "#9a4c04",
-    success: "#168a34",
+    success: "#157a31",
     successText: "#13752c",
     secure: "#5b639c",
     selected: "#eef0ff",
@@ -345,17 +345,21 @@ export function formatFileSize(sizeBytes: number | null, locale: Locale) {
 
 export function sumDriveItemSizes(items: DriveItem[], sourceItems: DriveItem[] = []) {
   const visited = new Set<string>();
+  let hasMeasuredSize = false;
 
   const sumItem = (item: DriveItem): number => {
     if (visited.has(item.id)) return 0;
     visited.add(item.id);
 
-    if (item.sizeBytes !== null) return item.sizeBytes;
+    if (item.sizeBytes !== null) {
+      hasMeasuredSize = true;
+      return item.sizeBytes;
+    }
     return getChildItems(item.id, sourceItems).reduce((total, child) => total + sumItem(child), 0);
   };
 
   const total = items.reduce((sum, item) => sum + sumItem(item), 0);
-  return total > 0 ? total : null;
+  return hasMeasuredSize ? total : null;
 }
 
 export function itemColor(item: DriveItem, palette: Palette) {

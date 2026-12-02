@@ -62,6 +62,8 @@ function isAuthRoutePath(pathname: string) {
     normalized === "/login" ||
     normalized === "/register" ||
     normalized === "/forgot-password" ||
-    normalized === "/reset-password"
+    normalized === "/reset-password" ||
+    normalized === "/setup" ||
+    normalized === "/callback"
   );
 }

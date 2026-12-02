@@ -132,7 +132,7 @@ export type UploadDriveFileTaskSnapshot = {
 };
 
 export type UploadDriveFileTask = {
-  cancel: () => void;
+  cancel: () => Promise<void> | void;
   detach: () => void;
   getState: () => UploadDriveFileTaskSnapshot;
   pause: () => void;
@@ -214,6 +214,7 @@ export function createUploadDriveFileTask({
   let activeResumePromise: Promise<FileNodeResponse> | null = null;
   let controlReason: "paused" | "canceled" | null = null;
   let controlRevision = 0;
+  let controlSyncDispatched = false;
   let detached = false;
   let failureCode: TransferTaskFailureCode | null = null;
   let intent: UploadIntentResponse | null = null;
@@ -507,6 +508,7 @@ export function createUploadDriveFileTask({
     const previousStatus = status;
     status = "running";
     controlReason = null;
+    controlSyncDispatched = false;
     detached = false;
     failureCode = null;
     resetSpeedSamples(lastLoadedBytes);
@@ -577,7 +579,10 @@ export function createUploadDriveFileTask({
       if (controlReason === "paused" || controlReason === "canceled") {
         const controlledStatus = controlReason;
         emitProgress(lastLoadedBytes, lastProgress, controlledStatus);
-        if (!detached) await syncTransfer(controlledStatus, lastProgress);
+        if (!detached && !controlSyncDispatched) {
+          controlSyncDispatched = true;
+          await syncTransfer(controlledStatus, lastProgress);
+        }
         throw new UploadDriveFileControlError(controlledStatus);
       }
       await recordUploadFailure(error);
@@ -585,6 +590,9 @@ export function createUploadDriveFileTask({
     }
 
     let completionResponse: Response;
+    const checksumSha256 = uploadResumeIdentity?.contentFingerprint?.startsWith("sha256:")
+      ? uploadResumeIdentity.contentFingerprint.slice("sha256:".length)
+      : undefined;
     try {
       activeCompletionAbort = new AbortController();
       completionResponse = await fetchDriveApiResponse(
@@ -607,6 +615,7 @@ export function createUploadDriveFileTask({
             mimeType: file.type || "application/octet-stream",
             transferId: currentIntent.transferId,
             uploadSessionId: currentIntent.sessionId,
+            ...(checksumSha256 ? { checksumSha256 } : {}),
           }),
         },
         { fallbackMessage: "Upload completion failed" },
@@ -688,9 +697,10 @@ export function createUploadDriveFileTask({
 
   return {
     cancel: () => {
-      if (status === "completed" || status === "canceled") return;
+      if (status === "completed" || status === "canceled") return Promise.resolve();
       controlRevision += 1;
       controlReason = "canceled";
+      controlSyncDispatched = true;
       detached = false;
       failureCode = null;
       status = "canceled";
@@ -699,9 +709,11 @@ export function createUploadDriveFileTask({
       activeRequest?.abort();
       activeCompletionAbort?.abort();
       emitProgress(lastLoadedBytes, lastProgress, "canceled");
-      void syncTransfer("canceled", lastProgress).catch(() => undefined);
-      void cancelUploadSessionOnce(recoverySessionId);
-      void cancelUploadSessionOnce(intent?.sessionId);
+      return Promise.allSettled([
+        syncTransfer("canceled", lastProgress).catch(() => undefined),
+        cancelUploadSessionOnce(recoverySessionId),
+        cancelUploadSessionOnce(intent?.sessionId),
+      ]).then(() => undefined);
     },
     detach: () => {
       if (status === "completed" || status === "canceled") return;
@@ -730,6 +742,7 @@ export function createUploadDriveFileTask({
       if (status !== "running") return;
       controlRevision += 1;
       controlReason = "paused";
+      controlSyncDispatched = true;
       detached = false;
       failureCode = null;
       status = "paused";
