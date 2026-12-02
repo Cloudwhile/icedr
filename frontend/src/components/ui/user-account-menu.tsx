@@ -59,7 +59,7 @@ export function UserAccountMenu({
   return (
     <AppMenu ariaLabel={t("app.accountMenu")} className="drive-account-menu" items={items} palette={palette}>
       <button
-        aria-label={t("app.accountMenu")}
+        aria-label={`${displayName}, ${t("app.accountMenu")}`}
         className="drive-account-trigger"
         type="button"
       >

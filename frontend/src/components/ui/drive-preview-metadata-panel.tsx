@@ -195,11 +195,11 @@ export function DrivePreviewMetadataPanel({
             <span>{t("files.versions")}</span>
             <strong>{versions.length}</strong>
           </div>
-          {versionError ? <span className="icedr-preview-version-error">{versionError}</span> : null}
+          {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
           {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
           <div className="icedr-preview-version-list">
-            {versions.slice(0, 2).map((version, index) => (
-              <div className="icedr-preview-version-row" data-current={index === 0 ? "true" : undefined} key={version.id}>
+            {versions.slice(0, 2).map((version) => (
+              <div className="icedr-preview-version-row" key={version.id}>
                 <div className="icedr-preview-version-dot" aria-hidden="true" />
                 <div className="icedr-preview-version-copy">
                   <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
@@ -219,10 +219,10 @@ export function DrivePreviewMetadataPanel({
           <span>{t("files.versions")}</span>
           <strong>{versions.length}</strong>
         </div>
-        {versionError ? <span className="icedr-preview-version-error">{versionError}</span> : null}
+        {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
         {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
         <div className="icedr-preview-version-list">
-          {versions.map((version, index) => (
+          {versions.map((version) => (
             <div className="icedr-preview-version-row" key={version.id}>
               <div className="icedr-preview-version-dot" aria-hidden="true" />
               <div className="icedr-preview-version-copy">
@@ -239,7 +239,7 @@ export function DrivePreviewMetadataPanel({
                 </ToolButton>
                 <ToolButton
                   showLabel
-                  disabled={Boolean(restoringVersionId) || (index === 0 && versions.length > 1)}
+                  disabled={Boolean(restoringVersionId)}
                   isPending={restoringVersionId === version.id}
                   label={t("actions.restore")}
                   palette={palette}

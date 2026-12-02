@@ -18,9 +18,11 @@ type StatusRow = {
 export function AdminSystemStatus({
   locale,
   systemOverview,
+  timeZone,
 }: {
   locale: Locale;
   systemOverview: SystemOverview | null;
+  timeZone?: string;
 }) {
   const t = useTranslations();
   const memoryUsage = systemOverview
@@ -65,7 +67,7 @@ export function AdminSystemStatus({
     },
     {
       label: t("settings.serviceStartedAt"),
-      value: formatDate(systemOverview?.serviceStartedAt, locale),
+      value: formatDate(systemOverview?.serviceStartedAt, locale, timeZone),
     },
   ];
   return (
@@ -163,13 +165,18 @@ function formatPercent(value: number | null | undefined, locale: Locale) {
   }).format(value) + "%";
 }
 
-function formatDate(value: string | null | undefined, locale: Locale) {
+function formatDate(
+  value: string | null | undefined,
+  locale: Locale,
+  timeZone?: string,
+) {
   if (!value) return "--";
   const date = new Date(value);
   if (Number.isNaN(date.getTime()) || date.getTime() <= 0) return "--";
   return new Intl.DateTimeFormat(getIntlLocale(locale), {
     dateStyle: "medium",
     timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
   }).format(date);
 }
 

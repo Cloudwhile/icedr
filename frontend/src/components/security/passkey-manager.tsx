@@ -73,6 +73,8 @@ export function PasskeyManager({
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = useTranslations();
+  const oauthStepUpTitleId = useId();
+  const oauthStepUpDescId = useId();
   const oauthStepUpCode =
     searchParams.get("oauthStepUpCode") ||
     (searchParams.get("oauthStepUp") === "1" ? "__stepup__" : "");
@@ -594,7 +596,11 @@ export function PasskeyManager({
       <AppDialogShell
         aria-labelledby={registerTitleId}
         className="drive-passkey-dialog"
-        onOpenChange={(open) => !open && setRegisterOpen(false)}
+        isDismissable={!savingKey}
+        isKeyboardDismissDisabled={Boolean(savingKey)}
+        onOpenChange={(open) => {
+          if (!open && !savingKey) setRegisterOpen(false);
+        }}
         open={registerOpen}
         palette={palette}
         size="sm"
@@ -663,7 +669,11 @@ export function PasskeyManager({
       <AppDialogShell
         aria-labelledby={renameTitleId}
         className="drive-passkey-dialog"
-        onOpenChange={(open) => !open && setRenameTarget(null)}
+        isDismissable={!savingKey}
+        isKeyboardDismissDisabled={Boolean(savingKey)}
+        onOpenChange={(open) => {
+          if (!open && !savingKey) setRenameTarget(null);
+        }}
         open={Boolean(renameTarget)}
         palette={palette}
         size="sm"
@@ -788,9 +798,13 @@ export function PasskeyManager({
       />
 
       <AppDialogShell
+        aria-describedby={oauthStepUpDescId}
+        aria-labelledby={oauthStepUpTitleId}
         className="drive-passkey-dialog"
+        isDismissable={!savingKey}
+        isKeyboardDismissDisabled={Boolean(savingKey)}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !savingKey) {
             clearPendingSecurityAction();
             setPendingOAuthStepUp(null);
           }
@@ -802,7 +816,7 @@ export function PasskeyManager({
         <AppDialogHeader>
           <div className="drive-passkey-dialog-heading">
             <LocalIcon name="key" size={18} />
-            <AppDialogTitle>{t("settings.passkeyAdd")}</AppDialogTitle>
+            <AppDialogTitle id={oauthStepUpTitleId}>{t("settings.passkeyAdd")}</AppDialogTitle>
           </div>
           <ToolButton
             disabled={Boolean(savingKey)}
@@ -817,7 +831,7 @@ export function PasskeyManager({
           </ToolButton>
         </AppDialogHeader>
         <AppDialogBody>
-          <p className="drive-passkey-dialog-copy">
+          <p className="drive-passkey-dialog-copy" id={oauthStepUpDescId}>
             {t("settings.passkeyAddDescription")}
           </p>
         </AppDialogBody>

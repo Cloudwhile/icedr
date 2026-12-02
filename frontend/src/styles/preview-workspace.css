@@ -403,7 +403,7 @@
     right: 16px;
     top: 74px;
     width: min(340px, calc(100% - 32px));
-    z-index: var(--z-dropdown);
+    z-index: var(--z-drawer);
   }
 }
 

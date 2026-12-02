@@ -7,6 +7,7 @@ export type RegisteredUnsavedChangesSection = {
 };
 
 type ReadSection = () => RegisteredUnsavedChangesSection;
+type LeaveRequester = (onLeave: () => void) => void;
 
 export type UnsavedChangesStore = ReturnType<typeof createUnsavedChangesStore>;
 
@@ -16,6 +17,7 @@ export const UnsavedChangesContext =
 export function createUnsavedChangesStore() {
   const listeners = new Set<() => void>();
   const sections = new Map<string, ReadSection>();
+  let leaveRequester: LeaveRequester | null = null;
   let version = 0;
 
   const emitChange = () => {
@@ -41,6 +43,16 @@ export function createUnsavedChangesStore() {
         sections.delete(id);
         emitChange();
       };
+    },
+    requestLeave(onLeave: () => void) {
+      if (leaveRequester) {
+        leaveRequester(onLeave);
+        return;
+      }
+      onLeave();
+    },
+    setLeaveRequester(next: LeaveRequester | null) {
+      leaveRequester = next;
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

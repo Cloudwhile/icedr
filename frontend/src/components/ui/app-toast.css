@@ -1,7 +1,7 @@
 .icedr-toast-region {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   justify-content: flex-start;
   left: auto;
   max-height: calc(100dvh - 104px);
@@ -13,6 +13,21 @@
   top: 84px;
   width: min(380px, calc(100vw - 40px));
   z-index: var(--z-toast, 240);
+}
+
+.icedr-toast-live-slot {
+  display: flex;
+  flex-direction: column;
+}
+
+.icedr-toast-live-slot > .icedr-app-toast,
+.icedr-toast-region > .icedr-download-preparation {
+  margin-bottom: 8px;
+}
+
+.icedr-toast-live-slot:empty {
+  height: 0;
+  overflow: hidden;
 }
 
 body:has(.icedr-file-preview-dialog) .icedr-toast-region {

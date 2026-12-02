@@ -16,9 +16,14 @@ export function DriveDestructiveDialogs({
   extensionPrompt,
   onCancelDelete,
   onCancelExtension,
+  onCancelRestoreToRoot,
   onConfirmDelete,
   onConfirmExtension,
+  onConfirmRestoreToRoot,
   palette,
+  restoreToRootItems = [],
+  restoreToRootOpen = false,
+  restoreToRootPending = false,
 }: {
   deleteItems: DriveItem[];
   deleteOpen: boolean;
@@ -27,9 +32,14 @@ export function DriveDestructiveDialogs({
   extensionPrompt: ExtensionRenamePrompt | null;
   onCancelDelete: () => void;
   onCancelExtension: () => void;
+  onCancelRestoreToRoot?: () => void;
   onConfirmDelete: () => void;
   onConfirmExtension: () => void;
+  onConfirmRestoreToRoot?: () => void;
   palette: Palette;
+  restoreToRootItems?: Array<Pick<DriveItem, "id" | "name">>;
+  restoreToRootOpen?: boolean;
+  restoreToRootPending?: boolean;
 }) {
   const t = useTranslations();
   const deletePreviewItems = deleteItems.slice(0, 5);
@@ -52,6 +62,22 @@ export function DriveDestructiveDialogs({
         title={t("actions.rename")}
         tone="warning"
       />
+      {onCancelRestoreToRoot && onConfirmRestoreToRoot ? (
+        <ConfirmationDialog
+          confirmLabel={t("files.restoreToRootConfirm")}
+          description={t("files.restoreToRootDescription", {
+            count: restoreToRootItems.length,
+          })}
+          icon="restore"
+          isPending={restoreToRootPending}
+          onClose={onCancelRestoreToRoot}
+          onConfirm={onConfirmRestoreToRoot}
+          open={restoreToRootOpen}
+          palette={palette}
+          title={t("files.restoreToRootTitle")}
+          tone="warning"
+        />
+      ) : null}
       <ConfirmationDialog
         confirmLabel={t("actions.deletePermanently")}
         description={t("files.permanentDeleteDescription", { count: deleteItems.length })}

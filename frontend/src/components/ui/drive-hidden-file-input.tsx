@@ -1,14 +1,26 @@
 import { useTranslations } from "@/i18n/react";
-import type { ChangeEvent, RefObject } from "react";
+import { useEffect, type ChangeEvent, type RefObject } from "react";
 
 export function DriveHiddenFileInput({
   inputRef,
+  onCancel,
   onChange,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
+  onCancel?: () => void;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   const t = useTranslations();
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input || !onCancel) return;
+    const handleCancel = () => onCancel();
+    input.addEventListener("cancel", handleCancel);
+    return () => {
+      input.removeEventListener("cancel", handleCancel);
+    };
+  }, [inputRef, onCancel]);
 
   return (
     <input

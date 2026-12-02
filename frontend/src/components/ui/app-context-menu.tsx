@@ -23,6 +23,8 @@ export type AppContextMenuProps = {
   autoFocus?: boolean;
   className?: string;
   closeOnScroll?: boolean;
+  id?: string;
+  initialFocus?: "first" | "last";
   items: AppMenuItem[];
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -38,6 +40,8 @@ export function AppContextMenu({
   autoFocus = true,
   className,
   closeOnScroll = true,
+  id,
+  initialFocus = "first",
   items,
   onOpenChange,
   open,
@@ -82,18 +86,33 @@ export function AppContextMenu({
     });
   }, [getBasePosition, position]);
 
+  const resolveAnchorFocusTarget = useCallback(() => {
+    const anchor = anchorRef?.current;
+    if (!anchor) return null;
+    if (anchor.matches("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")) {
+      return anchor;
+    }
+    return anchor.querySelector<HTMLElement>(
+      "button:not(:disabled), [href], [tabindex]:not([tabindex='-1'])",
+    );
+  }, [anchorRef]);
+
   useEffect(() => {
     if (!open) return;
     restoreFocusRef.current = true;
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     return () => {
-      if (restoreFocusRef.current && previousFocusRef.current?.isConnected) {
-        previousFocusRef.current.focus({ preventScroll: true });
+      const target =
+        previousFocusRef.current?.isConnected
+          ? previousFocusRef.current
+          : resolveAnchorFocusTarget();
+      if (restoreFocusRef.current && target?.isConnected) {
+        target.focus({ preventScroll: true });
       }
       previousFocusRef.current = null;
     };
-  }, [open]);
+  }, [open, resolveAnchorFocusTarget]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -127,6 +146,12 @@ export function AppContextMenu({
       }
 
       if (event.key === "Tab") {
+        const returnTarget =
+          resolveAnchorFocusTarget() ??
+          (previousFocusRef.current?.isConnected ? previousFocusRef.current : null);
+        if (returnTarget?.isConnected) {
+          returnTarget.focus({ preventScroll: true });
+        }
         close(false);
         return;
       }
@@ -164,14 +189,21 @@ export function AppContextMenu({
       window.removeEventListener("resize", resolvePosition);
       window.removeEventListener("scroll", handleViewportChange, true);
     };
-  }, [anchorRef, closeOnScroll, onOpenChange, open, resolvePosition]);
+  }, [anchorRef, closeOnScroll, onOpenChange, open, resolveAnchorFocusTarget, resolvePosition]);
 
   useEffect(() => {
     if (!open || !autoFocus) return;
+    const enabledItems = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [],
+    );
+    if (initialFocus === "last") {
+      enabledItems[enabledItems.length - 1]?.focus({ preventScroll: true });
+      return;
+    }
     const checkedItem = menuRef.current?.querySelector<HTMLButtonElement>('button[data-checked="true"]:not(:disabled)');
-    const firstEnabledItem = checkedItem ?? menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    const firstEnabledItem = checkedItem ?? enabledItems[0];
     firstEnabledItem?.focus({ preventScroll: true });
-  }, [autoFocus, items, open]);
+  }, [autoFocus, initialFocus, items, open]);
 
   if (!open || !position) return null;
 
@@ -182,6 +214,7 @@ export function AppContextMenu({
     <div
       aria-label={ariaLabel}
       className={cn("icedr-context-menu icedr-menu", className)}
+      id={id}
       ref={menuRef}
       role="menu"
       style={{

@@ -26,7 +26,7 @@ export function AppUserAvatar({
 
   return (
     <Avatar className={cn("app-user-avatar", className)} data-size={size} size={size}>
-      {src ? <Avatar.Image alt={displayLabel} src={src} /> : null}
+      {src ? <Avatar.Image alt={displayLabel} referrerPolicy="no-referrer" src={src} /> : null}
       <Avatar.Fallback className={cn("app-user-avatar-fallback", fallbackClassName)}>
         {initials}
       </Avatar.Fallback>

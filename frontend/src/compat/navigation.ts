@@ -20,6 +20,7 @@ export type NavigationBlocker = (navigation: BlockedNavigation) => boolean;
 
 export type NavigateOptions = {
   bypassBlockers?: boolean;
+  scroll?: boolean;
 };
 
 type NavigateMode = Exclude<NavigationAction, "pop">;
@@ -116,7 +117,24 @@ function navigate(
     }
 
     const next = `${url.pathname}${url.search}${url.hash}`;
+    const pathnameChanged = url.pathname !== currentUrl.pathname;
     commitSameOriginNavigation(next, mode);
+    if (
+      mode === "push" &&
+      pathnameChanged &&
+      options?.scroll !== false &&
+      typeof window !== "undefined" &&
+      typeof window.scrollTo === "function"
+    ) {
+      if (url.hash.length > 1) {
+        const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
+        if (target) {
+          target.scrollIntoView();
+          return;
+        }
+      }
+      window.scrollTo({ left: 0, top: 0 });
+    }
   };
 
   const transition: BlockedNavigation = {

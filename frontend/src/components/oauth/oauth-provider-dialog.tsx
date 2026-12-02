@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { OAuthDomainsInput } from "./oauth-domains-input";
 import { AppField } from "@/components/ui/app-field";
 import {
@@ -75,6 +75,7 @@ export function OAuthProviderDialog({
   validationErrorKey,
 }: OAuthProviderDialogProps) {
   const t = useTranslations();
+  const titleId = useId();
   const template = getOAuthProviderTemplate(draft.providerKey);
   const titleKey =
     mode === "edit" ? "admin.oauthEditProvider" : "admin.oauthAddProvider";
@@ -184,8 +185,11 @@ export function OAuthProviderDialog({
 
   return (
     <AppDialogShell
+      aria-labelledby={titleId}
       className="drive-oauth-dialog"
       containerClassName="drive-oauth-dialog-container"
+      isDismissable={!busy}
+      isKeyboardDismissDisabled={busy}
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
@@ -203,7 +207,7 @@ export function OAuthProviderDialog({
       <AppDialogHeader className="drive-oauth-dialog-header">
         <div className="drive-oauth-dialog-title-row">
           <div className="drive-oauth-dialog-heading">
-            <AppDialogTitle>{t(titleKey)}</AppDialogTitle>
+            <AppDialogTitle id={titleId}>{t(titleKey)}</AppDialogTitle>
             <span className="drive-oauth-dialog-context">
               <OAuthProviderMark provider={template.key} />
               <span>

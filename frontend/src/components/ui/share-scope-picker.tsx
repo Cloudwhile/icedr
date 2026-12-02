@@ -151,6 +151,32 @@ export function ShareScopePicker({
       nextIndex = currentIndex < 0 ? 0 : Math.min(focusables.length - 1, currentIndex + 1);
     } else if (event.key === "ArrowUp") {
       nextIndex = currentIndex <= 0 ? 0 : currentIndex - 1;
+    } else if (event.key === "ArrowRight") {
+      const row = activeElement?.closest<HTMLElement>('[role="treeitem"]');
+      const toggle = row?.querySelector<HTMLButtonElement>(":scope > .share-scope-picker-row-header > .share-scope-picker-toggle, :scope > .share-scope-picker-toggle");
+      if (row?.getAttribute("aria-expanded") === "false" && toggle) {
+        event.preventDefault();
+        toggle.click();
+        return;
+      }
+      if (row?.getAttribute("aria-expanded") === "true" && currentIndex >= 0 && currentIndex + 1 < focusables.length) {
+        nextIndex = currentIndex + 1;
+      }
+    } else if (event.key === "ArrowLeft") {
+      const row = activeElement?.closest<HTMLElement>('[role="treeitem"]');
+      const toggle = row?.querySelector<HTMLButtonElement>(":scope > .share-scope-picker-row-header > .share-scope-picker-toggle, :scope > .share-scope-picker-toggle");
+      if (row?.getAttribute("aria-expanded") === "true" && toggle) {
+        event.preventDefault();
+        toggle.click();
+        return;
+      }
+      const parentTreeItem = row?.parentElement?.closest<HTMLElement>('[role="treeitem"]');
+      const parentFocus = parentTreeItem?.querySelector<HTMLButtonElement>(".share-scope-picker-checkbox, .share-scope-picker-toggle");
+      if (parentFocus) {
+        event.preventDefault();
+        parentFocus.focus();
+        return;
+      }
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
@@ -265,45 +291,46 @@ export function ShareScopePicker({
           <div
             aria-expanded={nodes.length > 0 ? true : undefined}
             aria-level={1}
-            className="share-scope-picker-root-row"
             role="treeitem"
           >
-            <span className="share-scope-picker-toggle-placeholder">
-              {nodes.length > 0 ? (
-                <LocalIcon
-                  color={palette.subtle}
-                  name="arrow_down"
-                  size={13}
-                />
-              ) : null}
-            </span>
-            <span className="share-scope-picker-checkbox-placeholder" />
-            <ItemIcon item={rootFolder} palette={palette} size={17} />
-            <strong className="icedr-truncate" title={rootFolder.name}>
-              {rootFolder.name}
-            </strong>
-          </div>
-
-          {nodes.length > 0 ? (
-            <div role="group">
-              {nodes.map((node) => (
-                <ShareScopeTreeItem
-                  key={node.item.id}
-                  autoExpandedIds={autoExpandedIds}
-                  copy={copy}
-                  depth={0}
-                  expansionOverrides={expansionOverrides}
-                  node={node}
-                  onExpansionChange={setExpanded}
-                  onToggleSelection={toggleSelection}
-                  palette={palette}
-                  scope={scope}
-                />
-              ))}
+            <div className="share-scope-picker-root-row">
+              <span className="share-scope-picker-toggle-placeholder">
+                {nodes.length > 0 ? (
+                  <LocalIcon
+                    color={palette.subtle}
+                    name="arrow_down"
+                    size={13}
+                  />
+                ) : null}
+              </span>
+              <span className="share-scope-picker-checkbox-placeholder" />
+              <ItemIcon item={rootFolder} palette={palette} size={17} />
+              <strong className="icedr-truncate" title={rootFolder.name}>
+                {rootFolder.name}
+              </strong>
             </div>
-          ) : (
-            <p className="share-scope-picker-empty">{copy.emptyFolder}</p>
-          )}
+
+            {nodes.length > 0 ? (
+              <div role="group">
+                {nodes.map((node) => (
+                  <ShareScopeTreeItem
+                    key={node.item.id}
+                    autoExpandedIds={autoExpandedIds}
+                    copy={copy}
+                    depth={0}
+                    expansionOverrides={expansionOverrides}
+                    node={node}
+                    onExpansionChange={setExpanded}
+                    onToggleSelection={toggleSelection}
+                    palette={palette}
+                    scope={scope}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="share-scope-picker-empty">{copy.emptyFolder}</p>
+            )}
+          </div>
         </div>
       ) : (
         <div className="share-scope-picker-root-context">
@@ -360,13 +387,14 @@ function ShareScopeTreeItem({
       : copy.selectItem(node.item.name);
 
   return (
-    <>
+    <div
+      aria-expanded={hasChildren ? expanded : undefined}
+      aria-level={depth + 2}
+      role="treeitem"
+    >
       <div
-        aria-expanded={hasChildren ? expanded : undefined}
-        aria-level={depth + 2}
-        className="share-scope-picker-row"
+        className="share-scope-picker-row share-scope-picker-row-header"
         data-covered={checkbox.covered ? "true" : undefined}
-        role="treeitem"
         style={{ "--share-scope-depth": depth } as CSSProperties}
       >
         {hasChildren ? (
@@ -437,7 +465,7 @@ function ShareScopeTreeItem({
           ))}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 

@@ -47,11 +47,13 @@ export function UploadConflictDialog({
 }: UploadConflictDialogProps) {
   const t = useTranslations();
   const titleId = useId();
+  const descriptionId = useId();
   const visibleNames = fileNames.slice(0, 4);
   const hiddenCount = Math.max(0, fileNames.length - visibleNames.length);
 
   return (
     <AppDialogShell
+      aria-describedby={discardConfirmation ? descriptionId : undefined}
       aria-labelledby={titleId}
       className="icedr-upload-conflict-dialog"
       onOpenChange={(nextOpen) => {
@@ -62,6 +64,7 @@ export function UploadConflictDialog({
       }}
       open={open}
       palette={palette}
+      role={discardConfirmation ? "alertdialog" : "dialog"}
       size="md"
       style={{
         "--upload-conflict-border": palette.hairline,
@@ -78,7 +81,7 @@ export function UploadConflictDialog({
             </span>
             <div>
               <h2 id={titleId}>{discardConfirmation.title}</h2>
-              <p>{discardConfirmation.description}</p>
+              <p id={descriptionId}>{discardConfirmation.description}</p>
             </div>
             <ToolButton
               label={t("actions.close")}
@@ -109,7 +112,7 @@ export function UploadConflictDialog({
           </ToolButton>
         </header>
 
-        <div className="icedr-upload-conflict-files" aria-label={t("upload.conflictFiles")}>
+        <div className="icedr-upload-conflict-files" role="group" aria-label={t("upload.conflictFiles")}>
           {visibleNames.map((name) => (
             <span className="icedr-truncate" key={name}>{name}</span>
           ))}

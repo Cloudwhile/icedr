@@ -114,3 +114,56 @@
   white-space: nowrap;
   width: 1px;
 }
+
+.icedr-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: var(--z-blocking);
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-overlay);
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+  box-shadow: var(--ui-shadow-popover);
+}
+
+.icedr-skip-link:not(:focus):not(:focus-visible):not(:active) {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  width: 1px;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  :where(a, button, summary, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
+  .icedr-tool-button,
+  .icedr-action-button,
+  .icedr-dialog,
+  .icedr-context-menu,
+  .icedr-tooltip-content,
+  .icedr-app-toast,
+  .drive-search-popover {
+    border: 1px solid ButtonBorder !important;
+    forced-color-adjust: auto;
+  }
+
+  [aria-selected="true"],
+  [aria-checked="true"],
+  [aria-current="page"],
+  [data-active="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

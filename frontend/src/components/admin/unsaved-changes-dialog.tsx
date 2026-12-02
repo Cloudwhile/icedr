@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 import type { Palette } from "@/features/file/model";
 import {
   AppDialogBody,
@@ -47,16 +47,24 @@ export function UnsavedChangesDialog({
   pendingAction: UnsavedChangesDialogAction | null;
 }) {
   const isPending = pendingAction !== null;
+  const titleId = useId();
+  const descriptionId = useId();
 
   return (
     <AppDialogShell
+      aria-describedby={descriptionId}
+      aria-labelledby={titleId}
       className="admin-unsaved-changes-dialog"
+      isDismissable={!isPending}
+      isKeyboardDismissDisabled={isPending}
       onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return;
         onOpenChange?.(nextOpen);
         if (!nextOpen && !isPending) onCancel();
       }}
       open={open}
       palette={palette}
+      role="alertdialog"
       size="sm"
       style={
         {
@@ -74,13 +82,13 @@ export function UnsavedChangesDialog({
           <span className="admin-unsaved-changes-symbol" aria-hidden="true">
             <LocalIcon name="exclamation" size={18} />
           </span>
-          <AppDialogTitle className="admin-unsaved-changes-title">
+          <AppDialogTitle className="admin-unsaved-changes-title" id={titleId}>
             {labels.title}
           </AppDialogTitle>
         </AppDialogHeader>
 
         <AppDialogBody className="admin-unsaved-changes-body">
-          <p>{labels.description}</p>
+          <p id={descriptionId}>{labels.description}</p>
           {error ? (
             <p className="admin-unsaved-changes-error" role="alert">
               <LocalIcon name="exclamation" size={15} />

@@ -217,9 +217,9 @@ function resolveThemeMode(): ThemeMode {
     return storedPreference;
   }
 
-  return window.matchMedia?.("(prefers-color-scheme: light)").matches
-    ? "light"
-    : "dark";
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
 function readStoredValue(key: string) {

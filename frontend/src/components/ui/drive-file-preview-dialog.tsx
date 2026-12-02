@@ -120,12 +120,15 @@ export function DriveFilePreviewDialog({
 
   useEffect(() => {
     if (!open || !editStatus.dirty) return;
-    return registerNavigationBlocker(() => {
-      pendingLeave.current = onClose;
+    return registerNavigationBlocker((transition) => {
+      pendingLeave.current = () => {
+        setEditStatus({ dirty: false, pending: false });
+        transition.retry();
+      };
       setConfirmClose(true);
-      return false;
+      return true;
     });
-  }, [editStatus.dirty, onClose, open]);
+  }, [editStatus.dirty, open]);
   const createPreviewLifecycleIntent = useCallback((signal: AbortSignal) => {
     if (!previewItemId) return Promise.reject(new Error("Preview item is unavailable"));
     return createFilePreviewIntent(previewItemId, { signal });
@@ -199,6 +202,8 @@ export function DriveFilePreviewDialog({
       aria-labelledby={titleId}
       className={cn("icedr-file-preview-dialog", workspacePreview && "icedr-file-preview-dialog-media")}
       containerClassName={workspacePreview ? "icedr-dialog-container-media" : undefined}
+      isDismissable={!editStatus.pending}
+      isKeyboardDismissDisabled={editStatus.pending}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) requestClose();
       }}
@@ -413,6 +418,8 @@ function DriveFilePreviewContent({
   });
   const canEditText = isTextEditableFile(previewItem);
   const canPreviewDocument = isOfficePreviewFile(previewItem);
+  const isPdfDocument = previewCapability?.renderMode === "pdf" || (!previewCapability && extension === "pdf");
+  const isDocxDocument = previewCapability?.renderMode === "docx" || (!previewCapability && extension === "docx");
   const isMarkdown = openWith === "markdown" && isMarkdownFile(previewItem);
   const editor = usePreviewTextEditor(previewItem.id, canEditText, onEditStatusChange, onSaved);
   const mediaUrl = mediaState.itemId === previewItem.id && mediaState.openWith === openWith ? mediaState.url : null;
@@ -453,7 +460,7 @@ function DriveFilePreviewContent({
     void createWorkspaceDriveItemBlobUrl(
       currentItem,
       workspaceId ?? undefined,
-      extension === "pdf" ? { expectedMode: "pdf" } : undefined,
+      isPdfDocument ? { expectedMode: "pdf" } : undefined,
     )
       .then(async (url) => {
         createdUrl = url;
@@ -461,7 +468,7 @@ function DriveFilePreviewContent({
           URL.revokeObjectURL(url);
           return;
         }
-        if (extension === "docx") {
+        if (isDocxDocument) {
           const response = await fetch(url);
           if (cancelled) {
             URL.revokeObjectURL(url);
@@ -508,7 +515,7 @@ function DriveFilePreviewContent({
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [canPreviewDocument, extension, openWith, previewItemKey, workspaceId]);
+  }, [canPreviewDocument, isDocxDocument, isPdfDocument, openWith, previewItemKey, workspaceId]);
 
   const previewNode =
     openWith === "image" && isImagePreviewFile(previewItem) ? (
@@ -519,12 +526,15 @@ function DriveFilePreviewContent({
       <PreviewStatusPane item={previewItem} palette={palette} title={t("preview.contentLoadFailed")} message={t("preview.contentLoadFailed")} />
     ) : canEditText ? (
       <TextPreviewEditor
+        conflict={editor.conflict}
         content={editor.content}
         isMarkdown={isMarkdown}
         loading={editor.loading}
         pending={editor.pending}
         dirty={editor.dirty}
         onChange={editor.change}
+        onForceSave={() => void editor.forceSave()}
+        onReload={() => void editor.reload()}
         onSave={() => void editor.save()}
         palette={palette}
         t={t}
@@ -534,7 +544,8 @@ function DriveFilePreviewContent({
         documentHtml={documentHtml}
         documentStatus={documentStatus}
         documentUrl={documentUrl}
-        extension={extension}
+        isDocx={isDocxDocument}
+        isPdf={isPdfDocument}
         item={previewItem}
         palette={palette}
         t={t}
@@ -573,7 +584,7 @@ function DriveFilePreviewContent({
                 else onMediaDetailsOpen();
               } : undefined}
               palette={palette}
-              showZoomControls={!(workspaceMode === "document" && extension === "pdf")}
+              showZoomControls={!(workspaceMode === "document" && isPdfDocument)}
             >
               {previewNode}
             </PreviewZoomStage>
@@ -642,13 +653,13 @@ function PreviewZoomStage({
   return (
     <div className="icedr-preview-zoom-stage">
       {showToolbar ? (
-        <div className="icedr-preview-media-toolbar" aria-label={t("preview.title")}>
+        <div className="icedr-preview-media-toolbar" role="toolbar" aria-label={t("preview.title")}>
           {showZoomControls ? (
             <>
               <ToolButton disabled={zoom <= 50} label={t("preview.zoomOut")} palette={palette} size="sm" onClick={decreaseZoom} visual="surface">
                 <LocalIcon name="minus" size={15} />
               </ToolButton>
-              <button className="icedr-preview-zoom-value" type="button" onClick={resetZoom} aria-label={t("preview.zoomReset")}>
+              <button className="icedr-preview-zoom-value" type="button" onClick={resetZoom} aria-label={`${zoom}%, ${t("preview.zoomReset")}`}>
                 {zoom}%
               </button>
               <ToolButton disabled={zoom >= 160} label={t("preview.zoomIn")} palette={palette} size="sm" onClick={increaseZoom} visual="surface">
@@ -878,7 +889,8 @@ function OfficePreview({
   documentHtml,
   documentStatus,
   documentUrl,
-  extension,
+  isDocx,
+  isPdf,
   item,
   palette,
   t,
@@ -886,12 +898,13 @@ function OfficePreview({
   documentHtml: string;
   documentStatus: "loading" | "ready" | "error";
   documentUrl: string | null;
-  extension: string;
+  isDocx: boolean;
+  isPdf: boolean;
   item: DriveItem;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
 }) {
-  if (documentStatus === "loading" && (extension === "pdf" || extension === "docx")) {
+  if (documentStatus === "loading" && (isPdf || isDocx)) {
     return <PreviewLoadingPane message={t("app.loading")} palette={palette} />;
   }
 
@@ -906,7 +919,7 @@ function OfficePreview({
     );
   }
 
-  if (extension === "pdf" && documentUrl) {
+  if (isPdf && documentUrl) {
     return (
       <iframe
         className="icedr-preview-document-frame"
@@ -916,7 +929,7 @@ function OfficePreview({
     );
   }
 
-  if (extension === "docx" && documentStatus === "ready") {
+  if (isDocx && documentStatus === "ready") {
     return (
       <div className="icedr-preview-document-shell">
         <div className="icedr-preview-document" dangerouslySetInnerHTML={{ __html: documentHtml }} />
@@ -935,22 +948,28 @@ function OfficePreview({
 }
 
 function TextPreviewEditor({
+  conflict,
   content,
   isMarkdown,
   loading,
   pending,
   dirty,
   onChange,
+  onForceSave,
+  onReload,
   onSave,
   palette,
   t,
 }: {
+  conflict: boolean;
   content: string;
   isMarkdown: boolean;
   loading: boolean;
   pending: boolean;
   dirty: boolean;
   onChange: (value: string) => void;
+  onForceSave: () => void;
+  onReload: () => void;
   onSave: () => void;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
@@ -983,6 +1002,33 @@ function TextPreviewEditor({
             <LocalIcon name="save" size={17} />
           </ToolButton>
         </div>
+        {conflict ? (
+          <div
+            role="alert"
+            style={{
+              alignItems: "center",
+              background: `color-mix(in srgb, ${palette.warning} 12%, ${palette.surface2})`,
+              borderBottom: `1px solid ${palette.hairline}`,
+              color: palette.ink,
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              justifyContent: "space-between",
+              padding: "8px 12px",
+              fontSize: "var(--text-ui-xs)",
+            }}
+          >
+            <span>{t("preview.conflictDescription")}</span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <ToolButton showLabel disabled={pending} label={t("preview.reloadLatest")} palette={palette} size="sm" visual="surface" onClick={onReload}>
+                <LocalIcon name="refresh" size={14} />
+              </ToolButton>
+              <ToolButton showLabel disabled={pending} label={t("preview.overwriteAnyway")} palette={palette} size="sm" tone="danger" visual="solid" onClick={onForceSave}>
+                <LocalIcon name="save" size={14} />
+              </ToolButton>
+            </div>
+          </div>
+        ) : null}
         <textarea
           aria-label={t("preview.editor")}
           className="icedr-preview-editor-textarea"

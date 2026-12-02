@@ -50,6 +50,31 @@ export function AdminUnsavedChangesProvider({
   const hasDirtySections = store.hasDirtySections();
 
   useEffect(() => {
+    store.setLeaveRequester((onLeave) => {
+      if (!store.hasDirtySections()) {
+        onLeave();
+        return;
+      }
+      if (pendingNavigationRef.current) return;
+      const currentUrl = new URL(
+        typeof window !== "undefined" ? window.location.href : "http://localhost/",
+      );
+      const customNavigation: BlockedNavigation = {
+        action: "replace",
+        currentUrl,
+        nextUrl: currentUrl,
+        retry: onLeave,
+      };
+      pendingNavigationRef.current = customNavigation;
+      setPendingNavigation(customNavigation);
+      setError(null);
+    });
+    return () => {
+      store.setLeaveRequester(null);
+    };
+  }, [store]);
+
+  useEffect(() => {
     return registerNavigationBlocker((navigation) => {
       if (!store.hasDirtySections()) return false;
       if (pendingNavigationRef.current) return true;

@@ -61,11 +61,14 @@ export function ConfirmationDialog({
       aria-describedby={descriptionId}
       aria-labelledby={titleId}
       className="icedr-confirmation-dialog"
+      isDismissable={!isPending}
+      isKeyboardDismissDisabled={isPending}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) closeDialog();
+        if (!nextOpen && !isPending) closeDialog();
       }}
       open={open}
       palette={palette}
+      role="alertdialog"
       size="sm"
     >
       <div className="icedr-confirmation-frame" data-tone={tone}>

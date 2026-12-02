@@ -118,7 +118,7 @@ export function DriveSearchBox({
           onFocus={() => setOpen(true)}
           className="drive-search-input icedr-has-placeholder"
           style={{
-            "--placeholder-color": palette.tertiary,
+            "--placeholder-color": palette.subtle,
           } as React.CSSProperties}
           variant="secondary"
         />
@@ -139,7 +139,12 @@ export function DriveSearchBox({
               <span>{t("search.panelTitle")}</span>
               <span className="icedr-truncate">{activeScopeLabel}</span>
             </div>
-            <span className="drive-search-count" data-loading={loading ? "true" : undefined}>
+            <span
+              className="drive-search-count"
+              data-loading={loading ? "true" : undefined}
+              aria-live="polite"
+              aria-atomic="true"
+            >
               {loading ? t("search.loading") : t("search.resultCount", { count: resultCount })}
             </span>
           </div>

@@ -18,6 +18,7 @@ export type AppDialogShellProps = {
   open: boolean;
   palette: Palette;
   placement?: "auto" | "top" | "center" | "bottom";
+  role?: "dialog" | "alertdialog";
   scroll?: "inside" | "outside";
   size?: "xs" | "sm" | "md" | "lg" | "cover" | "full";
   style?: CSSProperties;
@@ -37,6 +38,7 @@ export function AppDialogShell({
   open,
   palette,
   placement = "center",
+  role = "dialog",
   scroll,
   size,
   style,
@@ -58,6 +60,7 @@ export function AppDialogShell({
           aria-labelledby={ariaLabelledBy}
           className={cn("icedr-dialog", className)}
           data-theme={themeMode}
+          role={role}
           style={{
             "--dialog-bg": palette.overlay,
             "--dialog-border": palette.hairlineStrong,

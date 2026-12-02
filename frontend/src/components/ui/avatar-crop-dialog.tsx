@@ -104,7 +104,7 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
     const drawY = outputSize / 2 + offset.y * outputScale - drawHeight / 2;
     context.clearRect(0, 0, outputSize, outputSize);
     context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
-    onConfirm(canvas.toDataURL("image/png"));
+    onConfirm(exportAvatarDataUrl(canvas));
   };
 
   const handleStageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -219,4 +219,26 @@ function clampOffset(offset: CropOffset, imageInfo: ImageInfo, zoom: number) {
     x: Math.max(-maxX, Math.min(maxX, offset.x)),
     y: Math.max(-maxY, Math.min(maxY, offset.y)),
   };
+}
+
+const maxAvatarDataUrlLength = 340_000;
+
+function exportAvatarDataUrl(canvas: HTMLCanvasElement) {
+  const candidates: Array<{ mime: string; quality?: number }> = [
+    { mime: "image/webp", quality: 0.9 },
+    { mime: "image/webp", quality: 0.8 },
+    { mime: "image/jpeg", quality: 0.88 },
+    { mime: "image/jpeg", quality: 0.78 },
+    { mime: "image/jpeg", quality: 0.68 },
+    { mime: "image/png" },
+  ];
+  for (const candidate of candidates) {
+    const dataUrl = candidate.quality !== undefined
+      ? canvas.toDataURL(candidate.mime, candidate.quality)
+      : canvas.toDataURL(candidate.mime);
+    if (dataUrl.startsWith(`data:${candidate.mime};`) && dataUrl.length <= maxAvatarDataUrlLength) {
+      return dataUrl;
+    }
+  }
+  return canvas.toDataURL("image/jpeg", 0.6);
 }

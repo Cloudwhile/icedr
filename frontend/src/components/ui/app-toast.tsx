@@ -17,11 +17,24 @@ const toastEnterDurationMs = 280;
 const toastExitDurationMs = 160;
 const toastMinimumLifetimeMs = 900;
 export function AppToastProvider() {
+  const t = useOptionalTranslations();
   const toast = useSyncExternalStore(subscribeAppToast, getAppToastSnapshot, getAppToastSnapshot);
+  const isAssertive = Boolean(
+    toast && (toast.tone === "error" || toast.tone === "warning"),
+  );
 
   return (
-    <div className="icedr-toast-region">
-      {toast ? <AppToast key={toast.id} toast={toast} /> : null}
+    <div
+      aria-label={t("actions.notifications") ?? "Notifications"}
+      className="icedr-toast-region"
+      role="region"
+    >
+      <div aria-atomic="true" aria-live="polite" className="icedr-toast-live-slot">
+        {toast && !isAssertive ? <AppToast key={toast.id} toast={toast} /> : null}
+      </div>
+      <div aria-atomic="true" aria-live="assertive" className="icedr-toast-live-slot">
+        {toast && isAssertive ? <AppToast key={toast.id} toast={toast} /> : null}
+      </div>
       <DownloadPreparationStatus />
     </div>
   );
@@ -162,7 +175,6 @@ function AppToast({ toast }: { toast: AppToastSnapshot }) {
       onFocus={pauseCountdown}
       onMouseEnter={pauseCountdown}
       onMouseLeave={resumeCountdown}
-      role={toast.tone === "error" || toast.tone === "warning" ? "alert" : "status"}
       style={{ viewTransitionName: "none" }}
     >
       <span ref={countdownRef} className="icedr-app-toast-countdown" aria-hidden="true" data-countdown="waiting" />

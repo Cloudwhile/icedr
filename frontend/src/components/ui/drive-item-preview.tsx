@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createWorkspaceDriveItemSourceUrl } from "@/features/file/actions";
 import type { DriveItem, Palette } from "@/features/file/model";
 import { getItemExtension, getItemKind } from "@/features/file/model";
@@ -58,32 +58,40 @@ export function DriveItemPreview({
   const previewableVideo = isVideoPreviewFile(item);
   const kind = getItemKind(item);
   const extension = getItemExtension(item);
-  const [sourceUrl, setSourceUrl] = useState<{ itemId: string; url: string | null } | null>(null);
+  const [sourceUrl, setSourceUrl] = useState<{ itemKey: string; url: string | null } | null>(null);
   const [previewRef, shouldLoadPreview] = useInViewOnce<HTMLDivElement>();
+  const itemRef = useRef(item);
+  const itemKey = `${item.id}:${item.workspaceId ?? ""}:${item.modifiedAt ?? ""}:${item.sizeBytes ?? ""}:${item.archivedAt ?? ""}`;
+  const isArchived = Boolean(item.archivedAt);
 
   useEffect(() => {
-    if (!shouldLoadPreview || (!previewableImage && !previewableVideo)) {
+    itemRef.current = item;
+  }, [item]);
+
+  useEffect(() => {
+    if (!shouldLoadPreview || isArchived || (!previewableImage && !previewableVideo)) {
       return;
     }
 
     let cancelled = false;
+    const targetItem = itemRef.current;
     void scheduleThumbnailRequest(
-      () => createWorkspaceDriveItemSourceUrl(item, item.workspaceId),
+      () => createWorkspaceDriveItemSourceUrl(targetItem, targetItem.workspaceId),
       () => cancelled,
     )
       .then((url) => {
-        if (!cancelled) setSourceUrl({ itemId: item.id, url });
+        if (!cancelled) setSourceUrl({ itemKey, url });
       })
       .catch(() => {
-        if (!cancelled) setSourceUrl({ itemId: item.id, url: null });
+        if (!cancelled) setSourceUrl({ itemKey, url: null });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [item, previewableImage, previewableVideo, shouldLoadPreview]);
+  }, [isArchived, itemKey, previewableImage, previewableVideo, shouldLoadPreview]);
 
-  const activeUrl = sourceUrl?.itemId === item.id ? sourceUrl.url : null;
+  const activeUrl = !isArchived && sourceUrl?.itemKey === itemKey ? sourceUrl.url : null;
   const hasMedia = Boolean(activeUrl && (previewableImage || previewableVideo));
 
   return (
@@ -100,7 +108,7 @@ export function DriveItemPreview({
           className="drive-item-preview-media"
           decoding="async"
           loading="lazy"
-          onError={() => setSourceUrl({ itemId: item.id, url: null })}
+          onError={() => setSourceUrl({ itemKey, url: null })}
           src={activeUrl}
         />
       ) : null}
@@ -109,7 +117,7 @@ export function DriveItemPreview({
           aria-label={item.name}
           className="drive-item-preview-media"
           muted
-          onError={() => setSourceUrl({ itemId: item.id, url: null })}
+          onError={() => setSourceUrl({ itemKey, url: null })}
           playsInline
           preload="metadata"
           src={activeUrl}

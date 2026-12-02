@@ -170,7 +170,11 @@ export function SecurityReauthDialog({
     <AppDialogShell
       aria-labelledby={titleId}
       className="icedr-security-reauth-dialog"
-      onOpenChange={(nextOpen) => !nextOpen && close()}
+      isDismissable={!busy}
+      isKeyboardDismissDisabled={busy}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !busy) close();
+      }}
       open={open}
       palette={palette}
       size="sm"

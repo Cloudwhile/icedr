@@ -64,9 +64,7 @@ export function App() {
 function RouteSuspenseFallback({ label }: { label: string }) {
   return (
     <div
-      aria-label={label}
-      aria-live="polite"
-      role="status"
+      aria-busy="true"
       style={{
         alignItems: "center",
         background: "var(--ui-canvas)",
@@ -88,7 +86,11 @@ function RouteSuspenseFallback({ label }: { label: string }) {
 function RedirectTo({ target = "/admin" }: { target?: string }) {
   const router = useRouter();
   useEffect(() => {
-    router.replace(target);
+    const hasQueryOrHash = target.includes("?") || target.includes("#");
+    const suffix = hasQueryOrHash
+      ? ""
+      : `${window.location.search}${window.location.hash}`;
+    router.replace(`${target}${suffix}`);
   }, [router, target]);
   return null;
 }
@@ -114,11 +116,11 @@ function getDocumentTitleParts(
   if (pathname === "/callback") return { title: t("auth.oauthCallbackTitle"), subtitle: t("app.workspace") };
   if (pathname === "/privacy") return getLegalDocumentTitleParts("privacy", locale, t);
   if (pathname === "/terms") return getLegalDocumentTitleParts("terms", locale, t);
-  if (pathname.startsWith("/admin")) return getAdminDocumentTitleParts(pathname, t);
-  if (pathname.startsWith("/preview/")) return { title: t("preview.title"), subtitle: t("nav.drive") };
-  if (pathname.startsWith("/share/s/")) return { title: t("share.title"), subtitle: t("share.secureShare") };
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return getAdminDocumentTitleParts(pathname, t);
+  if (matchDynamicSegment(pathname, /^\/preview\/([^/]+)$/)) return { title: t("preview.title"), subtitle: t("nav.drive") };
+  if (matchDynamicSegment(pathname, /^\/share\/s\/([^/]+)$/)) return { title: t("share.title"), subtitle: t("share.secureShare") };
 
-  return { title: "ICEDR", subtitle: t("notFound.title") };
+  return { title: t("notFound.title") };
 }
 
 function getDriveDocumentTitleParts(
@@ -155,8 +157,14 @@ function getAdminDocumentTitleParts(
       subtitle: t("settings.systemStatusSubtitle"),
     };
   }
-  if (pathname === "/admin/external-share") {
+  if (
+    pathname === "/admin/external-share" ||
+    pathname === "/admin/system/external-share"
+  ) {
     return { title: t("admin.externalLinkPolicy"), subtitle: t("admin.externalLinkPolicySubtitle") };
+  }
+  if (pathname === "/admin/system/integrity") {
+    return { title: t("storageIntegrity.title"), subtitle: t("storageIntegrity.subtitle") };
   }
   if (pathname === "/admin/system/storage") {
     return { title: t("settings.storagePolicy"), subtitle: t("settings.storagePolicySubtitle") };
