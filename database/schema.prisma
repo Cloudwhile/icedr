@@ -11,6 +11,7 @@ datasource db {
 model AuthSetting {
   settingKey                  String   @id @map("setting_key")
   localEnabled                Boolean  @map("local_enabled")
+  localSignupEnabled          Boolean  @default(false) @map("local_signup_enabled")
   oauthEnabled                Boolean  @map("oauth_enabled")
   passkeyEnabled              Boolean  @map("passkey_enabled")
   minimumAuthenticationMethods Int     @default(1) @map("minimum_authentication_methods")
@@ -20,13 +21,16 @@ model AuthSetting {
 }
 
 model User {
-  id           String    @id
-  email        String    @unique
-  displayName  String    @map("display_name")
-  role         String    @default("member")
-  storageQuotaBytes BigInt? @map("storage_quota_bytes")
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  id                     String    @id
+  email                  String    @unique
+  displayName            String    @map("display_name")
+  role                   String    @default("member")
+  storageQuotaBytes      BigInt?   @map("storage_quota_bytes")
+  emailVerifiedAt        DateTime? @map("email_verified_at") @db.Timestamptz
+  legalConsentVersion    String?   @map("legal_consent_version")
+  legalConsentAcceptedAt DateTime? @map("legal_consent_accepted_at") @db.Timestamptz
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime  @default(now()) @map("updated_at") @db.Timestamptz
 
   meta                UserMeta?
   identities          UserIdentity[]

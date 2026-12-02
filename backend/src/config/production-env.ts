@@ -41,8 +41,12 @@ const urlEnv = [
   'API_CORS_ORIGIN',
   'API_PUBLIC_BASE_URL',
   'MINIO_METRICS_ENDPOINT',
+  'S3_METRICS_ENDPOINT',
   'S3_ENDPOINT',
+  'S3_PUBLIC_ENDPOINT',
   'PUBLIC_SHARE_BASE_URL',
+  'ICA_OAUTH_ISSUER_URL',
+  'ICA_OAUTH_REDIRECT_URI',
 ] as const;
 
 const publicUrlEnv = [
@@ -51,6 +55,9 @@ const publicUrlEnv = [
   'VITE_API_BASE_URL',
   'NEXT_PUBLIC_API_BASE_URL',
   'PUBLIC_SHARE_BASE_URL',
+  'S3_PUBLIC_ENDPOINT',
+  'ICA_OAUTH_ISSUER_URL',
+  'ICA_OAUTH_REDIRECT_URI',
 ] as const;
 
 const portEnv = [
@@ -219,6 +226,9 @@ export function validateProductionEnv(env: EnvironmentVariables = process.env) {
 
   if (hasValue(env.SMTP_FROM_EMAIL) && !isEmailAddress(env.SMTP_FROM_EMAIL)) {
     errors.push('SMTP_FROM_EMAIL must be a valid email address');
+  }
+  if (hasValue(env.SMTP_REPLY_TO) && !isEmailAddress(env.SMTP_REPLY_TO)) {
+    errors.push('SMTP_REPLY_TO must be a valid email address');
   }
 
   if (!hasValue(env.AUTH_SECURITY_SECRET)) {

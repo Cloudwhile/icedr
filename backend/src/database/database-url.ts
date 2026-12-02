@@ -1,6 +1,25 @@
 import { ConfigService } from '@nestjs/config';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { isIP } from 'node:net';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import {
+  isBlockedOutboundAddress,
+  isBlockedOutboundHostname,
+} from '../common/security/outbound-http-policy';
+import {
+  decryptSecretValue,
+  encryptSecretValue,
+} from '../common/security/secret-cipher';
+
+const DATABASE_PASSWORD_SECRET_CONTEXT = 'database.password';
 
 export type DatabaseProvider = 'postgresql' | 'sqlite';
 
@@ -55,7 +74,8 @@ export function resolveDatabaseSource(
   const envSource = readEnvPostgresSource(config);
   if (envSource) return envSource;
 
-  const persistedSource = readPersistedDatabaseSource();
+  const masterSecret = resolveMasterSecret(config);
+  const persistedSource = readPersistedDatabaseSource(masterSecret);
   if (persistedSource) return persistedSource;
 
   return {
@@ -98,58 +118,149 @@ export function toPostgresDatabaseSource(
   };
 }
 
+export function normalizeSafePostgresHost(rawHost: string) {
+  const trimmed = rawHost.trim();
+  if (!trimmed) {
+    throw new Error('PostgreSQL host is required');
+  }
+  if (/[\s@/?#\\,]/.test(trimmed) || hasControlCharacter(trimmed)) {
+    throw new Error('PostgreSQL host contains invalid characters');
+  }
+  const bare = trimmed.replace(/^\[|\]$/g, '');
+  if (!bare) {
+    throw new Error('PostgreSQL host is required');
+  }
+  if (isBlockedOutboundHostname(bare) || isBlockedOutboundAddress(bare)) {
+    throw new Error(
+      'PostgreSQL host points to a blocked internal or metadata address',
+    );
+  }
+  if (isIP(bare) === 6) {
+    return `[${bare}]`;
+  }
+  if (trimmed.startsWith('[') || trimmed.endsWith(']')) {
+    throw new Error('PostgreSQL host contains invalid brackets');
+  }
+  return bare;
+}
+
 export function buildPostgresUrl(source: RemoteDatabaseInput) {
-  const host = source.host.trim();
+  const host = normalizeSafePostgresHost(source.host);
   const port = source.port || 5432;
-  const dbName = source.dbName.trim();
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PostgreSQL port must be a valid TCP port');
+  }
+  const rawDbName = source.dbName.trim();
+  if (!rawDbName) {
+    throw new Error('PostgreSQL database name is required');
+  }
+  const dbName = encodeURIComponent(rawDbName);
   const user = encodeURIComponent(source.user.trim());
   const password = encodeURIComponent(source.password);
   return `postgresql://${user}:${password}@${host}:${port}/${dbName}`;
 }
 
-export function persistDatabaseSource(source: PostgresDatabaseSource) {
+export function persistDatabaseSource(
+  source: PostgresDatabaseSource,
+  masterSecret?: string,
+) {
   mkdirSync(dirname(persistedSourceFile), { recursive: true });
-  writeFileSync(
-    persistedSourceFile,
-    `${JSON.stringify(
-      {
-        provider: source.provider,
-        host: source.host,
-        port: source.port,
-        dbName: source.dbName,
-        user: source.user,
-        password: source.password,
-        verifiedAt: source.verifiedAt,
-      },
-      null,
-      2,
-    )}\n`,
-    { encoding: 'utf8', mode: 0o600 },
+  const secret = resolveMasterSecret(undefined, masterSecret);
+  const encryptedPassword = encryptSecretValue(
+    source.password,
+    secret,
+    DATABASE_PASSWORD_SECRET_CONTEXT,
   );
+  const payload = `${JSON.stringify(
+    {
+      provider: source.provider,
+      host: source.host,
+      port: source.port,
+      dbName: source.dbName,
+      user: source.user,
+      password: encryptedPassword,
+      verifiedAt: source.verifiedAt,
+    },
+    null,
+    2,
+  )}\n`;
+  const tempFile = `${persistedSourceFile}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tempFile, payload, { encoding: 'utf8', mode: 0o600 });
+    renameSync(tempFile, persistedSourceFile);
+  } catch (error) {
+    rmSync(tempFile, { force: true });
+    throw error;
+  }
 }
 
-export function readPersistedDatabaseSource(): PostgresDatabaseSource | null {
+export function readPersistedDatabaseSource(
+  masterSecret?: string,
+): PostgresDatabaseSource | null {
   if (!existsSync(persistedSourceFile)) return null;
 
+  let parsed: Partial<PostgresDatabaseSource> | null;
   try {
-    const parsed = JSON.parse(
+    parsed = JSON.parse(
       readFileSync(persistedSourceFile, 'utf8'),
     ) as Partial<PostgresDatabaseSource> | null;
-    if (!parsed || parsed.provider !== 'postgresql') return null;
-    if (!parsed.host || !parsed.dbName || !parsed.user) return null;
-    return {
-      provider: 'postgresql',
-      host: String(parsed.host),
-      port: Number(parsed.port || 5432),
-      dbName: String(parsed.dbName),
-      user: String(parsed.user),
-      password: String(parsed.password ?? ''),
-      source: 'setup',
-      verifiedAt: parsed.verifiedAt ? String(parsed.verifiedAt) : null,
-    };
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error(
+      `Failed to parse persisted database configuration (${persistedSourceFile}); refusing to fall back to SQLite`,
+      { cause: error },
+    );
   }
+  if (!parsed || parsed.provider !== 'postgresql') {
+    throw new Error(
+      `Persisted database configuration (${persistedSourceFile}) has an unsupported provider`,
+    );
+  }
+  if (!parsed.host || !parsed.dbName || !parsed.user) {
+    throw new Error(
+      `Persisted database configuration (${persistedSourceFile}) is incomplete`,
+    );
+  }
+  const secret = resolveMasterSecret(undefined, masterSecret);
+  let password: string;
+  try {
+    password = decryptSecretValue(
+      String(parsed.password ?? ''),
+      secret,
+      DATABASE_PASSWORD_SECRET_CONTEXT,
+    );
+  } catch (error) {
+    throw new Error(
+      `Failed to decrypt persisted database password (${persistedSourceFile})`,
+      { cause: error },
+    );
+  }
+  return {
+    provider: 'postgresql',
+    host: String(parsed.host),
+    port: Number(parsed.port || 5432),
+    dbName: String(parsed.dbName),
+    user: String(parsed.user),
+    password,
+    source: 'setup',
+    verifiedAt: parsed.verifiedAt ? String(parsed.verifiedAt) : null,
+  };
+}
+
+function hasControlCharacter(value: string) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function resolveMasterSecret(config?: ConfigService, explicitSecret?: string) {
+  return (
+    explicitSecret?.trim() ||
+    config?.get<string>('auth.securitySecret')?.trim() ||
+    process.env.AUTH_SECURITY_SECRET?.trim() ||
+    'icedr-dev-auth-security-secret'
+  );
 }
 
 export function resolveSqliteFilePath() {

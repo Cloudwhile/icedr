@@ -168,6 +168,24 @@ describe('PrismaService', () => {
     await service.onModuleInit();
 
     expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      'PRAGMA foreign_keys = ON',
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      'PRAGMA journal_mode = WAL',
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      'PRAGMA busy_timeout = 5000',
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      'ALTER TABLE "auth_settings" ADD COLUMN "local_signup_enabled" INTEGER NOT NULL DEFAULT 0',
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      'ALTER TABLE "users" ADD COLUMN "email_verified_at" TEXT',
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
+      expect.stringContaining('SET "storage_profile_explicit" = 1'),
+    );
+    expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
       'ALTER TABLE "file_nodes" ADD COLUMN "space_scope" TEXT NOT NULL DEFAULT \'workspace\'',
     );
     expect(client.$executeRawUnsafe).toHaveBeenCalledWith(
@@ -281,7 +299,15 @@ describe('PrismaService', () => {
       $queryRawUnsafe: jest.fn((statement: string) => {
         const table = statement.match(/PRAGMA table_info\("([^"]+)"\)/)?.[1];
         const columns: Record<string, string[]> = {
-          auth_settings: ['minimum_authentication_methods'],
+          auth_settings: [
+            'minimum_authentication_methods',
+            'local_signup_enabled',
+          ],
+          users: [
+            'email_verified_at',
+            'legal_consent_version',
+            'legal_consent_accepted_at',
+          ],
           auth_passkeys: [
             'aaguid',
             'created_user_agent',
@@ -529,6 +555,70 @@ describe('PrismaService', () => {
     await expect(copyData(source, target)).rejects.toThrow(
       'Database migration copied 1 of 2 authSetting rows',
     );
+  });
+
+  it('clears migration-seeded workspace-default before copying SQLite workspaces to PostgreSQL', async () => {
+    const service = createSqliteService();
+    const seededWorkspaces = new Map<string, Record<string, unknown>>([
+      ['workspace-default', { id: 'workspace-default', name: 'Seeded' }],
+    ]);
+    const source = new Proxy<Record<string, unknown>>(
+      {},
+      {
+        get: (_target, model) => ({
+          findMany: jest
+            .fn()
+            .mockResolvedValue(
+              model === 'workspace'
+                ? [{ id: 'workspace-default', name: 'SQLite Workspace' }]
+                : [],
+            ),
+        }),
+      },
+    );
+    const target = new Proxy<Record<string, unknown>>(
+      {},
+      {
+        get: (_target, model) => ({
+          deleteMany:
+            model === 'workspace'
+              ? jest.fn(({ where }: { where: { id: string } }) => {
+                  const existed = seededWorkspaces.delete(where.id);
+                  return Promise.resolve({ count: existed ? 1 : 0 });
+                })
+              : undefined,
+          createMany: jest.fn(
+            ({ data }: { data: Array<{ id?: string; name?: string }> }) => {
+              if (model === 'workspace') {
+                for (const row of data) {
+                  if (row.id && seededWorkspaces.has(row.id)) {
+                    return Promise.reject(
+                      new Error('P2002 Unique constraint failed on workspaces'),
+                    );
+                  }
+                  if (row.id) seededWorkspaces.set(row.id, row);
+                }
+              }
+              return Promise.resolve({ count: data.length });
+            },
+          ),
+        }),
+      },
+    );
+    const copyData = (
+      service as unknown as {
+        copyData: (
+          sourceClient: Record<string, unknown>,
+          targetClient: Record<string, unknown>,
+        ) => Promise<void>;
+      }
+    ).copyData.bind(service);
+
+    await expect(copyData(source, target)).resolves.toBeUndefined();
+    expect(seededWorkspaces.get('workspace-default')).toEqual({
+      id: 'workspace-default',
+      name: 'SQLite Workspace',
+    });
   });
 });
 

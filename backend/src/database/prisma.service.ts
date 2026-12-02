@@ -17,6 +17,13 @@ import {
   toPostgresDatabaseSource,
   type RemoteDatabaseInput,
 } from './database-url';
+import {
+  configureSqlitePragmas,
+  ensureSqliteFileIntegritySchema,
+  ensureSqliteFileNodeNameIndex,
+  ensureSqliteFileNodeParentIntegrity,
+  ensureSqliteRuntimeSchema,
+} from './sqlite-runtime-schema';
 
 type ActivePrismaClient = PrismaClient | SqlitePrismaClient;
 
@@ -34,6 +41,15 @@ type FileNodeNameKeyRow = {
 };
 
 type FileNodeNameKeyModel = {
+  count?: (input: {
+    where: {
+      OR: Array<
+        | { directoryKey: string }
+        | { nameKey: string }
+        | { ownerScopeKey: string }
+      >;
+    };
+  }) => Promise<number>;
   findMany: (input: {
     select: Record<keyof FileNodeNameKeyRow, true>;
   }) => Promise<FileNodeNameKeyRow[]>;
@@ -100,11 +116,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.activeClient.$connect();
     if (this.activeSource.provider === 'sqlite') {
-      await this.ensureSqliteRuntimeSchema();
+      await configureSqlitePragmas(this.activeClient);
+      await ensureSqliteRuntimeSchema(this.activeClient);
     }
     await this.ensureFileNodeNameKeys();
     if (this.activeSource.provider === 'sqlite') {
-      await this.ensureSqliteFileNodeNameIndex();
+      await ensureSqliteFileNodeNameIndex(this.activeClient);
     }
   }
 
@@ -148,7 +165,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const previousClient = this.activeClient;
     this.activeClient = targetClient;
     this.activeSource = source;
-    persistDatabaseSource(source);
+    persistDatabaseSource(
+      source,
+      this.config.get<string>('auth.securitySecret'),
+    );
     await previousClient.$disconnect();
     return source;
   }
@@ -369,159 +389,24 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async ensureSqliteRuntimeSchema() {
-    await this.ensureSqliteColumn(
-      'auth_settings',
-      'minimum_authentication_methods',
-      'INTEGER NOT NULL DEFAULT 1',
-    );
-    await this.ensureSqliteColumn('auth_passkeys', 'aaguid', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_passkeys',
-      'created_user_agent',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn('auth_passkeys', 'created_ip_hash', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_passkeys',
-      'last_used_user_agent',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn('auth_passkeys', 'last_used_ip_hash', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_challenges',
-      'attempt_count',
-      'INTEGER NOT NULL DEFAULT 0',
-    );
-    await this.ensureSqliteColumn('auth_challenges', 'claimed_at', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_challenges',
-      'claim_token_hash',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn('auth_oauth_states', 'user_id', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_oauth_states',
-      'session_token_hash',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn('auth_oauth_states', 'purpose', 'TEXT');
-    await this.ensureSqliteColumn(
-      'auth_oauth_exchange_codes',
-      'flow',
-      "TEXT NOT NULL DEFAULT 'login'",
-    );
-    await this.ensureSqliteColumn(
-      'auth_oauth_exchange_codes',
-      'session_token_hash',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn(
-      'auth_oauth_exchange_codes',
-      'purpose',
-      'TEXT',
-    );
-    await this.ensureSqlitePasskeySecurityTables();
-    await this.ensureSqliteSetupOperationTable();
-    await this.ensureSqliteColumn(
-      'file_nodes',
-      'space_scope',
-      "TEXT NOT NULL DEFAULT 'workspace'",
-    );
-    await this.ensureSqliteColumn(
-      'file_nodes',
-      'directory_key',
-      "TEXT NOT NULL DEFAULT ''",
-    );
-    await this.ensureSqliteColumn(
-      'file_nodes',
-      'owner_scope_key',
-      "TEXT NOT NULL DEFAULT ''",
-    );
-    await this.ensureSqliteColumn(
-      'file_nodes',
-      'name_key',
-      "TEXT NOT NULL DEFAULT ''",
-    );
-    await this.ensureSqliteFileIntegritySchema();
-    await this.ensureSqliteFileNodeParentIntegrity();
-    await this.ensureSqliteColumn(
-      'upload_sessions',
-      'space_scope',
-      "TEXT NOT NULL DEFAULT 'workspace'",
-    );
-    await this.ensureSqliteColumn(
-      'upload_sessions',
-      'requested_file_name',
-      "TEXT NOT NULL DEFAULT ''",
-    );
-    await this.ensureSqliteColumn(
-      'upload_sessions',
-      'conflict_target_node_id',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn(
-      'upload_sessions',
-      'conflict_target_object_key',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn(
-      'upload_sessions',
-      'multipart_cleaned_at',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn(
-      'storage_settings',
-      'storage_profile_explicit',
-      'INTEGER NOT NULL DEFAULT 0',
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `UPDATE "storage_settings" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `UPDATE "workspaces" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `UPDATE "workspaces" SET "default_user_quota_bytes" = NULL WHERE "default_user_quota_bytes" IS NOT NULL AND "default_user_quota_bytes" <= 0`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `UPDATE "users" SET "storage_quota_bytes" = NULL WHERE "storage_quota_bytes" IS NOT NULL AND "storage_quota_bytes" <= 0`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `UPDATE "upload_sessions"
-       SET "requested_file_name" = "file_name"
-       WHERE "requested_file_name" = ''`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      `CREATE UNIQUE INDEX IF NOT EXISTS "upload_sessions_resume_identity_active_idx"
-       ON "upload_sessions"(
-         "workspace_id",
-         "space_scope",
-         IFNULL("owner_user_id", ''),
-         "resume_key"
-       )
-       WHERE "resume_key" IS NOT NULL
-         AND "status" IN ('running', 'paused', 'failed')`,
-    );
-    await this.activeClient.$executeRawUnsafe(
-      'DROP INDEX IF EXISTS "upload_sessions_resume_key_active_idx"',
-    );
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE INDEX IF NOT EXISTS "file_nodes_workspace_id_space_scope_idx" ON "file_nodes"("workspace_id", "space_scope")',
-    );
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE INDEX IF NOT EXISTS "auth_challenges_flow_expires_at_used_at_idx" ON "auth_challenges"("flow", "expires_at", "used_at")',
-    );
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE INDEX IF NOT EXISTS "audit_events_share_token_action_created_at_idx" ON "audit_events"("share_token", "action", "created_at")',
-    );
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE INDEX IF NOT EXISTS "audit_events_created_at_id_idx" ON "audit_events"("created_at", "id")',
-    );
+  private ensureSqliteFileIntegritySchema() {
+    return ensureSqliteFileIntegritySchema(this.activeClient);
+  }
+
+  private ensureSqliteFileNodeParentIntegrity() {
+    return ensureSqliteFileNodeParentIntegrity(this.activeClient);
   }
 
   private async ensureFileNodeNameKeys() {
     const model = this.activeClient.fileNode as unknown as FileNodeNameKeyModel;
+    if (typeof model.count === 'function') {
+      const missingCount = await model.count({
+        where: {
+          OR: [{ directoryKey: '' }, { nameKey: '' }, { ownerScopeKey: '' }],
+        },
+      });
+      if (missingCount === 0) return;
+    }
     const rows = await model.findMany({
       select: {
         archivedAt: true,
@@ -594,186 +479,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       ) as unknown as (operations: Promise<unknown>[]) => Promise<unknown>;
       await transaction(operations);
     }
-  }
-
-  private async ensureSqliteFileNodeNameIndex() {
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE UNIQUE INDEX IF NOT EXISTS "file_nodes_scope_directory_name_key" ON "file_nodes"("workspace_id", "space_scope", "owner_scope_key", "directory_key", "name_key")',
-    );
-  }
-
-  private async ensureSqlitePasskeySecurityTables() {
-    const statements = [
-      'CREATE TABLE IF NOT EXISTS "auth_rate_limits" ("id" TEXT NOT NULL PRIMARY KEY, "action" TEXT NOT NULL, "scope_hash" TEXT NOT NULL, "window_started_at" TEXT NOT NULL, "count" INTEGER NOT NULL DEFAULT 1, "updated_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-      'CREATE UNIQUE INDEX IF NOT EXISTS "auth_rate_limits_action_scope_hash_key" ON "auth_rate_limits"("action", "scope_hash")',
-      'CREATE INDEX IF NOT EXISTS "auth_rate_limits_updated_at_idx" ON "auth_rate_limits"("updated_at")',
-      'CREATE TABLE IF NOT EXISTS "auth_step_up_tokens" ("token_hash" TEXT NOT NULL PRIMARY KEY, "user_id" TEXT NOT NULL, "session_token_hash" TEXT NOT NULL, "method" TEXT NOT NULL, "purpose" TEXT NOT NULL, "expires_at" TEXT NOT NULL, "used_at" TEXT, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "auth_step_up_tokens_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE CASCADE)',
-      'CREATE INDEX IF NOT EXISTS "auth_step_up_tokens_user_id_purpose_expires_at_idx" ON "auth_step_up_tokens"("user_id", "purpose", "expires_at")',
-      'CREATE TABLE IF NOT EXISTS "auth_recovery_codes" ("id" TEXT NOT NULL PRIMARY KEY, "user_id" TEXT NOT NULL, "batch_id" TEXT NOT NULL, "code_hash" TEXT NOT NULL, "used_at" TEXT, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "auth_recovery_codes_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE CASCADE)',
-      'CREATE UNIQUE INDEX IF NOT EXISTS "auth_recovery_codes_code_hash_key" ON "auth_recovery_codes"("code_hash")',
-      'CREATE INDEX IF NOT EXISTS "auth_recovery_codes_user_id_used_at_idx" ON "auth_recovery_codes"("user_id", "used_at")',
-    ];
-    for (const statement of statements) {
-      await this.activeClient.$executeRawUnsafe(statement);
-    }
-  }
-
-  private async ensureSqliteSetupOperationTable() {
-    const statements = [
-      'CREATE TABLE IF NOT EXISTS "setup_operations" ("operation_key" TEXT NOT NULL PRIMARY KEY, "status" TEXT NOT NULL, "payload_fingerprint" TEXT NOT NULL, "claim_token_hash" TEXT, "claimed_at" TEXT, "claim_expires_at" TEXT, "irreversible_started_at" TEXT, "completed_at" TEXT, "failed_at" TEXT, "failure_code" TEXT, "failure_message" TEXT, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "updated_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-      'CREATE INDEX IF NOT EXISTS "setup_operations_status_claim_expires_at_idx" ON "setup_operations"("status", "claim_expires_at")',
-    ];
-    for (const statement of statements) {
-      await this.activeClient.$executeRawUnsafe(statement);
-    }
-  }
-
-  private async ensureSqliteFileIntegritySchema() {
-    const integrityColumns = [
-      ['checksum_algorithm', 'TEXT'],
-      ['checksum_value', 'TEXT'],
-      ['integrity_status', "TEXT NOT NULL DEFAULT 'unknown'"],
-      ['last_verified_at', 'TEXT'],
-      ['verification_failure_code', 'TEXT'],
-      ['integrity_acknowledged_at', 'TEXT'],
-      ['integrity_acknowledged_by', 'TEXT'],
-    ] as const;
-    for (const tableName of ['file_nodes', 'file_versions'] as const) {
-      for (const [columnName, definition] of integrityColumns) {
-        await this.ensureSqliteColumn(tableName, columnName, definition);
-      }
-    }
-
-    const statements = [
-      'CREATE TABLE IF NOT EXISTS "blob_integrity_tasks" ("id" TEXT NOT NULL PRIMARY KEY, "actor_user_id" TEXT, "status" TEXT NOT NULL, "scope" TEXT NOT NULL, "workspace_id" TEXT, "mode" TEXT NOT NULL, "target" JSONB NOT NULL DEFAULT \'{}\', "batch_size" INTEGER NOT NULL, "concurrency" INTEGER NOT NULL, "bandwidth_limit_bytes_per_second" INTEGER, "max_attempts" INTEGER NOT NULL, "progress" JSONB NOT NULL DEFAULT \'{}\', "cursor" JSONB NOT NULL DEFAULT \'{}\', "retry_of_task_id" TEXT, "retry_result_ids" JSONB NOT NULL DEFAULT \'[]\', "lease_key" TEXT, "lease_owner" TEXT, "lease_expires_at" TEXT, "failure_code" TEXT, "failure_message" TEXT, "snapshot_at" TEXT NOT NULL, "target_count" INTEGER, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "started_at" TEXT, "finished_at" TEXT)',
-      'CREATE TABLE IF NOT EXISTS "blob_integrity_results" ("id" TEXT NOT NULL PRIMARY KEY, "task_id" TEXT NOT NULL, "source_result_id" TEXT, "workspace_id" TEXT NOT NULL, "node_id" TEXT, "version_id" TEXT, "target_key" TEXT NOT NULL, "object_key" TEXT NOT NULL, "status" TEXT NOT NULL, "expected_hash" TEXT, "actual_hash" TEXT, "expected_size_bytes" INTEGER, "size_bytes" INTEGER, "bytes_read" INTEGER NOT NULL DEFAULT 0, "attempts" INTEGER NOT NULL DEFAULT 1, "error_code" TEXT, "error_message" TEXT, "checked_at" TEXT NOT NULL, "acknowledged_at" TEXT, "acknowledged_by" TEXT, CONSTRAINT "blob_integrity_results_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "blob_integrity_tasks" ("id") ON DELETE CASCADE ON UPDATE CASCADE)',
-      'CREATE UNIQUE INDEX IF NOT EXISTS "blob_integrity_tasks_lease_key_key" ON "blob_integrity_tasks"("lease_key")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_tasks_created_at_idx" ON "blob_integrity_tasks"("created_at")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_tasks_status_created_at_idx" ON "blob_integrity_tasks"("status", "created_at")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_tasks_status_lease_expires_at_idx" ON "blob_integrity_tasks"("status", "lease_expires_at")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_tasks_workspace_created_at_idx" ON "blob_integrity_tasks"("workspace_id", "created_at")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_tasks_retry_of_task_id_idx" ON "blob_integrity_tasks"("retry_of_task_id")',
-      'CREATE UNIQUE INDEX IF NOT EXISTS "blob_integrity_results_task_target_key" ON "blob_integrity_results"("task_id", "target_key")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_results_task_status_checked_at_idx" ON "blob_integrity_results"("task_id", "status", "checked_at")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_results_workspace_node_idx" ON "blob_integrity_results"("workspace_id", "node_id")',
-      'CREATE INDEX IF NOT EXISTS "blob_integrity_results_source_result_id_idx" ON "blob_integrity_results"("source_result_id")',
-    ];
-    for (const statement of statements) {
-      await this.activeClient.$executeRawUnsafe(statement);
-    }
-    await this.ensureSqliteColumn(
-      'blob_integrity_tasks',
-      'target_count',
-      'INTEGER',
-    );
-    await this.ensureSqliteColumn('blob_integrity_tasks', 'active_key', 'TEXT');
-    await this.activeClient.$executeRawUnsafe(
-      'CREATE UNIQUE INDEX IF NOT EXISTS "blob_integrity_tasks_active_key_key" ON "blob_integrity_tasks"("active_key")',
-    );
-    await this.ensureSqliteColumn(
-      'blob_integrity_results',
-      'acknowledged_at',
-      'TEXT',
-    );
-    await this.ensureSqliteColumn(
-      'blob_integrity_results',
-      'acknowledged_by',
-      'TEXT',
-    );
-  }
-
-  private async ensureSqliteFileNodeParentIntegrity() {
-    const statements = [
-      `CREATE TRIGGER IF NOT EXISTS "file_nodes_parent_insert_guard"
-       BEFORE INSERT ON "file_nodes"
-       FOR EACH ROW
-       WHEN NEW."parent_node_id" IS NOT NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM "file_nodes" AS "parent"
-           WHERE "parent"."id" = NEW."parent_node_id"
-         )
-       BEGIN
-         SELECT RAISE(ABORT, 'file_nodes.parent_node_id references a missing node');
-       END`,
-      `CREATE TRIGGER IF NOT EXISTS "file_nodes_parent_update_guard"
-       BEFORE UPDATE OF "parent_node_id" ON "file_nodes"
-       FOR EACH ROW
-       WHEN NEW."parent_node_id" IS NOT NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM "file_nodes" AS "parent"
-           WHERE "parent"."id" = NEW."parent_node_id"
-         )
-       BEGIN
-         SELECT RAISE(ABORT, 'file_nodes.parent_node_id references a missing node');
-       END`,
-      `CREATE TRIGGER IF NOT EXISTS "file_nodes_parent_delete_cascade"
-       BEFORE DELETE ON "file_nodes"
-       FOR EACH ROW
-       BEGIN
-         DELETE FROM "file_nodes"
-         WHERE "id" IN (
-           WITH RECURSIVE "descendants"("id") AS (
-             SELECT "id" FROM "file_nodes"
-             WHERE "parent_node_id" = OLD."id"
-             UNION
-             SELECT "child"."id"
-             FROM "file_nodes" AS "child"
-             INNER JOIN "descendants"
-               ON "child"."parent_node_id" = "descendants"."id"
-           )
-           SELECT "id" FROM "descendants"
-           WHERE "id" <> OLD."id"
-         );
-       END`,
-    ];
-    for (const statement of statements) {
-      await this.activeClient.$executeRawUnsafe(statement);
-    }
-
-    const rows = await this.activeClient.$queryRawUnsafe<unknown>(
-      `SELECT "child"."id", "child"."parent_node_id"
-       FROM "file_nodes" AS "child"
-       LEFT JOIN "file_nodes" AS "parent"
-         ON "parent"."id" = "child"."parent_node_id"
-       WHERE "child"."parent_node_id" IS NOT NULL
-         AND "parent"."id" IS NULL
-       ORDER BY "child"."id"
-       LIMIT 10`,
-    );
-    const orphans = Array.isArray(rows)
-      ? rows.filter(
-          (row): row is { id: string; parent_node_id: string } =>
-            typeof row === 'object' &&
-            row !== null &&
-            typeof (row as { id?: unknown }).id === 'string' &&
-            typeof (row as { parent_node_id?: unknown }).parent_node_id ===
-              'string',
-        )
-      : [];
-    if (orphans.length > 0) {
-      throw new Error(
-        `SQLite contains file nodes with missing parents: ${orphans
-          .map(
-            ({ id, parent_node_id: parentNodeId }) =>
-              `${id} -> ${parentNodeId}`,
-          )
-          .join(', ')}`,
-      );
-    }
-  }
-
-  private async ensureSqliteColumn(
-    tableName: string,
-    columnName: string,
-    definition: string,
-  ) {
-    const columns = await this.activeClient.$queryRawUnsafe(
-      `PRAGMA table_info("${tableName}")`,
-    );
-    if (sqliteColumnsInclude(columns, columnName)) return;
-    await this.activeClient.$executeRawUnsafe(
-      `ALTER TABLE "${tableName}" ADD COLUMN "${columnName}" ${definition}`,
-    );
   }
 
   private async deployPostgresMigrations(source: PostgresDatabaseSource) {
@@ -881,6 +586,30 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const writeAll = async (
       tx: Pick<PrismaClient, (typeof copyModels)[number]>,
     ) => {
+      // Remove migration-seeded canonical default workspace row before bulk copy so
+      // SQLite -> PostgreSQL migration does not collide on workspaces_pkey.
+      // FK ON DELETE RESTRICT ensures this fails safely if target already has data.
+      const sourceWorkspaces = modelRows.get('workspace');
+      const hasDefaultWorkspace = sourceWorkspaces?.some(
+        (row) =>
+          row &&
+          typeof row === 'object' &&
+          'id' in row &&
+          (row as { id?: unknown }).id === 'workspace-default',
+      );
+      if (hasDefaultWorkspace) {
+        const workspaceTarget = tx.workspace as unknown as {
+          deleteMany?: (args: {
+            where: { id: string };
+          }) => Promise<{ count: number }>;
+        };
+        if (typeof workspaceTarget?.deleteMany === 'function') {
+          await workspaceTarget.deleteMany({
+            where: { id: 'workspace-default' },
+          });
+        }
+      }
+
       for (const model of copyModels) {
         const rows = modelRows.get(model);
         if (!rows || rows.length === 0) continue;
@@ -962,13 +691,4 @@ function sortFileNodesTopologically(rows: unknown[]): unknown[] {
     }
   }
   return ordered;
-}
-
-function sqliteColumnsInclude(columns: unknown, columnName: string) {
-  if (!Array.isArray(columns)) return false;
-  return columns.some((column) => {
-    if (!column || typeof column !== 'object') return false;
-    const record = column as Record<string, unknown>;
-    return record.name === columnName;
-  });
 }

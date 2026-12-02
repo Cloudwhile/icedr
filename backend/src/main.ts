@@ -1,6 +1,10 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { NextFunction, Request, Response } from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
@@ -17,17 +21,38 @@ async function bootstrap() {
   const host = config.get<string>('api.host') ?? '127.0.0.1';
   const production = config.get<boolean>('app.production') ?? false;
 
+  const corsOrigin =
+    config.get<string>('api.corsOrigin') ?? 'http://localhost:13000';
+  const apiPublicBaseUrl = config.get<string>('api.publicBaseUrl') ?? '';
+  const connectOrigins = [
+    corsOrigin,
+    apiPublicBaseUrl,
+    config.get<string>('storage.endpoint') ?? '',
+    config.get<string>('storage.publicEndpoint') ?? '',
+  ]
+    .map((candidate) => {
+      try {
+        return new URL(candidate).origin;
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+
   app.disable('x-powered-by');
   app.set(
     'trust proxy',
     config.get<boolean | number | string>('api.trustProxy') ?? false,
   );
-  app.use(createSecurityHeadersMiddleware(production));
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  app.use(createSecurityHeadersMiddleware(production, { connectOrigins }));
   app.setGlobalPrefix('api');
   app.enableCors({
-    origin: config.get<string>('api.corsOrigin') ?? 'http://localhost:3000',
+    origin: corsOrigin,
     credentials: true,
     exposedHeaders: [
+      'Accept-Ranges',
       'Retry-After',
       'Content-Disposition',
       'ETag',
@@ -113,6 +138,7 @@ function configureFrontendStaticAssets(app: NestExpressApplication) {
       }
       if (normalizedPath.startsWith('/share/s/')) {
         response.setHeader('Referrer-Policy', 'no-referrer');
+        response.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
       }
       response.sendFile(indexPath);
     },
@@ -134,6 +160,7 @@ const unprefixedApiRouteRoots = [
   '/health',
   '/identity',
   '/mail',
+  '/queue',
   '/setup',
   '/shares',
   '/site',
@@ -141,6 +168,7 @@ const unprefixedApiRouteRoots = [
   '/admin/storage-integrity',
   '/system',
   '/transfers',
+  '/worker',
   '/workspaces',
 ];
 
