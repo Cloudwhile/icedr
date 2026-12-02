@@ -7,9 +7,12 @@ import {
   Param,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
+import { createRequestAuditMetadata } from '../../../common/security/audit-metadata';
 import {
   CreateStorageIntegrityTaskDto,
   ListStorageIntegrityResultsQueryDto,
@@ -35,26 +38,36 @@ export class StorageIntegrityController {
   async acknowledgeResult(
     @Param('resultId') resultId: string,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.acknowledgements.acknowledgeResult(resultId, session.user.id);
+    return this.acknowledgements.acknowledgeResult(
+      resultId,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Post('tasks')
   async createTask(
     @Body() dto: CreateStorageIntegrityTaskDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.tasks.createTask(dto, session.user.id);
+    return this.tasks.createTask(
+      dto,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Get('tasks')
@@ -96,13 +109,19 @@ export class StorageIntegrityController {
     @Param('taskId') taskId: string,
     @Body() dto: RetryStorageIntegrityTaskDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.tasks.retryTask(taskId, dto.resultIds, session.user.id);
+    return this.tasks.retryTask(
+      taskId,
+      dto.resultIds,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Post('tasks/:taskId/cancel')
@@ -110,13 +129,18 @@ export class StorageIntegrityController {
   async cancelTask(
     @Param('taskId') taskId: string,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.tasks.cancelTask(taskId, session.user.id);
+    return this.tasks.cancelTask(
+      taskId,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Get('summary')

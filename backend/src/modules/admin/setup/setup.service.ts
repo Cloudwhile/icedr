@@ -77,10 +77,10 @@ export class SetupService {
     const authSettings = this.authSettings(dto);
     const storageSettings = this.storageSettings(dto);
     const [oauth, passkey] = await Promise.all([
-      dto.oauth
+      dto.oauthEnabled && dto.oauth
         ? this.settingsService.validateOAuthSettings(dto.oauth)
         : Promise.resolve(undefined),
-      dto.passkey
+      dto.passkeyEnabled && dto.passkey
         ? this.settingsService.validatePasskeySettings(dto.passkey)
         : Promise.resolve(undefined),
       this.authService.validateSetupAdmin(dto.admin),
@@ -125,13 +125,13 @@ export class SetupService {
       await runStep('site', () =>
         this.settingsService.updateSiteSettings(dto.site ?? {}),
       );
-      const oauth = dto.oauth;
+      const oauth = dto.oauthEnabled ? dto.oauth : undefined;
       if (oauth) {
         await runStep('oauth', () =>
           this.settingsService.updateOAuthSettings(oauth),
         );
       }
-      const passkey = dto.passkey;
+      const passkey = dto.passkeyEnabled ? dto.passkey : undefined;
       if (passkey) {
         await runStep('passkey', () =>
           this.settingsService.updatePasskeySettings(passkey),
@@ -175,6 +175,7 @@ export class SetupService {
   private authSettings(dto: CompleteSetupDto) {
     return {
       localEnabled: dto.localEnabled,
+      localSignupEnabled: Boolean(dto.localSignupEnabled),
       oauthEnabled: dto.oauthEnabled,
       passkeyEnabled: dto.passkeyEnabled,
     } satisfies UpdateAuthSettingsDto;

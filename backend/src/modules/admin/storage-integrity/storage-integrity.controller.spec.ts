@@ -60,7 +60,11 @@ describe('StorageIntegrityController', () => {
       'storage',
       'manage',
     );
-    expect(acknowledgeResult).toHaveBeenCalledWith('result-1', 'admin-1');
+    expect(acknowledgeResult).toHaveBeenCalledWith(
+      'result-1',
+      'admin-1',
+      expect.objectContaining({ actorUserId: 'admin-1' }),
+    );
   });
   it('requires storage manage and attributes task creation to the session', async () => {
     const { controller, createTask, requirePermission } = setup();
@@ -79,7 +83,11 @@ describe('StorageIntegrityController', () => {
       'storage',
       'manage',
     );
-    expect(createTask).toHaveBeenCalledWith(dto, 'admin-1');
+    expect(createTask).toHaveBeenCalledWith(
+      dto,
+      'admin-1',
+      expect.objectContaining({ actorUserId: 'admin-1' }),
+    );
   });
 
   it('protects the workspace-scoped target picker with storage manage permission', async () => {

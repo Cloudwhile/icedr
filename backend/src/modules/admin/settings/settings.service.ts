@@ -2,6 +2,10 @@ import { assertOAuthStoreUnchanged } from './settings-oauth-write-policy';
 import { randomBytes } from 'crypto';
 import { parse as parseDomain } from 'tldts';
 import {
+  isBlockedOutboundAddress,
+  isBlockedOutboundHostname,
+} from '../../../common/security/outbound-http-policy';
+import {
   decryptSecretValue,
   encryptSecretValue,
 } from '../../../common/security/secret-cipher';
@@ -12,6 +16,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { normalizeSafePostgresHost } from '../../../database/database-url';
 import { PrismaService } from '../../../database/prisma.service';
 import {
   assertOAuthEmailDomainsValid,
@@ -215,7 +220,11 @@ export class SettingsService {
     };
   }
 
-  async updateSiteSettings(dto: UpdateSiteSettingsDto, actorUserId?: string) {
+  async updateSiteSettings(
+    dto: UpdateSiteSettingsDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const current = await this.getPublicSiteSettings();
     const next = await this.previewSiteSettings(dto, current);
     const saved = await this.repository.set(
@@ -248,6 +257,7 @@ export class SettingsService {
       'system.site_settings_updated',
       'site',
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         hasLogo: Boolean(saved.authLogoDataUrl),
         siteName: saved.siteName,
@@ -289,6 +299,7 @@ export class SettingsService {
   async upsertTranslationBundle(
     dto: UpsertTranslationBundleDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     const code = this.normalizeTranslationCode(dto.code);
     const content = this.validateTslnContent(dto.content);
@@ -324,6 +335,7 @@ export class SettingsService {
       },
     );
     await this.recordAdminSettingsAudit('system.translation_updated', code, {
+      ...(auditMetadata ?? {}),
       actorUserId,
       code,
       language,
@@ -397,7 +409,11 @@ export class SettingsService {
       production: Boolean(this.config.get<boolean>('app.production')),
     });
   }
-  async createOAuthProvider(dto: UpdateOAuthSettingsDto, actorUserId?: string) {
+  async createOAuthProvider(
+    dto: UpdateOAuthSettingsDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     assertOAuthEmailDomainsValid(dto.allowedEmailDomains);
     const providerKey = normalizeOAuthProviderKey(
       dto.providerKey ?? defaultOAuthProviderKeyForProfile(dto.providerProfile),
@@ -437,6 +453,7 @@ export class SettingsService {
       'system.oauth_provider_created',
       provider.id,
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         enabled: provider.enabled,
         providerKey: provider.providerKey,
@@ -450,6 +467,7 @@ export class SettingsService {
     id: string,
     dto: UpdateOAuthSettingsDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     const providerId = id.trim();
     if (!providerId)
@@ -471,6 +489,7 @@ export class SettingsService {
       'system.oauth_provider_updated',
       next.id,
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         enabled: next.enabled,
         providerKey: next.providerKey,
@@ -480,7 +499,11 @@ export class SettingsService {
     return this.toOAuthResponse(next);
   }
 
-  async deleteOAuthProvider(id: string, actorUserId?: string) {
+  async deleteOAuthProvider(
+    id: string,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const providerId = id.trim();
     if (!providerId)
       throw new BadRequestException('OAuth provider ID is required');
@@ -496,12 +519,16 @@ export class SettingsService {
     await this.recordAdminSettingsAudit(
       'system.oauth_provider_deleted',
       providerId,
-      { actorUserId },
+      { ...(auditMetadata ?? {}), actorUserId },
     );
     return { ok: true };
   }
 
-  async updateOAuthSettings(dto: UpdateOAuthSettingsDto, actorUserId?: string) {
+  async updateOAuthSettings(
+    dto: UpdateOAuthSettingsDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const { next, nextProviders, providers } =
       await this.prepareOAuthSettingsUpdate(dto);
     await this.saveOAuthProviders(nextProviders, providers, actorUserId);
@@ -509,6 +536,7 @@ export class SettingsService {
       'system.oauth_provider_updated',
       next.id,
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         enabled: next.enabled,
         providerKey: next.providerKey,
@@ -562,6 +590,7 @@ export class SettingsService {
   async updatePasskeySettings(
     dto: UpdatePasskeySettingsDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     const current = await this.getPasskeySettings();
     const next = await this.previewPasskeySettings(dto);
@@ -580,6 +609,7 @@ export class SettingsService {
       'system.passkey_settings_updated',
       'passkey',
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         origin: saved.origin,
         rpId: saved.rpId,
@@ -638,7 +668,11 @@ export class SettingsService {
     };
   }
 
-  async updateMailSettings(dto: UpdateMailSettingsDto, actorUserId?: string) {
+  async updateMailSettings(
+    dto: UpdateMailSettingsDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const current = await this.getMailSettings();
     const next = await this.previewMailSettings(dto, current);
     const encryptedNext: MailSettings = {
@@ -691,6 +725,7 @@ export class SettingsService {
       'system.mail_settings_updated',
       'mail',
       {
+        ...(auditMetadata ?? {}),
         actorUserId,
         enabled: saved.enabled,
         fromEmail: saved.fromEmail,
@@ -947,6 +982,15 @@ export class SettingsService {
     if (!host || !dbName || !user) {
       throw new BadRequestException(
         'Remote database host, database name, and user are required',
+      );
+    }
+    try {
+      normalizeSafePostgresHost(host);
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error
+          ? error.message
+          : 'Remote database host is invalid',
       );
     }
 
@@ -1309,6 +1353,14 @@ export class SettingsService {
     if (!settings.enabled) return;
     if (!settings.host) {
       throw new BadRequestException('SMTP host is required');
+    }
+    if (
+      isBlockedOutboundHostname(settings.host) ||
+      isBlockedOutboundAddress(settings.host)
+    ) {
+      throw new BadRequestException(
+        'SMTP host points to a blocked internal or metadata address',
+      );
     }
     if (!settings.fromEmail) {
       throw new BadRequestException('SMTP sender email is required');

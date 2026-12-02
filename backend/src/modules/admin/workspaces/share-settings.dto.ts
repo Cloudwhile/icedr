@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -47,6 +48,7 @@ export class UpdateWorkspaceShareSettingsDto {
   emailRule?: EmailRule;
 
   @IsArray()
+  @ArrayMaxSize(200)
   @IsString({ each: true })
   @IsOptional()
   allowedDomains?: string[];

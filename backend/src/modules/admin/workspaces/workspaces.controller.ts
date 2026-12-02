@@ -1,6 +1,16 @@
-import { Body, Controller, Get, Headers, Param, Patch } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Req,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
+import { createRequestAuditMetadata } from '../../../common/security/audit-metadata';
 import { UpdateWorkspaceShareSettingsDto } from './share-settings.dto';
 import { WorkspacesService } from './workspaces.service';
 
@@ -32,6 +42,7 @@ export class WorkspacesController {
     @Param('workspaceId') workspaceId: string,
     @Body() dto: UpdateWorkspaceShareSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
@@ -42,6 +53,7 @@ export class WorkspacesController {
       workspaceId,
       dto,
       session?.user?.id,
+      createRequestAuditMetadata(session, request),
     );
   }
 }

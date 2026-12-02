@@ -401,6 +401,9 @@ export class SetupSharePolicyDto {
   @IsIn(['any', 'domains'])
   emailRule!: 'any' | 'domains';
 
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
   @IsOptional()
   allowedDomains?: string[];
 
@@ -454,6 +457,10 @@ export class CompleteSetupDto {
 
   @IsBoolean()
   localEnabled!: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  localSignupEnabled?: boolean;
 
   @IsBoolean()
   oauthEnabled!: boolean;

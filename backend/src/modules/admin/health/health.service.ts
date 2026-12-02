@@ -186,6 +186,7 @@ export class HealthService {
     }
     const host = this.config.get<string>('redis.host')?.trim();
     const port = Number(this.config.get<number>('redis.port'));
+    const username = this.config.get<string>('redis.user')?.trim() || null;
     const password = this.config.get<string>('redis.password')?.trim() || null;
     if (!host || !Number.isInteger(port) || port < 1 || port > 65_535) {
       return {
@@ -194,7 +195,7 @@ export class HealthService {
         reasonCode: 'QUEUE_INCOMPLETE',
       };
     }
-    await this.pingRedis(host, port, password);
+    await this.pingRedis(host, port, password, username);
     return { status: 'ok', reason: null, reasonCode: null };
   }
 
@@ -253,7 +254,12 @@ export class HealthService {
     };
   }
 
-  private pingRedis(host: string, port: number, password: string | null) {
+  private pingRedis(
+    host: string,
+    port: number,
+    password: string | null,
+    username: string | null = null,
+  ) {
     return new Promise<void>((resolve, reject) => {
       const socket = createConnection({ host, port });
       let buffer = '';
@@ -278,7 +284,9 @@ export class HealthService {
       }, 1_500);
 
       socket.once('connect', () => {
-        if (password) {
+        if (password && username) {
+          socket.write(encodeResp(['AUTH', username, password]));
+        } else if (password) {
           socket.write(encodeResp(['AUTH', password]));
         } else {
           socket.write(encodeResp(['PING']));

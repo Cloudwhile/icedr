@@ -226,4 +226,20 @@ describe('AdminPoliciesService', () => {
     ).rejects.toMatchObject({ response: { code: 'AUTH_LAST_LOGIN_METHOD' } });
     expect(transaction.auditEvent.create).not.toHaveBeenCalled();
   });
+
+  it('rejects defaultUserQuotaBytes higher than existing workspace quota', async () => {
+    transaction.workspace.findUnique.mockResolvedValueOnce({
+      id: 'workspace-1',
+      quotaBytes: 400n,
+      defaultUserQuotaBytes: 250n,
+    } as never);
+
+    await expect(
+      service.updateStoragePolicy(
+        { defaultUserQuotaBytes: 500, workspaceId: 'workspace-1' },
+        'admin-1',
+      ),
+    ).rejects.toThrow('Default user quota exceeds the workspace quota');
+    expect(transaction.workspace.update).not.toHaveBeenCalled();
+  });
 });

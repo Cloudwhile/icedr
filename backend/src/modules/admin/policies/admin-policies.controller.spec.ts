@@ -28,13 +28,21 @@ describe('AdminPoliciesController', () => {
       'storage',
       'manage',
     );
-    expect(policies.updateStoragePolicy).toHaveBeenCalledWith(dto, 'admin-1');
+    expect(policies.updateStoragePolicy).toHaveBeenCalledWith(
+      dto,
+      'admin-1',
+      expect.objectContaining({ actorUserId: 'admin-1' }),
+    );
   });
 
   it('requires an admin session before updating authentication policy', async () => {
     const dto = { auth: { localEnabled: true } };
     await controller.updateAuthPolicy(dto, 'Bearer token');
     expect(adminGuard.requireAdminSession).toHaveBeenCalledWith('Bearer token');
-    expect(policies.updateAuthPolicy).toHaveBeenCalledWith(dto, 'admin-1');
+    expect(policies.updateAuthPolicy).toHaveBeenCalledWith(
+      dto,
+      'admin-1',
+      expect.objectContaining({ actorUserId: 'admin-1' }),
+    );
   });
 });

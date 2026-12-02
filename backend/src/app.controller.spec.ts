@@ -118,7 +118,9 @@ describe('AppController', () => {
 
         process.env.ICEDR_UPDATE_CHECK_URL = 'http://169.254.169.254/latest';
         const blockedStatus = await new AppService().getSystemUpdateStatus();
-        expect(blockedStatus.error).toContain('blocked metadata endpoint');
+        expect(blockedStatus.error).toBe('Update check failed');
+        expect(blockedStatus.source).toBeNull();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
       } finally {
         fetchSpy.mockRestore();
         if (previousVersion === undefined) {

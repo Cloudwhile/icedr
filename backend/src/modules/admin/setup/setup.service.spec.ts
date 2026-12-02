@@ -113,6 +113,7 @@ describe('SetupService', () => {
     expect(context.authService.validateSettingsForSetup).toHaveBeenCalledWith(
       {
         localEnabled: true,
+        localSignupEnabled: false,
         oauthEnabled: true,
         passkeyEnabled: false,
       },
@@ -140,11 +141,43 @@ describe('SetupService', () => {
     expect(context.authService.validateSettingsForSetup).toHaveBeenCalledWith(
       {
         localEnabled: true,
+        localSignupEnabled: false,
         oauthEnabled: false,
         passkeyEnabled: true,
       },
       { oauth: undefined, passkey: passkeyCandidate },
     );
+  });
+
+  it('ignores partial OAuth and Passkey payloads when disabled during setup', async () => {
+    const context = createContext();
+
+    await context.service.complete({
+      ...completeDto,
+      oauthEnabled: false,
+      oauth: {
+        enabled: false,
+        issuerUrl: '',
+        clientId: '',
+      },
+      passkeyEnabled: false,
+      passkey: {
+        origin: '',
+        rpId: '',
+        rpName: '',
+      },
+    });
+
+    expect(
+      context.settingsService.validateOAuthSettings,
+    ).not.toHaveBeenCalled();
+    expect(context.settingsService.updateOAuthSettings).not.toHaveBeenCalled();
+    expect(
+      context.settingsService.validatePasskeySettings,
+    ).not.toHaveBeenCalled();
+    expect(
+      context.settingsService.updatePasskeySettings,
+    ).not.toHaveBeenCalled();
   });
 
   it('validates before claiming and creates the administrator after settings writes', async () => {

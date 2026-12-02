@@ -11,7 +11,12 @@ import {
   uptime as osUptime,
 } from 'os';
 import { join } from 'path';
-import { validateOutboundHttpUrl } from './common/security/outbound-http-policy';
+import {
+  createRestrictedUndiciDispatcher,
+  validateOutboundHttpUrl,
+} from './common/security/outbound-http-policy';
+import { shouldExposeApiDocs } from './common/security/api-exposure-policy';
+import { isProductionEnv } from './config/production-env';
 
 type AppReleaseChannel = 'stable' | 'prerelease';
 
@@ -87,6 +92,15 @@ export class AppService {
   } | null = null;
 
   getServiceIndex() {
+    const production = isProductionEnv(process.env);
+    if (production) {
+      return {
+        name: 'ICEDR API',
+        status: 'ok',
+        health: '/api/health',
+        ...(shouldExposeApiDocs(production) ? { docs: '/api/docs' } : {}),
+      };
+    }
     return {
       name: 'ICEDR API',
       architecture: 'NestJS Monolith',
@@ -157,9 +171,10 @@ export class AppService {
     }
 
     try {
+      const production = isProductionEnv(process.env);
       const validatedSource = validateOutboundHttpUrl(source, {
         label: 'Update check URL',
-        production: process.env.NODE_ENV === 'production',
+        production,
       }).toString();
       const releases = await fetchReleaseCandidates(validatedSource);
       const latest =
@@ -193,18 +208,18 @@ export class AppService {
         value: result,
       };
       return result;
-    } catch (error) {
+    } catch {
       return {
         checkedAt,
         currentReleaseChannel: this.versionInfo.releaseChannel,
         currentTag: this.versionInfo.tag,
         currentVersion: this.versionInfo.version,
-        error: error instanceof Error ? error.message : 'Update check failed',
+        error: 'Update check failed',
         latestReleaseChannel: null,
         latestTag: null,
         latestVersion: null,
         releaseUrl: null,
-        source,
+        source: null,
         updateAvailable: false,
       };
     }
@@ -357,15 +372,21 @@ function readBoolean(value: unknown) {
   return null;
 }
 
+const restrictedUpdateDispatcher = createRestrictedUndiciDispatcher();
+
 async function fetchReleaseCandidates(source: string) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), updateCheckTimeoutMs);
   try {
     const response = await fetch(source, {
+      dispatcher: restrictedUpdateDispatcher,
       headers: { accept: 'application/json' },
-      redirect: 'error',
+      redirect: 'manual',
       signal: controller.signal,
-    });
+    } as RequestInit);
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error('Update source redirect rejected');
+    }
     if (!response.ok) {
       throw new Error(`Update source returned HTTP ${response.status}`);
     }

@@ -26,6 +26,7 @@ export class WorkspacesService {
     workspaceId: string,
     dto: UpdateWorkspaceShareSettingsDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     await this.assertWorkspaceExists(workspaceId);
     const saved = await this.shareSettingsRepository.upsert(workspaceId, dto);
@@ -42,6 +43,7 @@ export class WorkspacesService {
             target: workspaceId,
             workspaceId,
             metadata: {
+              ...(auditMetadata ?? {}),
               ...(actorUserId ? { actorUserId } : {}),
               allowPermanent: saved.allowPermanent,
               anonymousAccess: saved.anonymousAccess,

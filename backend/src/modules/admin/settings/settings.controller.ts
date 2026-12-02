@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  HttpException,
   HttpStatus,
   Optional,
   Param,
@@ -15,6 +16,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
+import { createRequestAuditMetadata } from '../../../common/security/audit-metadata';
 import {
   UpdateOAuthSettingsDto,
   UpdatePasskeySettingsDto,
@@ -58,9 +60,14 @@ export class SiteSettingsController {
   async updateSettings(
     @Body() dto: UpdateSiteSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updateSiteSettings(dto, actor?.user?.id);
+    return this.settingsService.updateSiteSettings(
+      dto,
+      actor?.user?.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 
   @Get('translations')
@@ -73,9 +80,14 @@ export class SiteSettingsController {
   async upsertTranslation(
     @Body() dto: UpsertTranslationBundleDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.upsertTranslationBundle(dto, actor?.user?.id);
+    return this.settingsService.upsertTranslationBundle(
+      dto,
+      actor?.user?.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 }
 
@@ -127,9 +139,14 @@ export class SetupController {
   }
 }
 
+const oauthTestWindowMs = 5 * 60 * 1000;
+const oauthTestMaxAttempts = 10;
+
 @ApiTags('identity')
 @Controller('identity/oauth/settings')
 export class OAuthSettingsController {
+  private readonly testAttempts = new Map<string, number[]>();
+
   constructor(
     private readonly settingsService: SettingsService,
     private readonly adminGuard: AdminGuardService,
@@ -155,16 +172,22 @@ export class OAuthSettingsController {
     @Body() dto: UpdateOAuthSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requireAdminSession(authorization);
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    this.assertOAuthTestRateLimit(actor?.user?.id ?? 'admin');
     return this.settingsService.testOAuthProvider(dto);
   }
   @Post('providers')
   async createProvider(
     @Body() dto: UpdateOAuthSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.createOAuthProvider(dto, actor.user.id);
+    return this.settingsService.createOAuthProvider(
+      dto,
+      actor.user.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 
   @Patch('providers/:id')
@@ -172,9 +195,15 @@ export class OAuthSettingsController {
     @Param('id') id: string,
     @Body() dto: UpdateOAuthSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updateOAuthProvider(id, dto, actor.user.id);
+    return this.settingsService.updateOAuthProvider(
+      id,
+      dto,
+      actor.user.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 
   @Post('providers/:id/activate')
@@ -182,12 +211,14 @@ export class OAuthSettingsController {
   async activateProvider(
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
     return this.settingsService.updateOAuthProvider(
       id,
       { enabled: true },
       actor.user.id,
+      createRequestAuditMetadata(actor, request),
     );
   }
 
@@ -195,18 +226,53 @@ export class OAuthSettingsController {
   async deleteProvider(
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.deleteOAuthProvider(id, actor.user.id);
+    return this.settingsService.deleteOAuthProvider(
+      id,
+      actor.user.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 
   @Patch()
   async updateSettings(
     @Body() dto: UpdateOAuthSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updateOAuthSettings(dto, actor.user.id);
+    return this.settingsService.updateOAuthSettings(
+      dto,
+      actor.user.id,
+      createRequestAuditMetadata(actor, request),
+    );
+  }
+
+  private assertOAuthTestRateLimit(actorKey: string) {
+    const now = Date.now();
+    const recent = (this.testAttempts.get(actorKey) ?? []).filter(
+      (timestamp) => now - timestamp < oauthTestWindowMs,
+    );
+    if (recent.length >= oauthTestMaxAttempts) {
+      const oldest = recent[0] ?? now;
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((oldest + oauthTestWindowMs - now) / 1000),
+      );
+      throw new HttpException(
+        {
+          code: 'OAUTH_TEST_RATE_LIMITED',
+          message:
+            'Too many OAuth connection tests requested; please wait before trying again',
+          retryAfter,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    recent.push(now);
+    this.testAttempts.set(actorKey, recent);
   }
 }
 
@@ -228,8 +294,13 @@ export class PasskeySettingsController {
   async updateSettings(
     @Body() dto: UpdatePasskeySettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updatePasskeySettings(dto, actor?.user?.id);
+    return this.settingsService.updatePasskeySettings(
+      dto,
+      actor?.user?.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 }
