@@ -1,4 +1,11 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export type StorageSettings = {
@@ -87,6 +94,7 @@ export class UpdateStorageSettingsDto {
 
   @IsInt()
   @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;
@@ -113,6 +121,10 @@ export class UpdateStorageSettingsDto {
 
   @IsBoolean()
   @IsOptional()
+  clearSecretAccessKey?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
   forcePathStyle?: boolean;
 }
 
@@ -122,12 +134,14 @@ export class UpdateWorkspaceQuotaDto {
 
   @IsInt()
   @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;
 
   @IsInt()
   @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   defaultUserQuotaBytes?: number | null;
@@ -148,6 +162,7 @@ export class UpdateUserStorageQuotaDto {
 
   @IsInt()
   @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
   @Type(() => Number)
   @IsOptional()
   quotaBytes?: number | null;

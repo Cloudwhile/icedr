@@ -256,6 +256,60 @@ describe('AuditService SQLite overview aggregation', () => {
       'keyset-000',
     ]);
   });
+
+  it('pushes result filter to SQL pagination and normalizes blank shareToken/nodeId filters', async () => {
+    await client.auditEvent.createMany({
+      data: [
+        {
+          id: 'res-fail-1',
+          action: 'auth.login_failed',
+          actor: 'account',
+          target: 'user-a',
+          metadata: {},
+          createdAt: new Date('2026-08-12T10:00:00.000Z'),
+        },
+        {
+          id: 'res-ok-1',
+          action: 'auth.login',
+          actor: 'account',
+          target: 'user-b',
+          metadata: { result: 'success' },
+          createdAt: new Date('2026-08-12T11:00:00.000Z'),
+        },
+        {
+          id: 'res-fail-2',
+          action: 'file.download_started',
+          actor: 'account',
+          target: 'file-c',
+          metadata: { success: false },
+          createdAt: new Date('2026-08-12T12:00:00.000Z'),
+        },
+      ],
+    });
+    const findManySpy = jest.spyOn(client.auditEvent, 'findMany');
+
+    const failedPage = await service.listEvents({
+      limit: 1,
+      nodeId: '   ',
+      offset: 0,
+      result: 'failed',
+      shareToken: '',
+    });
+
+    expect(findManySpy).not.toHaveBeenCalled();
+    expect(failedPage.total).toBe(2);
+    expect(failedPage.summary).toEqual({ failed: 2, success: 0 });
+    expect(failedPage.items.map((item) => item.id)).toEqual(['res-fail-2']);
+
+    const successPage = await service.listEvents({
+      nodeId: '',
+      result: 'success',
+      shareToken: '  ',
+    });
+    expect(successPage.total).toBe(1);
+    expect(successPage.summary).toEqual({ failed: 0, success: 1 });
+    expect(successPage.items.map((item) => item.id)).toEqual(['res-ok-1']);
+  });
 });
 
 async function createAuditEventSchema(client: PrismaClient) {

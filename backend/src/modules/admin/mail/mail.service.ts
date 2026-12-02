@@ -1,27 +1,41 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
 import {
-  createRestrictedLookup,
   isBlockedOutboundAddress,
   isBlockedOutboundHostname,
+  resolveValidatedOutboundAddresses,
 } from '../../../common/security/outbound-http-policy';
 import type { MailSettings } from '../settings/settings.dto';
 import { SettingsService } from '../settings/settings.service';
 
+export const MAIL_HOST_RESOLVER = 'MAIL_HOST_RESOLVER';
+
+type MailHostResolver = typeof resolveValidatedOutboundAddresses;
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
+  private readonly resolveOutboundHost: MailHostResolver;
 
   constructor(
     private readonly settingsService: SettingsService,
     private readonly config: ConfigService,
-  ) {}
+    @Optional()
+    @Inject(MAIL_HOST_RESOLVER)
+    hostResolver?: MailHostResolver,
+  ) {
+    this.resolveOutboundHost =
+      hostResolver ?? resolveValidatedOutboundAddresses;
+  }
 
   async sendTestMessage(recipientEmail: string) {
     const settings = await this.settingsService.getMailSettings();
@@ -54,16 +68,22 @@ export class MailService {
     if (!this.settingsService.mailConfigured(settings)) {
       throw new ServiceUnavailableException('Mail delivery is not configured');
     }
-    this.assertAllowedMailHost(settings.host);
+    const target = await this.resolveAllowedMailTarget(settings.host);
     try {
       const production = Boolean(this.config.get<boolean>('app.production'));
       const requireStartTls =
         !settings.secure && (production || settings.port === 587);
       const hasAuth = Boolean(settings.username || settings.password);
       const transporter = nodemailer.createTransport({
-        host: settings.host,
+        host: target.connectHost,
         port: settings.port,
         secure: settings.secure,
+        ...(target.servername
+          ? {
+              servername: target.servername,
+              tls: { servername: target.servername },
+            }
+          : {}),
         ...(requireStartTls ? { requireTLS: true } : {}),
         ...(hasAuth
           ? {
@@ -73,7 +93,6 @@ export class MailService {
               },
             }
           : {}),
-        lookup: createRestrictedLookup(),
         connectionTimeout: 2_000,
         greetingTimeout: 2_000,
         socketTimeout: 3_000,
@@ -129,6 +148,88 @@ export class MailService {
         `<p style="font-size:24px;font-weight:700;letter-spacing:4px">${this.escapeHtml(input.code)}</p>`,
         `<p>It expires at ${this.escapeHtml(formattedExpiresAt)}.</p>`,
       ].join(''),
+    });
+  }
+
+  async sendEmailVerificationCode(input: {
+    email: string;
+    code: string;
+    expiresAt: string;
+    expiresInMinutes: number;
+    locale: 'en' | 'zh';
+  }) {
+    const [siteName, settings] = await Promise.all([
+      this.resolveSiteName(),
+      this.settingsService.getMailSettings(),
+    ]);
+    const footer = this.buildMailFooter(
+      siteName,
+      input.locale,
+      Boolean(settings.replyTo?.trim()),
+    );
+    const safeSiteName = this.escapeHtml(siteName);
+    const safeCode = this.escapeHtml(input.code);
+    const expiresIn = this.escapeHtml(
+      input.locale === 'zh'
+        ? `${input.expiresInMinutes} 分钟`
+        : `${input.expiresInMinutes} minutes`,
+    );
+    const content =
+      input.locale === 'zh'
+        ? {
+            subject: `${siteName} 邮箱验证`,
+            text: [
+              `你的 ${siteName} 邮箱验证码是 ${input.code}。`,
+              `该验证码 ${input.expiresInMinutes} 分钟内有效。`,
+              '如果不是你本人操作，请忽略这封邮件。',
+            ].join('\n'),
+            html: this.wrapPasswordResetHtml({
+              siteName: safeSiteName,
+              eyebrow: '邮箱验证',
+              title: '验证你的邮箱地址',
+              intro: `使用下面的验证码完成 ${safeSiteName} 账号邮箱验证。`,
+              code: safeCode,
+              expiresLabel: '有效期',
+              expiresValue: expiresIn,
+              notesTitle: '注意事项',
+              notes: [
+                '请勿将验证码告诉任何人。',
+                '验证码仅可使用一次；重新发送后旧验证码会自动失效。',
+                '如果不是你本人操作，请忽略这封邮件。',
+              ],
+              footer,
+            }),
+          }
+        : {
+            subject: `${siteName} email verification`,
+            text: [
+              `Your ${siteName} email verification code is ${input.code}.`,
+              `This code is valid for ${input.expiresInMinutes} minutes.`,
+              'If you did not request this, you can ignore this email.',
+            ].join('\n'),
+            html: this.wrapPasswordResetHtml({
+              siteName: safeSiteName,
+              eyebrow: 'Email verification',
+              title: 'Verify your email address',
+              intro: `Use the code below to verify your email address on ${safeSiteName}.`,
+              code: safeCode,
+              expiresLabel: 'Valid for',
+              expiresValue: expiresIn,
+              notesTitle: 'Security notes',
+              notes: [
+                'Do not share this code with anyone.',
+                'This code can be used only once; requesting a new code invalidates the old one.',
+                'If you did not request this, you can ignore this email.',
+              ],
+              footer,
+            }),
+          };
+
+    await this.sendWithSettings(settings, {
+      to: input.email,
+      subject: content.subject,
+      text: content.text,
+      html: content.html,
     });
   }
 
@@ -204,7 +305,7 @@ export class MailService {
     if (!this.settingsService.mailConfigured(settings)) {
       throw new ServiceUnavailableException('Mail delivery is not configured');
     }
-    this.assertAllowedMailHost(settings.host);
+    const target = await this.resolveAllowedMailTarget(settings.host);
 
     try {
       const production = Boolean(this.config.get<boolean>('app.production'));
@@ -212,9 +313,15 @@ export class MailService {
         !settings.secure && (production || settings.port === 587);
       const hasAuth = Boolean(settings.username || settings.password);
       const transporter = nodemailer.createTransport({
-        host: settings.host,
+        host: target.connectHost,
         port: settings.port,
         secure: settings.secure,
+        ...(target.servername
+          ? {
+              servername: target.servername,
+              tls: { servername: target.servername },
+            }
+          : {}),
         ...(requireStartTls ? { requireTLS: true } : {}),
         ...(hasAuth
           ? {
@@ -224,7 +331,6 @@ export class MailService {
               },
             }
           : {}),
-        lookup: createRestrictedLookup(),
         connectionTimeout: 5_000,
         greetingTimeout: 5_000,
         socketTimeout: 10_000,
@@ -250,7 +356,10 @@ export class MailService {
     }
   }
 
-  private assertAllowedMailHost(host: string) {
+  private async resolveAllowedMailTarget(host: string): Promise<{
+    connectHost: string;
+    servername?: string;
+  }> {
     const trimmed = host.trim();
     if (
       !trimmed ||
@@ -259,6 +368,38 @@ export class MailService {
     ) {
       throw new BadRequestException(
         'SMTP host points to a blocked internal or metadata address',
+      );
+    }
+    const bare = trimmed.replace(/^\[|\]$/g, '');
+    if (isIP(bare) !== 0) {
+      return { connectHost: bare };
+    }
+    try {
+      const addresses = await this.resolveOutboundHost(bare);
+      const selected = addresses[0];
+      if (!selected?.address || isBlockedOutboundAddress(selected.address)) {
+        throw new BadRequestException(
+          'SMTP host points to a blocked internal or metadata address',
+        );
+      }
+      return {
+        connectHost: selected.address,
+        servername: bare,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        (error as { code?: unknown }).code === 'EHOSTUNREACH'
+      ) {
+        throw new BadRequestException(
+          'SMTP host points to a blocked internal or metadata address',
+        );
+      }
+      throw new ServiceUnavailableException(
+        'Mail delivery failed. Check SMTP settings and try again.',
       );
     }
   }

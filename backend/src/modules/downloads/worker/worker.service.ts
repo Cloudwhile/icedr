@@ -18,11 +18,9 @@ export class WorkerService {
       : Boolean(this.config.get<string>('storage.endpoint'));
 
     return {
+      implemented: false,
       configured: queueConfigured && storageConfigured,
-      tasks:
-        queueConfigured && storageConfigured
-          ? ['thumbnail', 'scan', 'cleanup']
-          : [],
+      tasks: [] as string[],
       consumesFrom: 'Redis',
       processesObjectsIn: 'MinIO / S3 / R2',
     };

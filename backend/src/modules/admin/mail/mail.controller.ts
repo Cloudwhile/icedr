@@ -14,6 +14,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
+import { createRequestAuditMetadata } from '../../../common/security/audit-metadata';
 import {
   TestMailSettingsDto,
   UpdateMailSettingsDto,
@@ -53,9 +54,14 @@ export class MailSettingsController {
   async updateSettings(
     @Body() dto: UpdateMailSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    return this.settingsService.updateMailSettings(dto, actor?.user?.id);
+    return this.settingsService.updateMailSettings(
+      dto,
+      actor?.user?.id,
+      createRequestAuditMetadata(actor, request),
+    );
   }
 
   @Post('test')

@@ -16,6 +16,7 @@ export async function recordStorageIntegrityAudit(
   input: {
     action: StorageIntegrityAuditAction;
     actorUserId?: string | null;
+    auditMetadata?: Record<string, unknown>;
     errorCode?: string | null;
     status?: 'mismatch' | 'failed';
     mode?: 'backfill' | 'verify';
@@ -40,6 +41,7 @@ export async function recordStorageIntegrityAudit(
     action: input.action,
     actor: input.actorUserId ? 'account' : 'system',
     metadata: {
+      ...(input.auditMetadata ?? {}),
       ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
       ...(input.errorCode ? { errorCode: input.errorCode } : {}),
       ...(input.status ? { status: input.status } : {}),

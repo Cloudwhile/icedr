@@ -1,4 +1,7 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import { MailService } from './mail.service';
 
@@ -23,7 +26,13 @@ describe('MailService', () => {
     verifiedAt: null,
   };
 
-  function createService(configured = true) {
+  function createService(
+    configured = true,
+    hostResolver: (
+      hostname: string,
+    ) => Promise<Array<{ address: string; family: number }>> = () =>
+      Promise.resolve([{ address: '203.0.113.10', family: 4 }]),
+  ) {
     const sendMail = jest.fn(() => Promise.resolve());
     const verify = jest.fn(() => Promise.resolve(true));
     jest.mocked(nodemailer.createTransport).mockReturnValue({
@@ -61,7 +70,11 @@ describe('MailService', () => {
       ),
     };
     return {
-      service: new MailService(settingsService as never, config as never),
+      service: new MailService(
+        settingsService as never,
+        config as never,
+        hostResolver,
+      ),
       sendMail,
       verify,
       settingsService,
@@ -83,10 +96,23 @@ describe('MailService', () => {
       expect.objectContaining({
         connectionTimeout: 2_000,
         greetingTimeout: 2_000,
-        host: settings.host,
+        host: '203.0.113.10',
+        servername: settings.host,
+        tls: { servername: settings.host },
         socketTimeout: 3_000,
       }),
     );
+  });
+
+  it('rejects SMTP hostnames resolving to blocked cloud metadata addresses before connecting', async () => {
+    const { service } = createService(true, () =>
+      Promise.resolve([{ address: '169.254.169.254', family: 4 }]),
+    );
+
+    await expect(service.verifyCurrentTransport()).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(nodemailer.createTransport).not.toHaveBeenCalled();
   });
 
   it('sends a test message and returns safe settings without a password', async () => {

@@ -1,4 +1,7 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Optional } from '@nestjs/common';
+import { PrismaService } from '../../database/prisma.service';
+import type { Prisma } from '../../generated/prisma/client';
+import { createAuditEvent } from '../logs/audit-events';
 import type { BlobReconcileTaskResponse } from './storage-reconcile.dto';
 import {
   blobReconcileTaskStaleMs,
@@ -9,9 +12,14 @@ import {
   isTransferObjectReferenceProtected,
   isUploadSessionStagingCleanupProtected,
 } from './storage-reconcile-policy';
-import { StorageObjectService } from './storage-object.service';
+import {
+  type ListedStorageObject,
+  StorageObjectService,
+} from './storage-object.service';
 import { getWorkspaceObjectPrefixes } from './storage-object-keys';
 import { StorageSettingsUsageService } from './storage-settings-usage.service';
+
+const minimumOrphanGraceMinutes = 15;
 
 @Injectable()
 export class StorageReconcileRunner {
@@ -21,6 +29,7 @@ export class StorageReconcileRunner {
     private readonly reconcileRepository: StorageReconcileRepository,
     private readonly objectStorage: StorageObjectService,
     private readonly settingsUsage: StorageSettingsUsageService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
 
   async reconcileObjects(
@@ -30,13 +39,14 @@ export class StorageReconcileRunner {
       workspaceId?: string;
     },
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     if (this.reconcileInFlight) {
       throw new ConflictException('Storage reconciliation is already running');
     }
     this.reconcileInFlight = true;
     try {
-      return await this.runReconcileObjects(input, actorUserId);
+      return await this.runReconcileObjects(input, actorUserId, auditMetadata);
     } finally {
       this.reconcileInFlight = false;
     }
@@ -49,6 +59,7 @@ export class StorageReconcileRunner {
       workspaceId?: string;
     },
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     const taskStartedAt = new Date();
     const startedAt = taskStartedAt.toISOString();
@@ -127,8 +138,15 @@ export class StorageReconcileRunner {
         this.reconcileRepository.listUploadSessionCleanupReferences(
           workspaceId,
         ),
-        this.listObjectKeysForPrefixes(storagePrefixes),
+        this.listObjectsForPrefixes(storagePrefixes),
       ]);
+      const orphanGraceMinutes = Math.max(
+        staleUploadMinutes,
+        minimumOrphanGraceMinutes,
+      );
+      const orphanBefore = new Date(
+        scanNow.getTime() - orphanGraceMinutes * 60 * 1000,
+      );
       const fileReferences = allFileReferences.filter((reference) =>
         matchesActiveBackend(reference.objectKey),
       );
@@ -140,7 +158,7 @@ export class StorageReconcileRunner {
         fileReferences.map((reference) => [reference.objectKey, reference]),
       );
       const referencedObjectKeys = new Set(fileReferenceByObjectKey.keys());
-      const storageObjectKeys = new Set(storageObjects);
+      const storageObjectKeys = new Set(storageObjects.map((item) => item.key));
       const protectedUploadObjectKeys = new Set<string>();
       const cleanupEligibleUploadReferences = transferReferences.filter(
         (reference) =>
@@ -149,6 +167,8 @@ export class StorageReconcileRunner {
       const cleanupEligibleUploadSessions =
         uploadSessionCleanupReferences.filter(
           (reference) =>
+            (!reference.objectKey ||
+              matchesActiveBackend(reference.objectKey)) &&
             !isUploadSessionStagingCleanupProtected(
               reference,
               protectionWindow,
@@ -184,12 +204,14 @@ export class StorageReconcileRunner {
         }));
       const orphanObjects = storageObjects
         .filter(
-          (objectKey) =>
-            !referencedObjectKeys.has(objectKey) &&
-            !protectedUploadObjectKeys.has(objectKey),
+          (item) =>
+            !referencedObjectKeys.has(item.key) &&
+            !protectedUploadObjectKeys.has(item.key) &&
+            (item.lastModified === null ||
+              item.lastModified.getTime() <= orphanBefore.getTime()),
         )
-        .map((objectKey) => ({
-          objectKey,
+        .map((item) => ({
+          objectKey: item.key,
           workspaceId,
           reason: 'orphan-object' as const,
         }));
@@ -300,12 +322,29 @@ export class StorageReconcileRunner {
       }
 
       const finishedAt = new Date().toISOString();
-      return this.reconcileRepository.updateTask(task.id, {
+      const completedTask = await this.reconcileRepository.updateTask(task.id, {
         ...results,
         failureCode: null,
         finishedAt,
         status: 'completed',
       });
+      await this.recordAudit(
+        'system.storage_reconcile_completed',
+        workspaceId ?? 'storage',
+        {
+          ...(auditMetadata ?? {}),
+          actorUserId,
+          cleanup,
+          deletedObjects: results.summary.deletedObjects,
+          missingObjects: results.summary.missingObjects,
+          orphanObjects: results.summary.orphanObjects,
+          result: 'success',
+          staleUploads: results.summary.staleUploads,
+          taskId: task.id,
+        },
+        workspaceId ?? null,
+      );
+      return completedTask;
     } catch (error) {
       await this.reconcileRepository
         .updateTask(task.id, {
@@ -323,12 +362,76 @@ export class StorageReconcileRunner {
     return this.reconcileRepository.listTasks(limit);
   }
 
-  private async listObjectKeysForPrefixes(prefixes: string[]) {
-    if (prefixes.length === 0) return this.objectStorage.listObjectKeys();
-    const keys = await Promise.all(
-      prefixes.map((prefix) => this.objectStorage.listObjectKeys(prefix)),
+  private async listObjectsForPrefixes(
+    prefixes: string[],
+  ): Promise<ListedStorageObject[]> {
+    const fetchForPrefix = async (
+      prefix?: string,
+    ): Promise<ListedStorageObject[]> => {
+      if (typeof this.objectStorage.listObjects === 'function') {
+        return this.objectStorage.listObjects(prefix);
+      }
+      const keys = await this.objectStorage.listObjectKeys(prefix);
+      return keys.map((key) => ({ key, lastModified: null }));
+    };
+    if (prefixes.length === 0) return fetchForPrefix();
+    const lists = await Promise.all(
+      prefixes.map((prefix) => fetchForPrefix(prefix)),
     );
-    return [...new Set(keys.flat())];
+    const byKey = new Map<string, ListedStorageObject>();
+    for (const item of lists.flat()) {
+      const existing = byKey.get(item.key);
+      if (
+        !existing ||
+        (item.lastModified !== null &&
+          (existing.lastModified === null ||
+            item.lastModified.getTime() > existing.lastModified.getTime()))
+      ) {
+        byKey.set(item.key, item);
+      }
+    }
+    return [...byKey.values()];
+  }
+
+  private async recordAudit(
+    action: string,
+    target: string,
+    metadata: Record<string, unknown>,
+    workspaceId: string | null,
+  ) {
+    if (
+      !this.prisma?.auditEvent ||
+      typeof this.prisma.auditEvent.create !== 'function'
+    ) {
+      return;
+    }
+    try {
+      const event = createAuditEvent({
+        action,
+        actor:
+          typeof metadata.actorUserId === 'string' &&
+          metadata.actorUserId.trim()
+            ? 'account'
+            : 'system',
+        target,
+        workspaceId,
+        metadata,
+      });
+      await this.prisma.auditEvent.create({
+        data: {
+          id: event.id,
+          action: event.action,
+          actor: event.actor,
+          target: event.target,
+          workspaceId: event.workspaceId,
+          shareToken: event.shareToken,
+          nodeId: event.nodeId,
+          metadata: event.metadata as Prisma.InputJsonValue,
+        },
+      });
+    } catch {
+      return;
+    }
   }
 
   private async getReconcileStoragePrefixes(workspaceId?: string) {

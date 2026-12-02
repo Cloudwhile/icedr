@@ -34,7 +34,11 @@ export class StorageIntegrityTaskService {
     private readonly prisma: PrismaService,
   ) {}
 
-  async createTask(input: CreateStorageIntegrityTaskDto, actorUserId: string) {
+  async createTask(
+    input: CreateStorageIntegrityTaskDto,
+    actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const normalized = await this.validateCreateInput(input);
     const task = await this.prisma.$transaction(async (tx) => {
       const persisted = await this.repository.createOrReuseTask(
@@ -45,6 +49,7 @@ export class StorageIntegrityTaskService {
         await recordStorageIntegrityAudit(tx, {
           action: 'system.storage_integrity_task_started',
           actorUserId,
+          auditMetadata,
           mode: persisted.task.mode,
           result: 'success',
           scope: persisted.task.scope,
@@ -58,7 +63,11 @@ export class StorageIntegrityTaskService {
     return task;
   }
 
-  async cancelTask(taskId: string, actorUserId: string) {
+  async cancelTask(
+    taskId: string,
+    actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     const existing = await this.requireTask(taskId);
     if (existing.status !== 'queued' && existing.status !== 'running') {
       throw new BadRequestException({
@@ -66,7 +75,11 @@ export class StorageIntegrityTaskService {
         message: 'Only queued or running integrity tasks can be cancelled',
       });
     }
-    const cancelled = await this.repository.cancelTask(taskId, actorUserId);
+    const cancelled = await this.repository.cancelTask(
+      taskId,
+      actorUserId,
+      auditMetadata,
+    );
     if (!cancelled) {
       throw new BadRequestException({
         code: 'STORAGE_INTEGRITY_TASK_NOT_CANCELLABLE',
@@ -123,11 +136,17 @@ export class StorageIntegrityTaskService {
             },
           });
       if (!target?.objectKey || target.sizeBytes === null) {
-        throw new BadRequestException('无法为当前文件内容建立完整性任务');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_MISSING_OBJECT',
+          message: 'Cannot create an integrity task for this file content',
+        });
       }
       const expectedSizeBytes = Number(target.sizeBytes);
       if (!Number.isSafeInteger(expectedSizeBytes) || expectedSizeBytes < 0) {
-        throw new BadRequestException('文件大小超出完整性任务支持范围');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_SIZE_INVALID',
+          message: 'File size exceeds the supported range for integrity tasks',
+        });
       }
       const mode = target.checksumValue?.trim()
         ? ('verify' as const)
@@ -196,16 +215,23 @@ export class StorageIntegrityTaskService {
     taskId: string,
     resultIds: string[] | undefined,
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
     const source = await this.requireTask(taskId);
     if (source.status === 'queued' || source.status === 'running') {
-      throw new BadRequestException('运行中的任务不能重试');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_TASK_RUNNING_RETRY',
+        message: 'Queued or running integrity tasks cannot be retried',
+      });
     }
     const requestedIds = resultIds
       ? [...new Set(resultIds.map((id) => id.trim()).filter(Boolean))]
       : undefined;
     if (resultIds && requestedIds?.length !== resultIds.length) {
-      throw new BadRequestException('resultIds 必须非空且不能重复');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_RETRY_RESULT_IDS_INVALID',
+        message: 'resultIds must be non-empty and contain no duplicates',
+      });
     }
     const retryWholeFailedTask =
       source.status === 'failed' && requestedIds === undefined;
@@ -213,13 +239,19 @@ export class StorageIntegrityTaskService {
       ? await this.repository.getExecutionTask(taskId)
       : null;
     if (retryWholeFailedTask && !executionSource) {
-      throw new NotFoundException('完整性巡检任务不存在');
+      throw new NotFoundException({
+        code: 'STORAGE_INTEGRITY_TASK_NOT_FOUND',
+        message: 'Storage integrity task was not found',
+      });
     }
     if (
       executionSource?.retryResultIds.length &&
       !executionSource.retryOfTaskId
     ) {
-      throw new BadRequestException('完整性巡检任务的重试来源无效');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_RETRY_SOURCE_INVALID',
+        message: 'Integrity task retry source is invalid',
+      });
     }
     const results = retryWholeFailedTask
       ? []
@@ -229,7 +261,11 @@ export class StorageIntegrityTaskService {
       (results.length === 0 ||
         (requestedIds && results.length !== requestedIds.length))
     ) {
-      throw new BadRequestException('所选结果不可重试或不属于该任务');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_RETRY_RESULTS_UNAVAILABLE',
+        message:
+          'Selected results are not retryable or do not belong to this task',
+      });
     }
     const replaySelectedResults = Boolean(
       retryWholeFailedTask && executionSource?.retryResultIds.length,
@@ -271,6 +307,7 @@ export class StorageIntegrityTaskService {
         await recordStorageIntegrityAudit(tx, {
           action: 'system.storage_integrity_retry_started',
           actorUserId,
+          auditMetadata,
           mode: persisted.task.mode,
           result: 'success',
           scope: persisted.task.scope,
@@ -311,7 +348,12 @@ export class StorageIntegrityTaskService {
       nodeId.trim(),
       normalizedWorkspaceId!,
     );
-    if (!versions) throw new NotFoundException('完整性巡检目标不存在');
+    if (!versions) {
+      throw new NotFoundException({
+        code: 'STORAGE_INTEGRITY_TARGET_NOT_FOUND',
+        message: 'Storage integrity target was not found',
+      });
+    }
     return versions;
   }
 
@@ -321,10 +363,16 @@ export class StorageIntegrityTaskService {
     const nodeId = input.target?.nodeId?.trim() || undefined;
     const versionId = input.target?.versionId?.trim() || undefined;
     if (input.target && !nodeId && !versionId) {
-      throw new BadRequestException('target 必须包含 nodeId 或 versionId');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_TARGET_INVALID',
+        message: 'Target must specify nodeId or versionId',
+      });
     }
     if ((nodeId || versionId) && input.scope !== 'workspace') {
-      throw new BadRequestException('单目标巡检必须使用 workspace 范围');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_TARGET_SCOPE_INVALID',
+        message: 'Single-target integrity checks must use workspace scope',
+      });
     }
     if (nodeId || versionId) {
       const valid = versionId
@@ -353,25 +401,45 @@ export class StorageIntegrityTaskService {
               sizeBytes: true,
             },
           });
-      if (!valid) throw new BadRequestException('目标不属于指定工作区');
+      if (!valid) {
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_NOT_FOUND',
+          message: 'Target does not belong to the specified workspace',
+        });
+      }
       if (!valid.objectKey) {
-        throw new BadRequestException('目标没有可校验的存储对象');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_MISSING_OBJECT',
+          message: 'Target does not have a verifiable stored object',
+        });
       }
       if (valid.sizeBytes === null) {
-        throw new BadRequestException('目标缺少有效的文件大小');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_SIZE_INVALID',
+          message: 'Target is missing a valid file size',
+        });
       }
       const targetExpectedSizeBytes = Number(valid.sizeBytes);
       if (
         !Number.isSafeInteger(targetExpectedSizeBytes) ||
         targetExpectedSizeBytes < 0
       ) {
-        throw new BadRequestException('文件大小超出完整性任务支持范围');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_SIZE_INVALID',
+          message: 'File size exceeds the supported range for integrity tasks',
+        });
       }
       if (input.mode === 'verify' && !valid.checksumValue) {
-        throw new BadRequestException('目标尚无校验和，请先执行回填');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_MISSING_CHECKSUM',
+          message: 'Target has no recorded checksum yet; run backfill first',
+        });
       }
       if (input.mode === 'backfill' && valid.checksumValue) {
-        throw new BadRequestException('目标已有校验和，请使用重新验证模式');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_TARGET_CHECKSUM_EXISTS',
+          message: 'Target already has a checksum; use verify mode instead',
+        });
       }
       const canonicalNodeId =
         versionId && 'nodeId' in valid && typeof valid.nodeId === 'string'
@@ -409,22 +477,36 @@ export class StorageIntegrityTaskService {
     const normalizedWorkspaceId = workspaceId?.trim();
     if (scope === 'all') {
       if (normalizedWorkspaceId) {
-        throw new BadRequestException('all 范围不能指定 workspaceId');
+        throw new BadRequestException({
+          code: 'STORAGE_INTEGRITY_SCOPE_INVALID',
+          message: 'workspaceId cannot be specified when scope is all',
+        });
       }
       return undefined;
     }
     if (!normalizedWorkspaceId) {
-      throw new BadRequestException('workspace 范围必须指定 workspaceId');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_SCOPE_INVALID',
+        message: 'workspaceId is required when scope is workspace',
+      });
     }
     if (!(await this.repository.workspaceExists(normalizedWorkspaceId))) {
-      throw new BadRequestException('指定的工作区不存在');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_WORKSPACE_NOT_FOUND',
+        message: 'Specified workspace does not exist',
+      });
     }
     return normalizedWorkspaceId;
   }
 
   private async requireTask(taskId: string) {
     const task = await this.repository.getTask(taskId.trim());
-    if (!task) throw new NotFoundException('完整性巡检任务不存在');
+    if (!task) {
+      throw new NotFoundException({
+        code: 'STORAGE_INTEGRITY_TASK_NOT_FOUND',
+        message: 'Storage integrity task was not found',
+      });
+    }
     return task;
   }
 }

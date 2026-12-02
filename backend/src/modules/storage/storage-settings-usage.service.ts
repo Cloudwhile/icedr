@@ -12,11 +12,18 @@ import { dirname, resolve } from 'path';
 import {
   createRestrictedHttpAgent,
   createRestrictedHttpsAgent,
+  createRestrictedUndiciDispatcher,
+  validateOutboundHttpUrl,
 } from '../../common/security/outbound-http-policy';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { createAuditEvent } from '../logs/audit-events';
 import { validateStorageEndpoint } from './storage-endpoint-policy';
+import {
+  assertQuotaHierarchyAgainstPolicy,
+  assertSafePositiveQuota,
+  assertWorkspaceDefaultUserQuotaHierarchy,
+} from './storage-quota-policy';
 import {
   addStorageBucket,
   buildFolderPathMap,
@@ -65,6 +72,7 @@ export class StorageSettingsUsageService {
   private readonly httpsAgent = createRestrictedHttpsAgent({
     keepAlive: true,
   });
+  private readonly metricsDispatcher = createRestrictedUndiciDispatcher();
 
   constructor(
     private readonly config: ConfigService,
@@ -121,6 +129,7 @@ export class StorageSettingsUsageService {
   async updateSettings(
     dto: UpdateStorageSettingsDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ): Promise<StorageSettingsResponse> {
     const { nextDraft, physicalCapacity } =
       await this.prepareSettingsUpdate(dto);
@@ -129,6 +138,7 @@ export class StorageSettingsUsageService {
       'system.storage_settings_updated',
       'storage',
       {
+        ...(auditMetadata ?? {}),
         ...(actorUserId ? { actorUserId } : {}),
         bucket: next.bucket,
         distributedStorageEnabled: next.distributedStorageEnabled,
@@ -147,6 +157,7 @@ export class StorageSettingsUsageService {
   }
 
   private async prepareSettingsUpdate(dto: UpdateStorageSettingsDto) {
+    assertSafePositiveQuota(dto.quotaBytes, 'Storage policy quota');
     const current = await this.getResolvedSettings({
       enableConfiguredObjectStorage: false,
     });
@@ -162,6 +173,11 @@ export class StorageSettingsUsageService {
     }
     const physicalCapacity = await this.getPhysicalCapacity(nextDraft);
     this.assertStoragePolicyQuotaWithinCapacity(nextDraft, physicalCapacity);
+    if (dto.quotaBytes !== undefined && nextDraft.quotaBytes !== null) {
+      await assertQuotaHierarchyAgainstPolicy(this.prisma, {
+        storagePolicyQuotaBytes: BigInt(nextDraft.quotaBytes),
+      });
+    }
     return { nextDraft, physicalCapacity };
   }
 
@@ -423,7 +439,10 @@ export class StorageSettingsUsageService {
   async updateWorkspaceQuota(
     dto: UpdateWorkspaceQuotaDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
+    assertSafePositiveQuota(dto.quotaBytes, 'Workspace quota');
+    assertSafePositiveQuota(dto.defaultUserQuotaBytes, 'Default user quota');
     await this.assertQuotaWithinPolicy(
       dto.quotaBytes,
       'Workspace quota exceeds the storage policy quota',
@@ -451,15 +470,17 @@ export class StorageSettingsUsageService {
           ? Number(existingWorkspace.defaultUserQuotaBytes)
           : null
         : dto.defaultUserQuotaBytes;
-    if (
-      nextWorkspaceQuota !== null &&
-      nextDefaultUserQuota !== null &&
-      nextDefaultUserQuota > nextWorkspaceQuota
-    ) {
-      throw new BadRequestException(
-        'Default user quota exceeds the workspace quota',
-      );
-    }
+    const storagePolicyQuotaBytes = await this.getConfiguredQuotaBytes();
+    assertWorkspaceDefaultUserQuotaHierarchy({
+      defaultUserQuotaBytes:
+        nextDefaultUserQuota === null ? null : BigInt(nextDefaultUserQuota),
+      storagePolicyQuotaBytes:
+        storagePolicyQuotaBytes === null
+          ? null
+          : BigInt(storagePolicyQuotaBytes),
+      workspaceQuotaBytes:
+        nextWorkspaceQuota === null ? null : BigInt(nextWorkspaceQuota),
+    });
     const updated = await this.prisma.workspace.update({
       where: { id: dto.workspaceId },
       data: {
@@ -482,6 +503,7 @@ export class StorageSettingsUsageService {
       select: { defaultUserQuotaBytes: true, quotaBytes: true },
     });
     await this.recordAudit('file.quota_updated', dto.workspaceId, {
+      ...(auditMetadata ?? {}),
       ...(actorUserId ? { actorUserId } : {}),
       defaultUserQuotaBytes:
         updated?.defaultUserQuotaBytes !== null &&
@@ -499,7 +521,9 @@ export class StorageSettingsUsageService {
   async updateUserStorageQuota(
     dto: UpdateUserStorageQuotaDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
+    assertSafePositiveQuota(dto.quotaBytes, 'User quota');
     const email = dto.email?.trim().toLowerCase();
     const userId = dto.userId?.trim();
     const workspaceId = dto.workspaceId?.trim() || 'workspace-default';
@@ -543,6 +567,7 @@ export class StorageSettingsUsageService {
       },
     });
     await this.recordAudit('file.user_quota_updated', workspaceId, {
+      ...(auditMetadata ?? {}),
       ...(actorUserId ? { actorUserId } : {}),
       quotaBytes:
         user.storageQuotaBytes !== null && user.storageQuotaBytes !== undefined
@@ -681,8 +706,9 @@ export class StorageSettingsUsageService {
       region: dto.region ?? current.region,
       bucket: dto.bucket ?? current.bucket,
       accessKeyId: dto.accessKeyId ?? current.accessKeyId,
-      secretAccessKey:
-        dto.secretAccessKey === undefined
+      secretAccessKey: dto.clearSecretAccessKey
+        ? ''
+        : dto.secretAccessKey === undefined || dto.secretAccessKey === ''
           ? current.secretAccessKey
           : dto.secretAccessKey,
       forcePathStyle: dto.forcePathStyle ?? current.forcePathStyle,
@@ -932,7 +958,10 @@ export class StorageSettingsUsageService {
     if (!metricsEndpoint) return null;
 
     try {
-      return new URL(metricsEndpoint).toString();
+      return validateOutboundHttpUrl(metricsEndpoint, {
+        label: 'Storage metrics endpoint',
+        production: false,
+      }).toString();
     } catch {
       return null;
     }
@@ -947,14 +976,17 @@ export class StorageSettingsUsageService {
 
     try {
       const response = await fetch(metricsEndpoint, {
+        dispatcher: this.metricsDispatcher,
         headers: {
           Accept: 'text/plain',
           ...(metricsBearerToken
             ? { Authorization: `Bearer ${metricsBearerToken}` }
             : {}),
         },
+        redirect: 'manual',
         signal: controller.signal,
-      });
+      } as RequestInit);
+      if (response.status >= 300 && response.status < 400) return '';
       if (!response.ok) return '';
       return response.text();
     } finally {

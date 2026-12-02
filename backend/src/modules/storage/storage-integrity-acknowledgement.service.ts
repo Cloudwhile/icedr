@@ -11,14 +11,34 @@ export class StorageIntegrityAcknowledgementService {
     private readonly repository: StorageIntegrityAcknowledgementRepository,
   ) {}
 
-  async acknowledgeResult(resultId: string, actorUserId: string) {
-    const outcome = await this.repository.acknowledgeResult(
-      resultId.trim(),
-      actorUserId.trim(),
-    );
-    if (!outcome) throw new NotFoundException('完整性巡检结果不存在');
+  async acknowledgeResult(
+    resultId: string,
+    actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
+    const outcome =
+      auditMetadata !== undefined
+        ? await this.repository.acknowledgeResult(
+            resultId.trim(),
+            actorUserId.trim(),
+            auditMetadata,
+          )
+        : await this.repository.acknowledgeResult(
+            resultId.trim(),
+            actorUserId.trim(),
+          );
+    if (!outcome) {
+      throw new NotFoundException({
+        code: 'STORAGE_INTEGRITY_RESULT_NOT_FOUND',
+        message: 'Storage integrity result was not found',
+      });
+    }
     if (outcome.kind === 'invalid-status') {
-      throw new BadRequestException('只有异常或失败的完整性结果可以确认');
+      throw new BadRequestException({
+        code: 'STORAGE_INTEGRITY_RESULT_NOT_ACTIONABLE',
+        message:
+          'Only mismatched or failed integrity results can be acknowledged',
+      });
     }
     return outcome.result;
   }

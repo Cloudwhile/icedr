@@ -9,9 +9,10 @@ export class QueueService {
     const configured = Boolean(this.config.get<boolean>('redis.configured'));
     return {
       provider: 'Redis',
+      implemented: false,
       configured,
       connectionConfigured: configured,
-      queues: configured ? ['thumbnail', 'scan', 'cleanup'] : [],
+      queues: [] as string[],
     };
   }
 }

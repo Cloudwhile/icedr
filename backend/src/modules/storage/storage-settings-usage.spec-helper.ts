@@ -115,6 +115,7 @@ export function createStorageTestContext(
     reconcileRepository,
     objectStorage,
     settingsUsage,
+    prisma,
   );
 
   return {

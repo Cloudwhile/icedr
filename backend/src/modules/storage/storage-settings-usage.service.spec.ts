@@ -292,4 +292,47 @@ minio_cluster_capacity_usable_free_bytes 250
     ).rejects.toThrow('Workspace quota exceeds the storage policy quota');
     expect(workspaceUpdate).not.toHaveBeenCalled();
   });
+
+  it('preserves stored S3 secretAccessKey when empty string is sent unless clearSecretAccessKey is true', async () => {
+    const { service, settingsRepository, update } = createStorageTestContext();
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      ...baseStorageSettings(),
+      endpoint: 'https://s3.example.com',
+      bucket: 'icedr-prod',
+      accessKeyId: 'prod-key',
+      secretAccessKey: 'stored-secret',
+      storageProfileExplicit: true,
+    });
+
+    await service.updateSettings({ secretAccessKey: '' });
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secretAccessKey: 'stored-secret' }),
+    );
+
+    await service.updateSettings({
+      clearSecretAccessKey: true,
+      distributedStorageEnabled: false,
+    });
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secretAccessKey: '' }),
+    );
+  });
+
+  it('rejects lowering storage policy quota below an existing workspace quota via updateSettings', async () => {
+    const { prisma, service, update } = createStorageTestContext();
+    (prisma.workspace as unknown as { findMany: jest.Mock }).findMany = jest
+      .fn()
+      .mockResolvedValue([
+        {
+          id: 'workspace-default',
+          quotaBytes: 5000n,
+          defaultUserQuotaBytes: null,
+        },
+      ]);
+
+    await expect(service.updateSettings({ quotaBytes: 2000 })).rejects.toThrow(
+      'Storage policy quota cannot be lower than an existing workspace quota',
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
 });

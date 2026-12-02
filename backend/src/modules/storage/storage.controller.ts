@@ -9,9 +9,12 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
+import { createRequestAuditMetadata } from '../../common/security/audit-metadata';
 import { RunBlobReconcileDto } from './storage-reconcile.dto';
 import {
   UpdateStorageSettingsDto,
@@ -30,7 +33,7 @@ export class StorageController {
 
   @Get('profile')
   async getProfile(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'read');
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.storageService.getProfile();
   }
 
@@ -70,26 +73,36 @@ export class StorageController {
   async updateWorkspaceQuota(
     @Body() dto: UpdateWorkspaceQuotaDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.storageService.updateWorkspaceQuota(dto, session?.user?.id);
+    return this.storageService.updateWorkspaceQuota(
+      dto,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Patch('usage/user-quota')
   async updateUserStorageQuota(
     @Body() dto: UpdateUserStorageQuotaDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.storageService.updateUserStorageQuota(dto, session?.user?.id);
+    return this.storageService.updateUserStorageQuota(
+      dto,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Get('reconcile/tasks')
@@ -117,26 +130,36 @@ export class StorageController {
   async reconcileObjects(
     @Body() dto: RunBlobReconcileDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.storageService.reconcileObjects(dto, session.user.id);
+    return this.storageService.reconcileObjects(
+      dto,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Patch('settings')
   async updateSettings(
     @Body() dto: UpdateStorageSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'storage',
       'manage',
     );
-    return this.storageService.updateSettings(dto, session?.user?.id);
+    return this.storageService.updateSettings(
+      dto,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Post('settings/test')

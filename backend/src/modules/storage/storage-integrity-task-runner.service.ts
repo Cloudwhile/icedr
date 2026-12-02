@@ -293,7 +293,7 @@ export class StorageIntegrityTaskRunner
         bytesRead: 0,
         checkedAt: new Date(),
         errorCode: 'target-changed',
-        errorMessage: '文件内容引用已发生变化',
+        errorMessage: 'File content reference changed before verification',
         leaseOwner: this.leaseOwner,
         reference,
         sourceResultId: reference.sourceResultId,
@@ -334,11 +334,8 @@ export class StorageIntegrityTaskRunner
           },
           signal,
         });
-      } catch (error) {
-        if (
-          signal.aborted ||
-          (error instanceof Error && error.name === 'AbortError')
-        ) {
+      } catch {
+        if (signal.aborted) {
           throw new LeaseLostError();
         }
         result = {
@@ -391,10 +388,10 @@ export class StorageIntegrityTaskRunner
 
 function safeVerificationMessage(code: StorageIntegrityFailureCode) {
   const messages: Record<StorageIntegrityFailureCode, string> = {
-    'checksum-mismatch': '内容校验和与记录不一致',
-    'missing-object': '存储对象不存在',
-    'size-mismatch': '对象大小与记录不一致',
-    'verification-failed': '无法读取并校验存储对象',
+    'checksum-mismatch': 'Stored object checksum does not match recorded hash',
+    'missing-object': 'Stored object was not found',
+    'size-mismatch': 'Stored object size does not match recorded size',
+    'verification-failed': 'Stored object could not be read for verification',
   };
   return messages[code];
 }

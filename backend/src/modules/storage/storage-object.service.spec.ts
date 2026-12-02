@@ -553,4 +553,71 @@ describe('StorageObjectService', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toBeInstanceOf(HeadObjectCommand);
   });
+
+  it('maps S3 PreconditionFailed (412) responses to PreconditionFailedException', async () => {
+    const { PreconditionFailedException } = await import('@nestjs/common');
+    const { objectStorage, service } = createStorageTestContext();
+    const send = jest
+      .fn()
+      .mockResolvedValueOnce({ ContentLength: 10, ETag: '"etag-1"' })
+      .mockRejectedValueOnce({
+        name: 'PreconditionFailed',
+        $metadata: { httpStatusCode: 412 },
+      });
+    jest
+      .spyOn(
+        objectStorage as unknown as {
+          createClient: () => { send: typeof send };
+        },
+        'createClient',
+      )
+      .mockReturnValue({ send });
+
+    await expect(
+      service.openObjectStream({
+        objectKey: 'workspace-default/root/changing.txt',
+        range: 'bytes=0-3',
+      }),
+    ).rejects.toBeInstanceOf(PreconditionFailedException);
+  });
+
+  it('ignores .tmp staging files in listObjects and maps missing local readObjectText to 404', async () => {
+    const { service, settingsRepository } = createStorageTestContext();
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      distributedStorageEnabled: false,
+      quotaBytes: null,
+      endpoint: '',
+      region: 'us-east-1',
+      bucket: '',
+      accessKeyId: '',
+      secretAccessKey: '',
+      forcePathStyle: true,
+      storageProfileExplicit: true,
+      updatedAt: new Date(0).toISOString(),
+    });
+    const objectKey = 'local/workspace-default/root/atomic-note.txt';
+    const tempFilePath =
+      'backend/.tmp/storage-service-spec-local-files/workspace-default/root/atomic-note.txt.abc.tmp';
+    try {
+      await service.writeObjectText(objectKey, 'hello atomic');
+      await writeFile(tempFilePath, 'partial', 'utf8');
+
+      const listed = await service.listObjects();
+      expect(listed.map((item) => item.key)).toEqual([objectKey]);
+      expect(Number.isFinite(listed[0]?.lastModified?.getTime())).toBe(true);
+      await expect(service.readObjectText(objectKey)).resolves.toBe(
+        'hello atomic',
+      );
+      await expect(
+        service.readObjectText(
+          'local/workspace-default/root/does-not-exist.txt',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    } finally {
+      await rm('backend/.tmp/storage-service-spec-local-files', {
+        force: true,
+        recursive: true,
+      });
+    }
+  });
 });

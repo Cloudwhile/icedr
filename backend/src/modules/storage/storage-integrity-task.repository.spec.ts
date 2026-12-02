@@ -38,7 +38,7 @@ function reference() {
 }
 
 describe('StorageIntegrityTaskRepository', () => {
-  it('keeps all-scope history separate from workspace-scoped tasks', async () => {
+  it('returns all tasks for all-scope history and filters workspace-scoped tasks', async () => {
     const findMany = jest.fn(() => Promise.resolve([]));
     const count = jest.fn(() => Promise.resolve(0));
     const repository = new StorageIntegrityTaskRepository({
@@ -47,9 +47,9 @@ describe('StorageIntegrityTaskRepository', () => {
 
     await repository.listTasks({ limit: 20, offset: 0, scope: 'all' });
     expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { scope: 'all' } }),
+      expect.objectContaining({ where: {} }),
     );
-    expect(count).toHaveBeenCalledWith({ where: { scope: 'all' } });
+    expect(count).toHaveBeenCalledWith({ where: {} });
 
     await repository.listTasks({
       limit: 20,
@@ -350,7 +350,7 @@ describe('StorageIntegrityTaskRepository', () => {
     );
     expect(result).toMatchObject({
       errorCode: 'target-changed',
-      errorMessage: '文件内容引用已发生变化',
+      errorMessage: 'File content reference changed before verification',
       status: 'failed',
     });
     expect(auditCreate).toHaveBeenCalledWith({

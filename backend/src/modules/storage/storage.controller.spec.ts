@@ -37,7 +37,11 @@ describe('StorageController', () => {
       'storage',
       'manage',
     );
-    expect(reconcileObjects).toHaveBeenCalledWith(dto, 'admin-a');
+    expect(reconcileObjects).toHaveBeenCalledWith(
+      dto,
+      'admin-a',
+      expect.objectContaining({ actorUserId: 'admin-a' }),
+    );
   });
 
   it('does not start reconcile when permission validation fails', async () => {

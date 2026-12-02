@@ -21,7 +21,7 @@ describe('StorageReconcileRunner', () => {
       status: 'running',
     });
     updateReconcileTask.mockResolvedValue(completedTask);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
 
     const result = await service.reconcileObjects(
       { cleanup: false, workspaceId: ' workspace-default ' },
@@ -84,7 +84,7 @@ describe('StorageReconcileRunner', () => {
       id: 'blobrec-2',
       status: 'failed',
     });
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
 
     await expect(service.reconcileObjects({}, 'admin-b')).rejects.toBe(failure);
     expect(updateReconcileTask).toHaveBeenCalledWith(
@@ -126,8 +126,10 @@ describe('StorageReconcileRunner', () => {
       },
     ]);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/expired.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/expired.bin', lastModified: new Date(0) },
+      ]);
 
     await service.reconcileObjects(
       { cleanup: false, workspaceId: 'workspace-default' },
@@ -191,7 +193,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-dry-run',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const deleteUploadSessionParts = jest
       .spyOn(objectStorage, 'deleteUploadSessionParts')
       .mockResolvedValue();
@@ -248,7 +250,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-active-claim',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const deleteUploadSessionParts = jest
       .spyOn(objectStorage, 'deleteUploadSessionParts')
       .mockResolvedValue();
@@ -311,7 +313,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-stale-staging',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const deleteUploadSessionParts = jest
       .spyOn(objectStorage, 'deleteUploadSessionParts')
       .mockRejectedValue(new Error('staging cleanup failed'));
@@ -362,7 +364,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-stale-multipart',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const abortMultipartUpload = jest
       .spyOn(objectStorage, 'abortMultipartUpload')
       .mockResolvedValue();
@@ -415,7 +417,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-stale-multipart',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     jest
       .spyOn(objectStorage, 'abortMultipartUpload')
       .mockRejectedValue(new Error('multipart cleanup failed'));
@@ -475,7 +477,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-legacy-expired',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const deleteUploadSessionParts = jest
       .spyOn(objectStorage, 'deleteUploadSessionParts')
       .mockResolvedValue();
@@ -522,7 +524,7 @@ describe('StorageReconcileRunner', () => {
         uploadSessionId: 'session-legacy-session',
       },
     ]);
-    jest.spyOn(objectStorage, 'listObjectKeys').mockResolvedValue([]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
     const deleteUploadSessionParts = jest
       .spyOn(objectStorage, 'deleteUploadSessionParts')
       .mockResolvedValue();
@@ -562,8 +564,10 @@ describe('StorageReconcileRunner', () => {
       },
     ]);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/paused.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/paused.bin', lastModified: new Date(0) },
+      ]);
     const deleteObject = jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValue();
@@ -614,8 +618,10 @@ describe('StorageReconcileRunner', () => {
       },
     ]);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/shared.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/shared.bin', lastModified: new Date(0) },
+      ]);
     const deleteObject = jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValue();
@@ -654,8 +660,10 @@ describe('StorageReconcileRunner', () => {
       },
     ]);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/future-state.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/future-state.bin', lastModified: new Date(0) },
+      ]);
     const deleteObject = jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValue();
@@ -698,8 +706,10 @@ describe('StorageReconcileRunner', () => {
       },
     ]);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/legacy-queued.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/legacy-queued.bin', lastModified: new Date(0) },
+      ]);
     const deleteObject = jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValue();
@@ -735,8 +745,10 @@ describe('StorageReconcileRunner', () => {
     );
     isObjectKeyProtected.mockResolvedValue(true);
     jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/finalizing.bin']);
+      .spyOn(objectStorage, 'listObjects')
+      .mockResolvedValue([
+        { key: 'uploads/finalizing.bin', lastModified: new Date(0) },
+      ]);
     const deleteObject = jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValue();
@@ -772,9 +784,10 @@ describe('StorageReconcileRunner', () => {
       (_id: string, input: Record<string, unknown>) =>
         Promise.resolve({ id: 'blobrec-6', ...input }),
     );
-    jest
-      .spyOn(objectStorage, 'listObjectKeys')
-      .mockResolvedValue(['uploads/orphan-a.bin', 'uploads/orphan-b.bin']);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([
+      { key: 'uploads/orphan-a.bin', lastModified: new Date(0) },
+      { key: 'uploads/orphan-b.bin', lastModified: new Date(0) },
+    ]);
     jest
       .spyOn(objectStorage, 'deleteObject')
       .mockResolvedValueOnce()
@@ -796,5 +809,114 @@ describe('StorageReconcileRunner', () => {
         summary: expect.objectContaining({ deletedObjects: 1 }) as unknown,
       }),
     );
+  });
+
+  it('skips freshly created unreferenced objects within the orphan grace window and audits cleanup', async () => {
+    const {
+      createReconcileTask,
+      objectStorage,
+      prisma,
+      service,
+      updateReconcileTask,
+    } = createStorageTestContext();
+    createReconcileTask.mockResolvedValue({ id: 'blobrec-grace' });
+    updateReconcileTask.mockImplementation(
+      (_id: string, input: Record<string, unknown>) =>
+        Promise.resolve({ id: 'blobrec-grace', ...input }),
+    );
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([
+      { key: 'uploads/fresh-text-edit.txt', lastModified: new Date() },
+      {
+        key: 'uploads/old-orphan.bin',
+        lastModified: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      },
+    ]);
+    const deleteObject = jest
+      .spyOn(objectStorage, 'deleteObject')
+      .mockResolvedValue();
+    const createAuditEvent = jest.spyOn(prisma.auditEvent, 'create');
+
+    await service.reconcileObjects(
+      {
+        cleanup: true,
+        staleUploadMinutes: 5,
+        workspaceId: 'workspace-default',
+      },
+      'admin-grace',
+      { ip: '203.0.113.5' },
+    );
+
+    expect(deleteObject).toHaveBeenCalledTimes(1);
+    expect(deleteObject).toHaveBeenCalledWith('uploads/old-orphan.bin');
+    expect(updateReconcileTask).toHaveBeenCalledWith(
+      'blobrec-grace',
+      expect.objectContaining({
+        deletedObjects: ['uploads/old-orphan.bin'],
+        orphanObjects: [
+          {
+            objectKey: 'uploads/old-orphan.bin',
+            reason: 'orphan-object',
+            workspaceId: 'workspace-default',
+          },
+        ],
+      }),
+    );
+    expect(createAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'system.storage_reconcile_completed',
+          metadata: expect.objectContaining({
+            actorUserId: 'admin-grace',
+            cleanup: true,
+            deletedObjects: 1,
+            ip: '203.0.113.5',
+            taskId: 'blobrec-grace',
+          }) as unknown,
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('skips upload session cleanup belonging to an inactive storage backend', async () => {
+    const {
+      createReconcileTask,
+      objectStorage,
+      reconcileRepository,
+      service,
+      updateReconcileTask,
+    } = createStorageTestContext();
+    createReconcileTask.mockResolvedValue({ id: 'blobrec-backend-filter' });
+    updateReconcileTask.mockImplementation(
+      (_id: string, input: Record<string, unknown>) =>
+        Promise.resolve({ id: 'blobrec-backend-filter', ...input }),
+    );
+    (
+      reconcileRepository.listUploadSessionCleanupReferences as jest.Mock
+    ).mockResolvedValue([
+      {
+        completionStartedAt: null,
+        completionToken: null,
+        createdAt: new Date(0).toISOString(),
+        expiresAt: new Date(0).toISOString(),
+        multipartUploadId: null,
+        objectKey: 'local/workspace-default/root/local-session.bin',
+        status: 'expired',
+        storageFinalizedAt: null,
+        transferId: 'transfer-local-inactive',
+        updatedAt: new Date(0).toISOString(),
+        uploadSessionId: 'session-local-inactive',
+      },
+    ]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
+    const deleteUploadSessionParts = jest
+      .spyOn(objectStorage, 'deleteUploadSessionParts')
+      .mockResolvedValue();
+
+    await service.reconcileObjects(
+      { cleanup: true, workspaceId: 'workspace-default' },
+      'admin-backend',
+    );
+
+    expect(deleteUploadSessionParts).not.toHaveBeenCalled();
   });
 });

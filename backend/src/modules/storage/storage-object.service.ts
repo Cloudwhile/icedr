@@ -18,6 +18,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  PreconditionFailedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -64,6 +65,11 @@ export type ObjectStreamResult = {
 };
 
 export type ObjectHeadResult = Omit<ObjectStreamResult, 'stream'>;
+
+export type ListedStorageObject = {
+  key: string;
+  lastModified: Date | null;
+};
 
 @Injectable()
 export class StorageObjectService {
@@ -421,9 +427,16 @@ export class StorageObjectService {
     }
 
     const filePath = this.resolveLocalObjectPath(objectKey);
+    const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
     await mkdir(dirname(filePath), { recursive: true });
-    await pipeline(stream, createWriteStream(filePath));
-    return { objectKey, stored: true };
+    try {
+      await pipeline(stream, createWriteStream(stagedPath));
+      await fileSystem.rename(stagedPath, filePath);
+      return { objectKey, stored: true };
+    } catch (error) {
+      await rm(stagedPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   async writeUploadSessionPart(
@@ -598,15 +611,15 @@ export class StorageObjectService {
     );
   }
 
-  async listObjectKeys(prefix?: string) {
+  async listObjects(prefix?: string): Promise<ListedStorageObject[]> {
     if (!(await this.distributedStorageEnabled())) {
-      return this.listLocalObjectKeys(prefix);
+      return this.listLocalObjects(prefix);
     }
 
     const settings = await this.getResolvedSettings();
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
-    const keys: string[] = [];
+    const objects: ListedStorageObject[] = [];
     let continuationToken: string | undefined;
 
     do {
@@ -618,31 +631,63 @@ export class StorageObjectService {
         }),
       );
       response.Contents?.forEach((item) => {
-        if (item.Key) keys.push(item.Key);
+        if (item.Key) {
+          objects.push({
+            key: item.Key,
+            lastModified: item.LastModified ?? null,
+          });
+        }
       });
       continuationToken = response.NextContinuationToken;
     } while (continuationToken);
 
-    return keys;
+    return objects;
+  }
+
+  async listObjectKeys(prefix?: string) {
+    return (await this.listObjects(prefix)).map((item) => item.key);
   }
 
   async readObjectText(objectKey: string, maxBytes = 1024 * 1024) {
     if (this.isLocalObjectKey(objectKey)) {
       const filePath = this.resolveLocalObjectPath(objectKey);
-      const fileStat = await stat(filePath);
+      let fileStat: Stats;
+      try {
+        fileStat = await stat(filePath);
+      } catch (error) {
+        if (this.isNotFoundError(error)) {
+          throw new NotFoundException('Stored object not found');
+        }
+        throw error;
+      }
       if (fileStat.size > maxBytes) {
         throw new BadRequestException('File is too large to edit as text');
       }
-      return readFile(filePath, 'utf8');
+      try {
+        return await readFile(filePath, 'utf8');
+      } catch (error) {
+        if (this.isNotFoundError(error)) {
+          throw new NotFoundException('Stored object not found');
+        }
+        throw error;
+      }
     }
 
     const settings = await this.getResolvedSettings();
-    const response = await this.createClient(settings).send(
-      new GetObjectCommand({
-        Bucket: this.getBucket(settings),
-        Key: objectKey,
-      }),
-    );
+    let response;
+    try {
+      response = await this.createClient(settings).send(
+        new GetObjectCommand({
+          Bucket: this.getBucket(settings),
+          Key: objectKey,
+        }),
+      );
+    } catch (error) {
+      if (this.isNotFoundError(error)) {
+        throw new NotFoundException('Stored object not found');
+      }
+      throw error;
+    }
     if (
       typeof response.ContentLength === 'number' &&
       response.ContentLength > maxBytes
@@ -693,8 +738,15 @@ export class StorageObjectService {
   ) {
     if (this.isLocalObjectKey(objectKey)) {
       const filePath = this.resolveLocalObjectPath(objectKey);
+      const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
       await mkdir(dirname(filePath), { recursive: true });
-      await writeFile(filePath, content, 'utf8');
+      try {
+        await writeFile(stagedPath, content, 'utf8');
+        await fileSystem.rename(stagedPath, filePath);
+      } catch (error) {
+        await rm(stagedPath, { force: true }).catch(() => undefined);
+        throw error;
+      }
       return;
     }
 
@@ -784,6 +836,11 @@ export class StorageObjectService {
       if (this.isNotFoundError(error)) {
         throw new NotFoundException('Stored object not found');
       }
+      if (this.isPreconditionFailedError(error)) {
+        throw new PreconditionFailedException(
+          'Stored object changed while reading byte range',
+        );
+      }
       if (
         error instanceof BadRequestException ||
         error instanceof RangeNotSatisfiableException
@@ -834,6 +891,11 @@ export class StorageObjectService {
       }
       if (this.isNotFoundError(error)) {
         throw new NotFoundException('Stored object not found');
+      }
+      if (this.isPreconditionFailedError(error)) {
+        throw new PreconditionFailedException(
+          'Stored object changed while reading byte range',
+        );
       }
       if (
         error instanceof BadRequestException ||
@@ -914,9 +976,9 @@ export class StorageObjectService {
     return resolve(this.getLocalRoot(), '.upload-staging');
   }
 
-  private async listLocalObjectKeys(prefix?: string) {
+  private async listLocalObjects(prefix?: string) {
     const root = resolve(this.getLocalRoot());
-    const keys: string[] = [];
+    const objects: ListedStorageObject[] = [];
 
     const visit = async (directory: string) => {
       let entries: Dirent<string>[];
@@ -933,14 +995,24 @@ export class StorageObjectService {
           await visit(entryPath);
           continue;
         }
-        if (!entry.isFile()) continue;
+        if (!entry.isFile() || entry.name.endsWith('.tmp')) continue;
         const key = `local/${relative(root, entryPath).replace(/\\/g, '/')}`;
-        if (!prefix || key.startsWith(prefix)) keys.push(key);
+        if (prefix && !key.startsWith(prefix)) continue;
+        let lastModified: Date | null = null;
+        try {
+          const entryStat = await stat(entryPath);
+          if (!entryStat.isFile()) continue;
+          lastModified = entryStat.mtime;
+        } catch (error) {
+          if (this.isNotFoundError(error)) continue;
+          throw error;
+        }
+        objects.push({ key, lastModified });
       }
     };
 
     await visit(root);
-    return keys;
+    return objects;
   }
 
   private isLocalObjectKey(key: string) {
@@ -1019,6 +1091,19 @@ export class StorageObjectService {
     if (expectedSize !== undefined && fileStat.size !== expectedSize) {
       throw new BadRequestException('Uploaded local file size does not match');
     }
+  }
+
+  private isPreconditionFailedError(error: unknown) {
+    const maybeError = error as {
+      code?: string;
+      name?: string;
+      $metadata?: { httpStatusCode?: number };
+    };
+    return (
+      maybeError.code === 'PreconditionFailed' ||
+      maybeError.name === 'PreconditionFailed' ||
+      maybeError.$metadata?.httpStatusCode === 412
+    );
   }
 
   private isNotFoundError(error: unknown) {

@@ -169,7 +169,7 @@ export class StorageIntegrityTaskRepository {
     const where =
       input.scope === 'workspace'
         ? { scope: 'workspace', workspaceId: input.workspaceId }
-        : { scope: 'all' };
+        : {};
     const [rows, total] = await Promise.all([
       this.prisma.blobIntegrityTask.findMany({
         orderBy: { createdAt: 'desc' },
@@ -510,7 +510,7 @@ export class StorageIntegrityTaskRepository {
             actualHash: null,
             actualSizeBytes: null,
             errorCode: 'target-changed',
-            errorMessage: '文件内容引用已发生变化',
+            errorMessage: 'File content reference changed before verification',
             status: 'failed' as const,
           };
       const row = await tx.blobIntegrityResult.create({
@@ -658,7 +658,11 @@ export class StorageIntegrityTaskRepository {
     });
   }
 
-  async cancelTask(taskId: string, actorUserId: string) {
+  async cancelTask(
+    taskId: string,
+    actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.blobIntegrityTask.updateMany({
         data: {
@@ -682,6 +686,7 @@ export class StorageIntegrityTaskRepository {
       await recordStorageIntegrityAudit(tx, {
         action: 'system.storage_integrity_task_cancelled',
         actorUserId,
+        auditMetadata,
         mode: row.mode as 'backfill' | 'verify',
         result: 'success',
         scope: row.scope as 'all' | 'workspace',

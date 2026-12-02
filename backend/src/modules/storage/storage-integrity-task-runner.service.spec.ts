@@ -411,4 +411,35 @@ describe('StorageIntegrityTaskRunner', () => {
     );
     expect(verifyObject).not.toHaveBeenCalled();
   });
+
+  it('retries an external AbortError when the task signal is not aborted', async () => {
+    const externalAbort = Object.assign(new Error('upstream timeout'), {
+      name: 'AbortError',
+    });
+    const verifyObject = jest
+      .fn()
+      .mockRejectedValueOnce(externalAbort)
+      .mockResolvedValueOnce({
+        actualChecksum: 'a'.repeat(64),
+        actualSizeBytes: 100,
+        checksumAlgorithm: 'sha256',
+        integrityStatus: 'verified',
+        lastVerifiedAt: new Date(),
+        verificationFailureCode: null,
+      });
+    const { repository, runner } = setup(verifyObject);
+
+    runner.kick();
+    await runner.waitForIdle();
+
+    expect(verifyObject).toHaveBeenCalledTimes(2);
+    expect(repository.saveResult).toHaveBeenCalledWith(
+      expect.objectContaining({ attempts: 2, status: 'matched' }),
+    );
+    expect(repository.completeTask).toHaveBeenCalledWith(
+      'inttask-1',
+      expect.any(String),
+      expect.objectContaining({ status: 'completed' }),
+    );
+  });
 });

@@ -158,7 +158,7 @@ describe('StorageIntegrityTaskService', () => {
         },
         'admin-1',
       ),
-    ).rejects.toThrow('目标不属于指定工作区');
+    ).rejects.toThrow('Target does not belong to the specified workspace');
     expect(repository.createOrReuseTask).not.toHaveBeenCalled();
   });
 
@@ -171,7 +171,7 @@ describe('StorageIntegrityTaskService', () => {
 
     await expect(
       service.retryTask('inttask-old', ['result-a', 'result-a'], 'admin-1'),
-    ).rejects.toThrow('resultIds 必须非空且不能重复');
+    ).rejects.toThrow('resultIds must be non-empty and contain no duplicates');
 
     (repository.getRetryableResults as jest.Mock).mockResolvedValue([
       { id: 'result-a' },
@@ -182,7 +182,9 @@ describe('StorageIntegrityTaskService', () => {
         ['result-a', 'result-foreign'],
         'admin-1',
       ),
-    ).rejects.toThrow('所选结果不可重试或不属于该任务');
+    ).rejects.toThrow(
+      'Selected results are not retryable or do not belong to this task',
+    );
     expect(repository.createOrReuseTask).not.toHaveBeenCalled();
   });
 
@@ -376,7 +378,9 @@ describe('StorageIntegrityTaskService', () => {
         },
         'admin-1',
       ),
-    ).rejects.toThrow('目标尚无校验和，请先执行回填');
+    ).rejects.toThrow(
+      'Target has no recorded checksum yet; run backfill first',
+    );
     expect(repository.createOrReuseTask).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,11 @@ import {
   resolveAuditResult,
 } from './audit-events';
 
+import {
+  queryAuditPagedRowsByResult,
+  type RawAuditEventRow,
+} from './audit-sql.helper';
+
 const auditActionPattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const maximumAuditActionLength = 128;
 const auditScanBatchSize = 500;
@@ -23,10 +28,6 @@ type AuditOverviewAggregateRow = {
   result: 'success' | 'failed';
   resourceType: AuditEventRecord['resourceType'];
   total: bigint | number;
-};
-
-type RawAuditEventRow = Omit<AuditEvent, 'createdAt'> & {
-  createdAt: Date | string;
 };
 
 @Injectable()
@@ -64,13 +65,65 @@ export class AuditService {
     const canUseSqlPagination =
       !filters.query?.trim() &&
       !filters.ipAddress?.trim() &&
-      !filters.result &&
       typeof this.prisma.auditEvent.count === 'function' &&
       typeof this.prisma.auditEvent.groupBy === 'function' &&
       typeof this.prisma.$queryRaw === 'function' &&
       typeof this.prisma.isSqlite === 'function';
 
     if (canUseSqlPagination) {
+      if (filters.result) {
+        const createdFrom = this.parseDate(
+          filters.createdFrom,
+          'createdFrom',
+          false,
+        );
+        const createdTo = this.parseDate(filters.createdTo, 'createdTo', true);
+        const effectiveCreatedTo =
+          !createdTo || snapshotAt < createdTo ? snapshotAt : createdTo;
+        const [rawRows, actorGroups, actionGroups, rawSummary] =
+          await Promise.all([
+            queryAuditPagedRowsByResult(this.prisma, {
+              actionFilter,
+              createdFrom,
+              effectiveCreatedTo,
+              filters,
+              limit,
+              offset,
+              result: filters.result,
+              scope,
+            }),
+            this.prisma.auditEvent.groupBy({
+              by: ['actor'],
+              where: facetWhere,
+            }),
+            this.prisma.auditEvent.groupBy({
+              by: ['action'],
+              where: facetWhere,
+            }),
+            this.queryResultSummary(filters, scope, actionFilter, snapshotAt),
+          ]);
+        const summary =
+          filters.result === 'failed'
+            ? { failed: rawSummary.failed, success: 0 }
+            : { failed: 0, success: rawSummary.success };
+        const total =
+          filters.result === 'failed' ? rawSummary.failed : rawSummary.success;
+        return {
+          items: rawRows.map((row) => this.mapRawRow(row)),
+          total,
+          limit,
+          offset,
+          facets: {
+            actors: actorGroups
+              .map((row) => row.actor as AuditEventRecord['actor'])
+              .sort(),
+            actions: actionGroups.map((row) => row.action).sort(),
+          },
+          summary,
+          scope,
+          generatedAt,
+        };
+      }
       const [total, pageRows, actorGroups, actionGroups, summary] =
         await Promise.all([
           this.prisma.auditEvent.count({ where }),
@@ -253,8 +306,8 @@ export class AuditService {
       typeof actionFilter.startsWith === 'string'
         ? actionFilter.startsWith
         : null;
-    const shareToken = filters.shareToken ?? null;
-    const nodeId = filters.nodeId ?? null;
+    const shareToken = filters.shareToken?.trim() || null;
+    const nodeId = filters.nodeId?.trim() || null;
     const actor = filters.actor ?? null;
 
     const rows = this.prisma.isSqlite()
@@ -562,8 +615,10 @@ export class AuditService {
     }
     if (scope.kind === 'workspace') where.workspaceId = scope.workspaceId;
     if (scope.kind === 'system') where.workspaceId = null;
-    if (filters.shareToken) where.shareToken = filters.shareToken;
-    if (filters.nodeId) where.nodeId = filters.nodeId;
+    const shareToken = filters.shareToken?.trim();
+    const nodeId = filters.nodeId?.trim();
+    if (shareToken) where.shareToken = shareToken;
+    if (nodeId) where.nodeId = nodeId;
     if (filters.actor) where.actor = filters.actor;
 
     const createdFrom = this.parseDate(

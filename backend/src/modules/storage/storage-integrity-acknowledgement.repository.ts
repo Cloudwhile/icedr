@@ -23,9 +23,10 @@ export class StorageIntegrityAcknowledgementRepository {
   acknowledgeResult(
     resultId: string,
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ): Promise<StorageIntegrityAcknowledgementOutcome | null> {
     return this.prisma.$transaction((tx) =>
-      this.acknowledgeInTransaction(tx, resultId, actorUserId),
+      this.acknowledgeInTransaction(tx, resultId, actorUserId, auditMetadata),
     );
   }
 
@@ -33,6 +34,7 @@ export class StorageIntegrityAcknowledgementRepository {
     tx: AcknowledgementTransaction,
     resultId: string,
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ): Promise<StorageIntegrityAcknowledgementOutcome | null> {
     const finding = await tx.blobIntegrityResult.findUnique({
       where: { id: resultId },
@@ -136,6 +138,7 @@ export class StorageIntegrityAcknowledgementRepository {
     await recordStorageIntegrityAudit(tx, {
       action: 'system.storage_integrity_result_acknowledged',
       actorUserId,
+      auditMetadata,
       nodeId: finding.nodeId,
       result: 'success',
       resultId: finding.id,

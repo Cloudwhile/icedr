@@ -19,6 +19,7 @@ import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 export {
   STORAGE_SIGNER,
+  type ListedStorageObject,
   type ObjectHeadResult,
   type ObjectStreamResult,
 } from './storage-object.service';
@@ -42,8 +43,9 @@ export class StorageService {
   updateSettings(
     dto: UpdateStorageSettingsDto,
     actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
   ): Promise<StorageSettingsResponse> {
-    return this.settingsUsage.updateSettings(dto, actorUserId);
+    return this.settingsUsage.updateSettings(dto, actorUserId, auditMetadata);
   }
 
   validateSettings(dto: UpdateStorageSettingsDto) {
@@ -71,12 +73,28 @@ export class StorageService {
     return this.settingsUsage.getUsageBreakdown(workspaceId);
   }
 
-  updateWorkspaceQuota(dto: UpdateWorkspaceQuotaDto, actorUserId?: string) {
-    return this.settingsUsage.updateWorkspaceQuota(dto, actorUserId);
+  updateWorkspaceQuota(
+    dto: UpdateWorkspaceQuotaDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
+    return this.settingsUsage.updateWorkspaceQuota(
+      dto,
+      actorUserId,
+      auditMetadata,
+    );
   }
 
-  updateUserStorageQuota(dto: UpdateUserStorageQuotaDto, actorUserId?: string) {
-    return this.settingsUsage.updateUserStorageQuota(dto, actorUserId);
+  updateUserStorageQuota(
+    dto: UpdateUserStorageQuotaDto,
+    actorUserId?: string,
+    auditMetadata?: Record<string, unknown>,
+  ) {
+    return this.settingsUsage.updateUserStorageQuota(
+      dto,
+      actorUserId,
+      auditMetadata,
+    );
   }
 
   distributedStorageEnabled() {
@@ -192,6 +210,10 @@ export class StorageService {
     return this.objectStorage.deleteObject(objectKey);
   }
 
+  listObjects(prefix?: string) {
+    return this.objectStorage.listObjects(prefix);
+  }
+
   listObjectKeys(prefix?: string) {
     return this.objectStorage.listObjectKeys(prefix);
   }
@@ -203,8 +225,13 @@ export class StorageService {
       workspaceId?: string;
     },
     actorUserId: string,
+    auditMetadata?: Record<string, unknown>,
   ) {
-    return this.reconcileRunner.reconcileObjects(input, actorUserId);
+    return this.reconcileRunner.reconcileObjects(
+      input,
+      actorUserId,
+      auditMetadata,
+    );
   }
 
   listReconcileTasks(limit?: number) {
