@@ -137,13 +137,18 @@ export class FileNodesController {
   }
 
   @Post('trash/cleanup')
-  async cleanupTrash(@Headers('authorization') authorization?: string) {
-    await this.adminGuard.requirePermission(
+  async cleanupTrash(
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
       authorization,
       'settings',
       'manage',
     );
-    return this.fileNodesService.cleanupTrash();
+    return this.fileNodesService.cleanupTrash(
+      createRequestAuditMetadata(session, request),
+    );
   }
 
   @Post('batch/archive')
@@ -254,7 +259,7 @@ export class FileNodesController {
       id,
       this.getFileAccess(session),
     );
-    return node ? toPublicFileNode(node) : null;
+    return toPublicFileNode(node);
   }
 
   @Post('upload-intents')
@@ -459,16 +464,21 @@ export class FileNodesController {
   async getFileNodeContent(
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
+    @Res({ passthrough: true }) response?: Response,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'file',
       'read',
     );
-    return this.fileNodesService.getFileNodeContent(
+    const result = await this.fileNodesService.getFileNodeContent(
       id,
       this.getFileAccess(session),
     );
+    if (response && result.etag) {
+      response.setHeader('ETag', result.etag);
+    }
+    return result;
   }
 
   @Patch(':id/content')
@@ -476,17 +486,25 @@ export class FileNodesController {
     @Param('id') id: string,
     @Body() dto: UpdateFileNodeContentDto,
     @Headers('authorization') authorization?: string,
+    @Headers('if-match') ifMatch?: string,
     @Req() request?: Request,
+    @Res({ passthrough: true }) response?: Response,
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'file',
       'write',
     );
-    return this.fileNodesService.updateFileNodeContent(id, dto, {
+    const result = await this.fileNodesService.updateFileNodeContent(id, dto, {
       ...this.getFileAccess(session),
+      actor: this.getSessionActor(session),
       auditMetadata: createRequestAuditMetadata(session, request),
+      expectedEtag: ifMatch?.trim() || dto.expectedEtag?.trim(),
     });
+    if (response && result.etag) {
+      response.setHeader('ETag', result.etag);
+    }
+    return result;
   }
 
   @Patch(':id/state')
@@ -608,7 +626,7 @@ export class FileNodesController {
           range,
         },
       );
-      writeDownloadHeadResponse(head, response);
+      writeDownloadHeadResponse(head, response, request);
     } catch (error) {
       applyDownloadErrorHeaders(error, response);
       throw error;
@@ -733,7 +751,7 @@ export class FileNodesController {
           range,
         },
       );
-      writeDownloadHeadResponse(head, response);
+      writeDownloadHeadResponse(head, response, request);
     } catch (error) {
       applyDownloadErrorHeaders(error, response);
       throw error;

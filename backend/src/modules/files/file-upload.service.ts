@@ -107,18 +107,6 @@ export class FileUploadService {
       spaceScope,
       workspaceId: dto.workspaceId,
     });
-    const quotaIncomingBytes =
-      resolvedConflict.strategy === 'overwrite' &&
-      resolvedConflict.target?.sizeBytes
-        ? Math.max(0, sizeBytes - resolvedConflict.target.sizeBytes)
-        : sizeBytes;
-    await this.uploadPolicy.assertWithinWorkspaceQuota(
-      dto.workspaceId,
-      quotaIncomingBytes,
-      spaceScope,
-      options.ownerUserId,
-      options.auditMetadata,
-    );
     const chunkSizeBytes = this.uploadPolicy.normalizeChunkSize(
       dto.chunkSizeBytes,
       { distributedStorage, fileSizeBytes: sizeBytes },
@@ -168,6 +156,18 @@ export class FileUploadService {
         }
       }
     }
+    const quotaIncomingBytes =
+      resolvedConflict.strategy === 'overwrite' &&
+      resolvedConflict.target?.sizeBytes
+        ? Math.max(0, sizeBytes - resolvedConflict.target.sizeBytes)
+        : sizeBytes;
+    await this.uploadPolicy.assertWithinWorkspaceQuota(
+      dto.workspaceId,
+      quotaIncomingBytes,
+      spaceScope,
+      options.ownerUserId,
+      options.auditMetadata,
+    );
 
     const objectKey = this.uploadPolicy.createUploadObjectKey(
       { ...dto, fileName: resolvedConflict.fileName, spaceScope },

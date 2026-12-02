@@ -1,8 +1,19 @@
 import { randomBytes } from 'crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  PreconditionFailedException,
+} from '@nestjs/common';
+import { parseRfc3339Date } from '../../common/http/rfc3339-date';
 import { createAuditEvent, type AuditActor } from '../logs/audit-events';
+import { isShareExpired } from '../shares/share-download-policy';
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma, type FileNode } from '../../generated/prisma/client';
+import {
+  createFileContentEtag,
+  inferMimeTypeOnRename,
+  matchesIfMatchHeader,
+} from './file-content-etag';
 import {
   CompleteUploadDto,
   CreateFolderDto,
@@ -274,6 +285,7 @@ export class FileNodesRepository {
     mimeType: string;
     uploadedBy?: string;
     actorUserId?: string | null;
+    expectedEtag?: string;
   }) {
     const row = await retryPrismaSerializableTransaction(
       () =>
@@ -285,6 +297,21 @@ export class FileNodesRepository {
               where: { id: input.id },
             });
             if (!existing?.objectKey || existing.archivedAt) return null;
+            if (input.expectedEtag) {
+              const currentEtag = createFileContentEtag(
+                existing.objectKey,
+                existing.updatedAt,
+              );
+              if (!matchesIfMatchHeader(input.expectedEtag, currentEtag)) {
+                throw new PreconditionFailedException({
+                  code: 'FILE_CONTENT_CONFLICT',
+                  message:
+                    'File content changed in another session; reload before saving',
+                  currentEtag,
+                  updatedAt: existing.updatedAt.toISOString(),
+                });
+              }
+            }
             const archivedVersion =
               await this.versionsRepository.createVersionForNode(tx, existing, {
                 remark: 'Replaced by content edit',
@@ -709,63 +736,92 @@ export class FileNodesRepository {
     const offset = Math.max(Math.trunc(input.offset ?? 0), 0);
     const sortBy = input.sortBy ?? 'updatedAt';
     const sortDirection = input.sortDirection ?? 'desc';
-    const query = input.query?.trim().toLocaleLowerCase() ?? '';
+    const rawQuery = input.query?.trim() ?? '';
+    const lowerQuery = rawQuery.toLocaleLowerCase();
+    const isSqlite =
+      typeof this.prisma.isSqlite === 'function'
+        ? this.prisma.isSqlite()
+        : false;
+    const useSqliteUnicodeFilter =
+      Boolean(rawQuery) &&
+      isSqlite &&
+      Array.from(rawQuery).some((ch) => ch.charCodeAt(0) > 0x7f);
     const parentNodeId =
       input.parentNodeId !== undefined
         ? input.parentNodeId?.trim() || null
         : undefined;
+    const parentFilter = await this.resolveSearchParentFilter(
+      parentNodeId,
+      state,
+    );
+    const createdFrom = parseRfc3339Date(input.createdFrom, 'createdFrom');
+    const createdTo = parseRfc3339Date(input.createdTo, 'createdTo', {
+      endOfDay: true,
+    });
+    const updatedFrom = parseRfc3339Date(input.updatedFrom, 'updatedFrom');
+    const updatedTo = parseRfc3339Date(input.updatedTo, 'updatedTo', {
+      endOfDay: true,
+    });
     const sharedFilter = input.shared ?? 'all';
     const sharedIds =
       sharedFilter === 'all'
         ? null
         : await this.getSharedNodeIds(workspaceId ?? null);
 
+    const andClauses: Prisma.FileNodeWhereInput[] = [];
+    if (input.type === 'other') {
+      andClauses.push({
+        OR: [
+          { kind: 'other' },
+          {
+            kind: {
+              notIn: ['folder', 'doc', 'sheet', 'image', 'video', 'archive'],
+            },
+          },
+        ],
+      });
+    }
+    if (rawQuery && !useSqliteUnicodeFilter) {
+      andClauses.push({
+        OR: [
+          {
+            name: {
+              contains: rawQuery,
+              ...(isSqlite ? {} : { mode: 'insensitive' as const }),
+            },
+          },
+          {
+            ownerName: {
+              contains: rawQuery,
+              ...(isSqlite ? {} : { mode: 'insensitive' as const }),
+            },
+          },
+        ],
+      });
+    }
+
     const where: Prisma.FileNodeWhereInput = {
       ...(workspaceId ? { workspaceId } : {}),
       spaceScope: input.spaceScope ?? 'workspace',
       ...(options.ownerUserId ? { ownerUserId: options.ownerUserId } : {}),
-      ...(parentNodeId !== undefined ? { parentNodeId } : {}),
+      ...parentFilter,
       ...(state === 'active' ? { archivedAt: null } : {}),
       ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
       ...(input.starred !== undefined ? { starred: input.starred } : {}),
-      ...(input.type
-        ? input.type === 'other'
-          ? {
-              OR: [
-                { kind: 'other' },
-                {
-                  kind: {
-                    notIn: [
-                      'folder',
-                      'doc',
-                      'sheet',
-                      'image',
-                      'video',
-                      'archive',
-                    ],
-                  },
-                },
-              ],
-            }
-          : { kind: input.type }
-        : {}),
-      ...(input.createdFrom || input.createdTo
+      ...(input.type && input.type !== 'other' ? { kind: input.type } : {}),
+      ...(createdFrom || createdTo
         ? {
             createdAt: {
-              ...(input.createdFrom
-                ? { gte: new Date(input.createdFrom) }
-                : {}),
-              ...(input.createdTo ? { lte: new Date(input.createdTo) } : {}),
+              ...(createdFrom ? { gte: createdFrom } : {}),
+              ...(createdTo ? { lte: createdTo } : {}),
             },
           }
         : {}),
-      ...(input.updatedFrom || input.updatedTo
+      ...(updatedFrom || updatedTo
         ? {
             updatedAt: {
-              ...(input.updatedFrom
-                ? { gte: new Date(input.updatedFrom) }
-                : {}),
-              ...(input.updatedTo ? { lte: new Date(input.updatedTo) } : {}),
+              ...(updatedFrom ? { gte: updatedFrom } : {}),
+              ...(updatedTo ? { lte: updatedTo } : {}),
             },
           }
         : {}),
@@ -781,28 +837,7 @@ export class FileNodesRepository {
             },
           }
         : {}),
-      ...(query
-        ? {
-            OR: [
-              {
-                name: {
-                  contains: query,
-                  ...(this.prisma.isSqlite()
-                    ? {}
-                    : { mode: 'insensitive' as const }),
-                },
-              },
-              {
-                ownerName: {
-                  contains: query,
-                  ...(this.prisma.isSqlite()
-                    ? {}
-                    : { mode: 'insensitive' as const }),
-                },
-              },
-            ],
-          }
-        : {}),
+      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
       ...(sharedIds
         ? sharedFilter === 'shared'
           ? { id: { in: [...sharedIds] } }
@@ -810,15 +845,31 @@ export class FileNodesRepository {
         : {}),
     };
 
-    const [total, rows] = await Promise.all([
-      this.prisma.fileNode.count({ where }),
-      this.prisma.fileNode.findMany({
+    let total: number;
+    let rows: FileNode[];
+    if (useSqliteUnicodeFilter) {
+      const candidates = await this.prisma.fileNode.findMany({
         where,
         orderBy: this.toFileNodeOrderBy(sortBy, sortDirection),
-        skip: offset,
-        take: limit,
-      }),
-    ]);
+      });
+      const matched = candidates.filter(
+        (row) =>
+          row.name.toLocaleLowerCase().includes(lowerQuery) ||
+          row.ownerName.toLocaleLowerCase().includes(lowerQuery),
+      );
+      total = matched.length;
+      rows = matched.slice(offset, offset + limit);
+    } else {
+      [total, rows] = await Promise.all([
+        this.prisma.fileNode.count({ where }),
+        this.prisma.fileNode.findMany({
+          where,
+          orderBy: this.toFileNodeOrderBy(sortBy, sortDirection),
+          skip: offset,
+          take: limit,
+        }),
+      ]);
+    }
     const paths = await this.versionsRepository.buildPathsForRows(rows);
     return {
       items: rows.map((row) => ({
@@ -829,6 +880,29 @@ export class FileNodesRepository {
       offset,
       total,
     };
+  }
+
+  private async resolveSearchParentFilter(
+    parentNodeId: string | null | undefined,
+    state: FileNodeListState,
+  ): Promise<Prisma.FileNodeWhereInput> {
+    if (parentNodeId === undefined) return {};
+    if (parentNodeId === null) return { parentNodeId: null };
+    if (typeof this.prisma.$queryRaw !== 'function') {
+      return { parentNodeId };
+    }
+    const descendants =
+      await this.versionsRepository.collectDescendantRows(parentNodeId);
+    const subfolderIds = descendants
+      .filter(
+        (row) =>
+          row.kind === 'folder' && (state !== 'active' || !row.archivedAt),
+      )
+      .map((row) => row.id);
+    if (subfolderIds.length === 0) {
+      return { parentNodeId };
+    }
+    return { parentNodeId: { in: [parentNodeId, ...subfolderIds] } };
   }
 
   getStorageUsage(workspaceId: string, filter: FileNodeSpaceFilter = {}) {
@@ -903,17 +977,75 @@ export class FileNodesRepository {
       },
       select: {
         allowedItemIds: true,
+        createdAt: true,
+        dynamicRootId: true,
+        expiresDays: true,
+        policySnapshot: true,
         rootItemIds: true,
+        scopeMode: true,
       },
     });
+    const nowMs = Date.now();
     const ids = new Set<string>();
-    shares.forEach((share) => {
+    const dynamicFolderRoots = new Set<string>();
+    for (const share of shares) {
+      if (
+        share.createdAt &&
+        typeof share.expiresDays === 'number' &&
+        isShareExpired(
+          {
+            createdAt: share.createdAt,
+            expiresDays: share.expiresDays,
+            policy: this.parseSharePolicy(share.policySnapshot),
+          },
+          nowMs,
+        )
+      ) {
+        continue;
+      }
       this.parseJsonStringArray(share.rootItemIds).forEach((id) => ids.add(id));
       this.parseJsonStringArray(share.allowedItemIds).forEach((id) =>
         ids.add(id),
       );
-    });
+      if (share.scopeMode === 'entire-folder' && share.dynamicRootId) {
+        ids.add(share.dynamicRootId);
+        dynamicFolderRoots.add(share.dynamicRootId);
+      }
+    }
+    if (
+      dynamicFolderRoots.size > 0 &&
+      typeof this.prisma.$queryRaw === 'function'
+    ) {
+      for (const rootId of dynamicFolderRoots) {
+        const descendants =
+          await this.versionsRepository.collectDescendantRows(rootId);
+        for (const descendant of descendants) {
+          if (!descendant.archivedAt) {
+            ids.add(descendant.id);
+          }
+        }
+      }
+    }
     return ids;
+  }
+
+  private parseSharePolicy(
+    value: Prisma.JsonValue | undefined,
+  ): { expiresUnit?: 'hours' | 'days'; expiresValue?: number } | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+    const record = value as Record<string, unknown>;
+    return {
+      expiresUnit:
+        record.expiresUnit === 'hours' || record.expiresUnit === 'days'
+          ? record.expiresUnit
+          : undefined,
+      expiresValue:
+        typeof record.expiresValue === 'number'
+          ? record.expiresValue
+          : undefined,
+    };
   }
 
   private parseJsonStringArray(value: Prisma.JsonValue) {
@@ -993,10 +1125,25 @@ export class FileNodesRepository {
                 parentNodeId,
                 spaceScope: existing.spaceScope,
               });
+              const renamedMetadata =
+                input.name !== undefined && existing.kind !== 'folder'
+                  ? (() => {
+                      const nextMimeType = inferMimeTypeOnRename(
+                        existing.name,
+                        name,
+                        existing.mimeType,
+                      );
+                      return {
+                        kind: this.getKind(name, nextMimeType),
+                        mimeType: nextMimeType,
+                      };
+                    })()
+                  : {};
               return tx.fileNode.update({
                 where: { id },
                 data: {
                   ...(input.name !== undefined ? { name } : {}),
+                  ...renamedMetadata,
                   ...(input.parentNodeId !== undefined ? { parentNodeId } : {}),
                   ...storageKeys,
                   updatedAt: new Date(),

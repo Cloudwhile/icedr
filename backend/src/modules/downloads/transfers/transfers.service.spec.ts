@@ -31,6 +31,7 @@ describe('TransfersService', () => {
       'workspace-default',
       50,
       'user-a',
+      'user-a',
     );
   });
 
@@ -55,6 +56,7 @@ describe('TransfersService', () => {
       'workspace-default',
       undefined,
       undefined,
+      'admin-a',
     );
   });
 

@@ -55,7 +55,7 @@ describe('FileDownloadIntentsRepository', () => {
     });
   });
 
-  it('atomically claims and commits a download intent once', async () => {
+  it('atomically claims and commits a workspace download intent for bounded multi-range reuse', async () => {
     const row = storedIntent();
     const updateManyAndReturn = jest
       .fn<Promise<StoredIntent[]>, [IntentUpdateManyAndReturnInput]>()
@@ -76,7 +76,7 @@ describe('FileDownloadIntentsRepository', () => {
             ...row,
             claimToken: null,
             claimedAt: null,
-            consumedAt: input.data.consumedAt ?? null,
+            consumedAt: null,
             useCount: 1,
             updatedAt: input.data.updatedAt,
           },
@@ -98,12 +98,8 @@ describe('FileDownloadIntentsRepository', () => {
     const claimMutation = updateManyAndReturn.mock.calls[0]?.[0];
     expect(claimMutation?.where).toMatchObject({
       id: row.id,
-      claimToken: null,
-      claimedAt: null,
       consumedAt: null,
-      failureCode: null,
-      updatedAt: null,
-      useCount: 0,
+      useCount: { lt: 64 },
     });
     expect(claimMutation?.where.expiresAt?.gt).toBeInstanceOf(Date);
 
@@ -114,17 +110,16 @@ describe('FileDownloadIntentsRepository', () => {
     });
     expect(committed).toMatchObject({
       useCount: 1,
-      lifecycle: { status: 'completed' },
+      consumedAt: null,
+      lifecycle: { status: 'running' },
     });
-    expect(typeof committed?.consumedAt).toBe('string');
     const commitMutation = updateManyAndReturn.mock.calls[1]?.[0];
     expect(commitMutation).toMatchObject({
       where: {
         id: row.id,
-        claimToken: claim?.claimToken,
         consumedAt: null,
         purpose: 'download',
-        useCount: { lt: 1 },
+        useCount: { lt: 64 },
       },
       data: {
         claimToken: null,
@@ -300,19 +295,22 @@ describe('FileDownloadIntentsRepository', () => {
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects an active claim and can reclaim an elapsed lease', async () => {
+  it('allows concurrent range claims within the 64-use cap and rejects exhausted intents', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-07-18T00:01:00.000Z'));
     const activeRow = storedIntent({
       claimedAt: new Date('2026-07-18T00:00:50.000Z'),
       claimToken: 'fdlc_active',
       expiresAt: new Date('2026-07-18T00:05:00.000Z'),
       updatedAt: new Date('2026-07-18T00:00:50.000Z'),
+      useCount: 2,
     });
-    const updateManyAndReturn = jest.fn();
+    const concurrentClaim = jest.fn((input: { data: Partial<StoredIntent> }) =>
+      Promise.resolve([{ ...activeRow, ...input.data }]),
+    );
     const activeRepository = createRepository({
       fileDownloadIntent: {
         findUnique: jest.fn(() => Promise.resolve(activeRow)),
-        updateManyAndReturn,
+        updateManyAndReturn: concurrentClaim,
       },
     });
     await expect(
@@ -320,8 +318,28 @@ describe('FileDownloadIntentsRepository', () => {
         downloadId: activeRow.id,
         nodeId: activeRow.nodeId,
       }),
+    ).resolves.toMatchObject({
+      intent: { lifecycle: { status: 'running' } },
+    });
+
+    const exhaustedRow = storedIntent({
+      useCount: 64,
+      expiresAt: new Date('2026-07-18T00:05:00.000Z'),
+    });
+    const exhaustedUpdate = jest.fn();
+    const exhaustedRepository = createRepository({
+      fileDownloadIntent: {
+        findUnique: jest.fn(() => Promise.resolve(exhaustedRow)),
+        updateManyAndReturn: exhaustedUpdate,
+      },
+    });
+    await expect(
+      exhaustedRepository.claimDownloadIntent({
+        downloadId: exhaustedRow.id,
+        nodeId: exhaustedRow.nodeId,
+      }),
     ).resolves.toBeNull();
-    expect(updateManyAndReturn).not.toHaveBeenCalled();
+    expect(exhaustedUpdate).not.toHaveBeenCalled();
 
     const staleRow = storedIntent({
       claimedAt: new Date('2026-07-18T00:00:29.000Z'),
@@ -359,8 +377,9 @@ describe('FileDownloadIntentsRepository', () => {
     });
     expect(reclaimed?.claimToken).toMatch(/^fdlc_/);
     expect(reclaim.mock.calls[0][0].where).toMatchObject({
-      claimToken: 'fdlc_stale',
-      claimedAt: staleRow.claimedAt,
+      id: staleRow.id,
+      consumedAt: null,
+      useCount: { lt: 64 },
     });
   });
 

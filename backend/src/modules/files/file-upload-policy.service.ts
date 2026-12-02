@@ -345,7 +345,10 @@ export class FileUploadPolicyService {
           workspaceId,
         },
       );
-      throw new BadRequestException('Storage space is insufficient');
+      throw new BadRequestException({
+        code: 'STORAGE_QUOTA_EXCEEDED',
+        message: 'Storage space is insufficient',
+      });
     }
     if (storagePolicyQuotaBytes && storagePolicyQuotaBytes > 0) {
       const globalUsedBytes = getGlobalUsage

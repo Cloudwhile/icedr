@@ -245,6 +245,10 @@ export class CopyFileNodeDto {
 export class UpdateFileNodeContentDto {
   @IsString()
   content!: string;
+
+  @IsString()
+  @IsOptional()
+  expectedEtag?: string;
 }
 
 export class UpdateFileNodeStateDto {
@@ -459,6 +463,7 @@ export type FileNodeSearchResultResponse = {
 
 export type FileNodeContentResponse = {
   content: string;
+  etag: string;
   id: string;
   mimeType: string;
   name: string;

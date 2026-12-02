@@ -157,9 +157,12 @@ export class FileNodeVersionsRepository {
               },
             );
             if (!validParent) {
-              throw new ConflictException(
-                'Target parent folder is unavailable or archived',
-              );
+              throw new ConflictException({
+                code: 'FILE_RESTORE_PARENT_UNAVAILABLE',
+                message: 'Target parent folder is unavailable or archived',
+                nodeId: source.id,
+                originalParentNodeId: targetParentNodeId ?? null,
+              });
             }
             const targetName = await this.resolveRestoreName(
               {

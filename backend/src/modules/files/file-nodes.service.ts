@@ -5,6 +5,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  PayloadTooLargeException,
+  PreconditionFailedException,
 } from '@nestjs/common';
 import type { Readable } from 'stream';
 import {
@@ -14,6 +16,10 @@ import {
 } from '../../common/security/file-name-policy';
 import { StorageService } from '../storage/storage.service';
 import { createFileObjectKey } from '../storage/storage-object-keys';
+import {
+  createFileContentEtag,
+  matchesIfMatchHeader,
+} from './file-content-etag';
 import { FileDownloadPreviewService } from './file-download-preview.service';
 import {
   type BatchDownloadIntentResponse,
@@ -44,7 +50,10 @@ import {
   type UploadSessionStatusResponse,
 } from './file-nodes.dto';
 import { FileNodesRepository } from './file-nodes.repository';
-import { resolveFilePreviewCapability } from './file-preview-policy';
+import {
+  PREVIEW_TEXT_MAX_BYTES,
+  resolveFilePreviewCapability,
+} from './file-preview-policy';
 import { FileUploadService } from './file-upload.service';
 
 const trashCleanupThrottleMs = 5 * 60 * 1000;
@@ -120,10 +129,16 @@ export class FileNodesService {
     return result;
   }
 
-  async getFileNode(id: string, access: FileAccessOptions = {}) {
+  async findFileNode(id: string, access: FileAccessOptions = {}) {
     const node = await this.fileNodesRepository.findById(id);
     if (!node) return null;
     this.assertNodeAccess(node, access);
+    return node;
+  }
+
+  async getFileNode(id: string, access: FileAccessOptions = {}) {
+    const node = await this.findFileNode(id, access);
+    if (!node) throw new NotFoundException('File node not found');
     return node;
   }
 
@@ -405,9 +420,11 @@ export class FileNodesService {
   async getFileNodeContent(id: string, access: FileAccessOptions = {}) {
     const node = await this.requireActiveNode(id, access);
     this.assertTextEditableNode(node);
+    const etag = createFileContentEtag(node.objectKey, node.updatedAt);
     if (!node.objectKey) {
       return {
         content: '',
+        etag,
         id: node.id,
         mimeType: node.mimeType,
         name: node.name,
@@ -417,6 +434,7 @@ export class FileNodesService {
     const content = await this.storageService.readObjectText(node.objectKey);
     return {
       content,
+      etag,
       id: node.id,
       mimeType: node.mimeType,
       name: node.name,
@@ -427,7 +445,7 @@ export class FileNodesService {
   async updateFileNodeContent(
     id: string,
     dto: UpdateFileNodeContentDto,
-    options: FileAuditOptions = {},
+    options: FileAuditOptions & { expectedEtag?: string } = {},
   ) {
     const node = await this.requireActiveNode(id, options);
     this.assertTextEditableNode(node);
@@ -435,6 +453,25 @@ export class FileNodesService {
       throw new BadRequestException('Folder content cannot be edited');
     }
     const contentByteLength = Buffer.byteLength(dto.content, 'utf8');
+    if (contentByteLength > PREVIEW_TEXT_MAX_BYTES) {
+      throw new PayloadTooLargeException({
+        code: 'FILE_CONTENT_TOO_LARGE',
+        message: 'Text content exceeds the maximum editable size of 1 MiB',
+        maxBytes: PREVIEW_TEXT_MAX_BYTES,
+      });
+    }
+    const expectedEtag =
+      options.expectedEtag?.trim() || dto.expectedEtag?.trim() || undefined;
+    const currentEtag = createFileContentEtag(node.objectKey, node.updatedAt);
+    if (expectedEtag && !matchesIfMatchHeader(expectedEtag, currentEtag)) {
+      throw new PreconditionFailedException({
+        code: 'FILE_CONTENT_CONFLICT',
+        message:
+          'File content changed in another session; reload before saving',
+        currentEtag,
+        updatedAt: node.updatedAt,
+      });
+    }
     if (
       contentByteLength > 0 &&
       typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
@@ -467,8 +504,9 @@ export class FileNodesService {
         objectKey,
         sizeBytes: contentByteLength,
         mimeType: node.mimeType,
-        uploadedBy: node.owner,
+        uploadedBy: options.actor?.trim() || node.owner,
         actorUserId: options.actorUserId,
+        expectedEtag,
       });
     } catch (error) {
       await this.deleteStoredObjects([objectKey]);
@@ -489,6 +527,7 @@ export class FileNodesService {
     });
     return {
       content: dto.content,
+      etag: createFileContentEtag(updated.objectKey, updated.updatedAt),
       id: updated.id,
       mimeType: updated.mimeType,
       name: updated.name,
@@ -545,14 +584,18 @@ export class FileNodesService {
       dto.parentNodeId === undefined
         ? source.originalParentNodeId
         : dto.parentNodeId;
-    await this.assertValidParent(
-      source.workspaceId,
-      parentNodeId ?? null,
-      source.spaceScope,
-      id,
-      options,
-      source.spaceScope === 'personal' ? source.ownerUserId : undefined,
-    );
+    if (dto.parentNodeId === undefined && parentNodeId) {
+      await this.assertRestoreParentAvailable(source, parentNodeId, options);
+    } else {
+      await this.assertValidParent(
+        source.workspaceId,
+        parentNodeId ?? null,
+        source.spaceScope,
+        id,
+        options,
+        source.spaceScope === 'personal' ? source.ownerUserId : undefined,
+      );
+    }
     const node = await this.fileNodesRepository.restoreTree(id, {
       name: dto.name ? this.normalizeNodeName(dto.name) : undefined,
       parentNodeId,
@@ -562,6 +605,41 @@ export class FileNodesService {
       metadata: options.auditMetadata,
     });
     return node;
+  }
+
+  private async assertRestoreParentAvailable(
+    source: FileNodeResponse,
+    parentNodeId: string,
+    options: FileAccessOptions,
+  ) {
+    const parent = await this.fileNodesRepository.findById(parentNodeId);
+    const requiredOwnerId =
+      source.spaceScope === 'personal' ? source.ownerUserId : undefined;
+    if (
+      !parent ||
+      parent.archivedAt ||
+      parent.kind !== 'folder' ||
+      parent.workspaceId !== source.workspaceId ||
+      parent.spaceScope !== source.spaceScope ||
+      (source.spaceScope === 'personal' &&
+        requiredOwnerId &&
+        parent.ownerUserId !== requiredOwnerId)
+    ) {
+      throw new ConflictException({
+        code: 'FILE_RESTORE_PARENT_UNAVAILABLE',
+        message: 'Original parent folder is unavailable or archived',
+        nodeId: source.id,
+        originalParentNodeId: parentNodeId,
+      });
+    }
+    await this.assertValidParent(
+      source.workspaceId,
+      parentNodeId,
+      source.spaceScope,
+      source.id,
+      options,
+      requiredOwnerId,
+    );
   }
 
   async permanentlyDeleteFileNode(id: string, options: FileAuditOptions = {}) {
@@ -584,8 +662,11 @@ export class FileNodesService {
     return { deleted: deletion.nodes.length, id, ok: true };
   }
 
-  async cleanupTrash() {
-    const result = await this.cleanupExpiredTrash({ forceAudit: true });
+  async cleanupTrash(auditMetadata?: Record<string, unknown>) {
+    const result = await this.cleanupExpiredTrash({
+      auditMetadata,
+      forceAudit: true,
+    });
     return {
       deleted: result.deleted,
       ok: true,
@@ -662,7 +743,11 @@ export class FileNodesService {
     dto: BatchFileNodeIdsDto,
     options: FileAuditOptions = {},
   ): Promise<BatchFileNodeOperationResponse> {
-    const result = await this.runBatch(dto.ids, (id) =>
+    const uniqueIds = [
+      ...new Set(dto.ids.map((id) => id.trim()).filter(Boolean)),
+    ];
+    const orderedIds = await this.orderRestoreIdsAncestorFirst(uniqueIds);
+    const result = await this.runBatch(orderedIds, (id) =>
       this.restoreFileNode(id, {}, options),
     );
     await this.fileNodesRepository.recordAudit(
@@ -674,6 +759,37 @@ export class FileNodesService {
       },
     );
     return result;
+  }
+
+  private async orderRestoreIdsAncestorFirst(ids: string[]): Promise<string[]> {
+    if (
+      ids.length <= 1 ||
+      typeof this.fileNodesRepository.findByIds !== 'function'
+    ) {
+      return ids;
+    }
+    const nodes = await this.fileNodesRepository.findByIds(ids);
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const depthCache = new Map<string, number>();
+    const getDepth = (id: string): number => {
+      const cached = depthCache.get(id);
+      if (cached !== undefined) return cached;
+      const visited = new Set<string>([id]);
+      let depth = 0;
+      let current = nodeById.get(id);
+      while (current) {
+        const parentId = current.originalParentNodeId ?? current.parentNodeId;
+        if (!parentId || !nodeById.has(parentId) || visited.has(parentId)) {
+          break;
+        }
+        visited.add(parentId);
+        depth += 1;
+        current = nodeById.get(parentId);
+      }
+      depthCache.set(id, depth);
+      return depth;
+    };
+    return [...ids].sort((left, right) => getDepth(left) - getDepth(right));
   }
 
   async batchMove(
@@ -863,7 +979,12 @@ export class FileNodesService {
     return this.fileUploadService.getStorageUsage(workspaceId, quotaBytes);
   }
 
-  private async cleanupExpiredTrash(options: { forceAudit?: boolean } = {}) {
+  private async cleanupExpiredTrash(
+    options: {
+      auditMetadata?: Record<string, unknown>;
+      forceAudit?: boolean;
+    } = {},
+  ) {
     const policy = await this.fileNodesRepository.getPolicy();
     const cutoff = new Date(
       Date.now() - policy.trashRetentionDays * 24 * 60 * 60 * 1000,
@@ -878,12 +999,16 @@ export class FileNodesService {
             .filter((id): id is string => Boolean(id)),
         ),
       ];
+      const hasActorUser =
+        typeof options.auditMetadata?.actorUserId === 'string' &&
+        options.auditMetadata.actorUserId.trim().length > 0;
       await this.fileNodesRepository.recordAudit(
         'file.trash_cleaned',
         'trash-cleanup',
         {
-          actor: 'system',
+          actor: hasActorUser ? 'account' : 'system',
           metadata: {
+            ...(options.auditMetadata ?? {}),
             deletedNodeCount: deleted.nodes.length,
             deletedVersionCount: deleted.versions.length,
             trashRetentionDays: policy.trashRetentionDays,

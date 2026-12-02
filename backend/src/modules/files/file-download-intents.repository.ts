@@ -82,25 +82,15 @@ export class FileDownloadIntentsRepository {
     const now = new Date();
     const row = await this.findAvailableDownloadIntentRow(input, now);
     if (!row) return null;
-    const isPreview = row.purpose === 'preview';
+    const purpose = row.purpose as DownloadIntentPurpose;
     const claimToken = `fdlc_${randomBytes(18).toString('base64url')}`;
     const claimedRows =
       await this.prisma.fileDownloadIntent.updateManyAndReturn({
         where: {
           id: row.id,
-          ...(isPreview
-            ? {
-                useCount: {
-                  lt: this.getDownloadIntentUseLimit('preview'),
-                },
-              }
-            : {
-                claimToken: row.claimToken,
-                claimedAt: row.claimedAt,
-                failureCode: row.failureCode,
-                updatedAt: row.updatedAt,
-                useCount: row.useCount,
-              }),
+          useCount: {
+            lt: this.getDownloadIntentUseLimit(purpose),
+          },
           consumedAt: null,
           expiresAt: { gt: now },
         },
@@ -136,9 +126,6 @@ export class FileDownloadIntentsRepository {
         {
           where: {
             id: input.downloadId,
-            ...(input.purpose === 'download'
-              ? { claimToken: input.claimToken }
-              : {}),
             consumedAt: null,
             expiresAt: { gt: now },
             purpose: input.purpose,
@@ -149,7 +136,6 @@ export class FileDownloadIntentsRepository {
           data: {
             claimToken: null,
             claimedAt: null,
-            consumedAt: input.purpose === 'download' ? now : undefined,
             failureCode: null,
             updatedAt: now,
             useCount: { increment: 1 },
@@ -223,10 +209,6 @@ export class FileDownloadIntentsRepository {
     });
     if (!row) return null;
     const purpose = row.purpose as DownloadIntentPurpose;
-    const claimLeaseCutoff = now.getTime() - downloadIntentClaimLeaseMs;
-    const hasActiveClaim =
-      Boolean(row.claimToken) &&
-      (row.claimedAt?.getTime() ?? Number.NEGATIVE_INFINITY) > claimLeaseCutoff;
     if (
       row.nodeId !== input.nodeId ||
       row.versionId !== (input.versionId ?? null) ||
@@ -234,7 +216,6 @@ export class FileDownloadIntentsRepository {
       row.consumedAt !== null ||
       (purpose !== 'download' && purpose !== 'preview') ||
       row.useCount >= this.getDownloadIntentUseLimit(purpose) ||
-      (purpose === 'download' && hasActiveClaim) ||
       !this.matchesVisitorFingerprint(row, input.visitor)
     ) {
       return null;
@@ -251,9 +232,7 @@ export class FileDownloadIntentsRepository {
       (row.claimedAt?.getTime() ?? Number.NEGATIVE_INFINITY) >
         now - downloadIntentClaimLeaseMs;
     const stalledClaim = Boolean(row.claimToken) && !activeClaim;
-    const completed =
-      (purpose === 'download' && Boolean(row.consumedAt)) ||
-      (purpose === 'preview' && row.useCount >= useLimit);
+    const completed = Boolean(row.consumedAt) || row.useCount >= useLimit;
     const expired = !completed && row.expiresAt.getTime() <= now;
     const status = completed
       ? 'completed'
@@ -265,7 +244,7 @@ export class FileDownloadIntentsRepository {
             ? 'failed'
             : row.failureCode
               ? 'failed'
-              : purpose === 'preview' && row.useCount > 0
+              : row.useCount > 0
                 ? 'running'
                 : 'pending';
     const lifecycle = createTransferTaskLifecycle({
@@ -298,7 +277,7 @@ export class FileDownloadIntentsRepository {
   }
 
   private getDownloadIntentUseLimit(purpose: DownloadIntentPurpose) {
-    return purpose === 'preview' ? 64 : 1;
+    return purpose === 'preview' ? 64 : 64;
   }
 
   private matchesVisitorFingerprint(

@@ -215,7 +215,7 @@ export class FileDownloadPreviewService {
     try {
       committedIntent = await this.fileNodesRepository.commitDownloadIntent({
         audit:
-          intent.purpose === 'download'
+          intent.purpose === 'download' && intent.useCount === 0
             ? {
                 action: 'file.download_started',
                 target: node.id,
@@ -400,18 +400,21 @@ export class FileDownloadPreviewService {
     let committedIntent;
     try {
       committedIntent = await this.fileNodesRepository.commitDownloadIntent({
-        audit: {
-          action: 'file.version_downloaded',
-          target: nodeId,
-          nodeId,
-          workspaceId: node.workspaceId,
-          metadata: {
-            ...intent.auditMetadata,
-            ...options.auditMetadata,
-            versionId,
-            versionNumber: version.versionNumber,
-          },
-        },
+        audit:
+          intent.useCount === 0
+            ? {
+                action: 'file.version_downloaded',
+                target: nodeId,
+                nodeId,
+                workspaceId: node.workspaceId,
+                metadata: {
+                  ...intent.auditMetadata,
+                  ...options.auditMetadata,
+                  versionId,
+                  versionNumber: version.versionNumber,
+                },
+              }
+            : undefined,
         claimToken: claim.claimToken,
         downloadId,
         purpose: 'download',

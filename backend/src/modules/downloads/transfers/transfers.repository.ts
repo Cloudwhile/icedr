@@ -355,6 +355,8 @@ export class TransfersRepository {
       return await this.prisma.$transaction(async (tx) => {
         const current = await this.findByIdWithClient(tx, id, ownerUserId);
         if (!current) return false;
+        await this.assertNoActiveUploadOperation(tx, id);
+        await this.cancelOrAssertInactiveUploadSession(tx, id);
         const deleted = await tx.transferTask.deleteMany({
           where: {
             id,
@@ -363,8 +365,6 @@ export class TransfersRepository {
           },
         });
         if (deleted.count !== 1) return false;
-        await this.assertNoActiveUploadOperation(tx, id);
-        await this.assertNoNonTerminalUploadSession(tx, id);
         await this.recordAudit(
           'transfer.deleted',
           current,
@@ -510,6 +510,7 @@ export class TransfersRepository {
         multipartUploadId: true,
         nodeId: true,
         objectKey: true,
+        status: true,
         storageFinalizedAt: true,
       },
     });
@@ -552,18 +553,56 @@ export class TransfersRepository {
     });
   }
 
-  async list(workspaceId?: string, limit = 100, ownerUserId?: string) {
+  async list(
+    workspaceId?: string,
+    limit = 100,
+    ownerUserId?: string,
+    viewerUserId?: string,
+  ) {
     const safeLimit = Number.isFinite(limit) ? Math.trunc(limit) : 100;
+    const take = Math.min(Math.max(safeLimit, 1), 500);
+    let excludedTransferIds: string[] = [];
+    if (
+      !ownerUserId &&
+      viewerUserId &&
+      typeof this.prisma.uploadSession?.findMany === 'function'
+    ) {
+      const otherPersonalSessions = await this.prisma.uploadSession.findMany({
+        where: {
+          spaceScope: 'personal',
+          ownerUserId: { not: viewerUserId },
+          ...(workspaceId ? { workspaceId } : {}),
+        },
+        select: { ownerUserId: true, transferId: true },
+      });
+      excludedTransferIds = otherPersonalSessions
+        .filter((session) => Boolean(session.ownerUserId))
+        .map((session) => session.transferId);
+    }
     const rows = await this.prisma.transferTask.findMany({
       where: {
         transferType: 'upload',
         ...(workspaceId ? { workspaceId } : {}),
         ...(ownerUserId ? { ownerUserId } : {}),
+        ...(excludedTransferIds.length > 0
+          ? { id: { notIn: excludedTransferIds } }
+          : {}),
       },
       orderBy: { createdAt: 'desc' },
-      take: Math.min(Math.max(safeLimit, 1), 500),
+      take,
     });
-    return rows.map((row) => this.mapRow(row));
+    const visibleRows =
+      !ownerUserId && viewerUserId
+        ? rows.filter(
+            (row) =>
+              !(
+                row.ownerUserId &&
+                row.ownerUserId !== viewerUserId &&
+                row.objectKey?.startsWith('personal/')
+              ),
+          )
+        : rows;
+    return visibleRows.map((row) => this.mapRow(row));
   }
 
   private async assertNoActiveUploadOperation(
@@ -582,18 +621,48 @@ export class TransfersRepository {
     if (activeSession) throw new ActiveUploadOperationError();
   }
 
-  private async assertNoNonTerminalUploadSession(
+  private async cancelOrAssertInactiveUploadSession(
     client: UploadGuardClient,
     transferId: string,
   ) {
-    const activeSession = await client.uploadSession.findFirst({
+    const now = new Date();
+    const activeRunningSession = await client.uploadSession.findFirst({
+      where: {
+        transferId,
+        status: { in: ['pending', 'running'] },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      select: { id: true },
+    });
+    if (activeRunningSession) throw new ActiveUploadOperationError();
+    if (typeof client.uploadSession.updateMany !== 'function') return;
+    await client.uploadSession.updateMany({
+      where: {
+        transferId,
+        status: { notIn: ['completed', 'expired', 'canceled'] },
+        expiresAt: { lte: now },
+      },
+      data: {
+        status: 'expired',
+        failureCode: 'UPLOAD_SESSION_EXPIRED',
+        completionToken: null,
+        completionStartedAt: null,
+        updatedAt: now,
+      },
+    });
+    await client.uploadSession.updateMany({
       where: {
         transferId,
         status: { notIn: ['completed', 'expired', 'canceled'] },
       },
-      select: { id: true },
+      data: {
+        status: 'canceled',
+        failureCode: null,
+        completionToken: null,
+        completionStartedAt: null,
+        updatedAt: now,
+      },
     });
-    if (activeSession) throw new ActiveUploadOperationError();
   }
 
   private async syncUploadSessionStatus(

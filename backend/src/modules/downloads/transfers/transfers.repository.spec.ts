@@ -712,9 +712,9 @@ describe('TransfersRepository', () => {
     expect(tx.auditEvent.create).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects deletion while a related upload session is non-terminal', async () => {
+  it('rejects deletion while a related upload session is actively running and unexpired', async () => {
     const findSession = jest.fn(
-      (input: { where: { status?: { notIn: string[] } } }) =>
+      (input: { where: { status?: { in: string[] } } }) =>
         Promise.resolve(
           input.where.status ? { id: 'upload_session_test' } : null,
         ),
@@ -740,11 +740,90 @@ describe('TransfersRepository', () => {
     expect(findSession).toHaveBeenLastCalledWith({
       where: {
         transferId: 'transfer-test',
-        status: { notIn: ['completed', 'expired', 'canceled'] },
+        status: { in: ['pending', 'running'] },
+        OR: [
+          { expiresAt: null },
+          { expiresAt: { gt: expect.any(Date) as unknown } },
+        ],
       },
       select: { id: true },
     });
     expect(prisma.auditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('deletes paused, failed, or expired upload transfers and cancels inactive sessions', async () => {
+    const updateMany = jest.fn(() => Promise.resolve({ count: 1 }));
+    const tx = {
+      transferTask: {
+        findFirst: jest.fn(() =>
+          Promise.resolve(createTransferRow({ status: 'paused' })),
+        ),
+        deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
+      },
+      uploadSession: {
+        findFirst: jest.fn(() => Promise.resolve(null)),
+        updateMany,
+      },
+      auditEvent: { create: jest.fn(() => Promise.resolve()) },
+    };
+    const prisma = {
+      $transaction: jest.fn(
+        (operation: (client: typeof tx) => Promise<unknown>) => operation(tx),
+      ),
+    };
+    const repository = createRepository(prisma);
+
+    await expect(
+      repository.deleteUserControlled('transfer-test', {}, 'user-a'),
+    ).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(tx.transferTask.deleteMany).toHaveBeenCalledTimes(1);
+    expect(tx.auditEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides other users personal transfers from admin transfer listings', async () => {
+    const prisma = {
+      uploadSession: {
+        findMany: jest.fn(() =>
+          Promise.resolve([
+            { ownerUserId: 'user-b', transferId: 'transfer-personal-b' },
+          ]),
+        ),
+      },
+      transferTask: {
+        findMany: jest.fn(() =>
+          Promise.resolve([
+            createTransferRow({
+              id: 'transfer-shared',
+              ownerUserId: 'user-b',
+              objectKey: 'uploads/workspace-default/report.pdf',
+            }),
+            createTransferRow({
+              id: 'transfer-personal-fallback',
+              ownerUserId: 'user-b',
+              objectKey: 'personal/user-b/secret.txt',
+            }),
+            createTransferRow({
+              id: 'transfer-admin-own',
+              ownerUserId: 'admin-a',
+              objectKey: 'personal/admin-a/notes.txt',
+            }),
+          ]),
+        ),
+      },
+    };
+    const repository = createRepository(prisma);
+
+    const listed = await repository.list(
+      'workspace-default',
+      50,
+      undefined,
+      'admin-a',
+    );
+    expect(listed.map((item) => item.id)).toEqual([
+      'transfer-shared',
+      'transfer-admin-own',
+    ]);
   });
 
   it('returns false when an upload transfer disappears before delete completes', async () => {

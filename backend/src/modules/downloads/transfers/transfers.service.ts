@@ -55,6 +55,7 @@ export class TransfersService {
       filters.workspaceId,
       filters.limit,
       ownerUserId,
+      access.actorUserId,
     );
   }
 
@@ -142,7 +143,7 @@ export class TransfersService {
     }
     const session =
       await this.transfersRepository.findUploadSessionByTransferId(transferId);
-    if (!session) return;
+    if (!session || session.status === 'completed') return;
     try {
       if (session.storageFinalizedAt) {
         if (!session.nodeId) {
@@ -256,6 +257,7 @@ export class TransfersService {
       });
     }
     if (!deleted) throw new NotFoundException('Transfer not found');
+    await this.cleanupCanceledTransferStorage(id);
     return { ok: true };
   }
 
