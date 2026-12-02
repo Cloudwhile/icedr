@@ -43,11 +43,29 @@ export type DownloadHeadPayload =
 export function writeDownloadHeadResponse(
   download: DownloadHeadPayload,
   response: Response,
+  request?: Request,
 ) {
   setPrivateDownloadHeaders(download, response);
   if (download.method === 'manifest') {
     response.status(200);
     response.setHeader('Content-Length', Buffer.byteLength(download.content));
+    return;
+  }
+
+  if (
+    request &&
+    download.statusCode === 200 &&
+    isNotModifiedConditionalRequest(
+      request,
+      download.etag,
+      download.lastModified,
+    )
+  ) {
+    if (download.etag) response.setHeader('ETag', download.etag);
+    if (download.lastModified) {
+      response.setHeader('Last-Modified', download.lastModified.toUTCString());
+    }
+    response.status(304);
     return;
   }
 
@@ -75,6 +93,23 @@ export function writeDownloadResponse(
     return download.content;
   }
 
+  if (
+    download.statusCode === 200 &&
+    isNotModifiedConditionalRequest(
+      request,
+      download.etag,
+      download.lastModified,
+    )
+  ) {
+    if (!download.stream.destroyed) download.stream.destroy();
+    if (download.etag) response.setHeader('ETag', download.etag);
+    if (download.lastModified) {
+      response.setHeader('Last-Modified', download.lastModified.toUTCString());
+    }
+    response.status(304);
+    return undefined;
+  }
+
   response.status(download.statusCode);
   response.setHeader('Accept-Ranges', download.acceptRanges);
   response.setHeader('Content-Length', download.contentLength);
@@ -87,6 +122,58 @@ export function writeDownloadResponse(
   }
   attachStreamAbort(request, response, download.stream);
   return new StreamableFile(download.stream);
+}
+
+function readHeaderString(request: Request, name: string): string | undefined {
+  const value = request.headers?.[name];
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value.length > 0) return value.join(', ');
+  return undefined;
+}
+
+function stripWeakAndQuotes(value: string): string {
+  const trimmed = value.trim();
+  const strippedWeak = trimmed.startsWith('W/')
+    ? trimmed.slice(2).trim()
+    : trimmed;
+  if (
+    strippedWeak.length >= 2 &&
+    strippedWeak.startsWith('"') &&
+    strippedWeak.endsWith('"')
+  ) {
+    return strippedWeak.slice(1, -1);
+  }
+  return strippedWeak;
+}
+
+function isNotModifiedConditionalRequest(
+  request: Request,
+  etag: string | null,
+  lastModified: Date | null,
+): boolean {
+  const ifNoneMatch = readHeaderString(request, 'if-none-match')?.trim();
+  if (ifNoneMatch) {
+    if (ifNoneMatch === '*') return Boolean(etag || lastModified);
+    if (!etag) return false;
+    const target = stripWeakAndQuotes(etag);
+    return ifNoneMatch
+      .split(',')
+      .map((candidate) => stripWeakAndQuotes(candidate))
+      .some((candidate) => candidate === target);
+  }
+  const ifModifiedSince = readHeaderString(
+    request,
+    'if-modified-since',
+  )?.trim();
+  if (ifModifiedSince && lastModified) {
+    const sinceMs = Date.parse(ifModifiedSince);
+    if (!Number.isNaN(sinceMs)) {
+      const resourceSeconds = Math.floor(lastModified.getTime() / 1000);
+      const sinceSeconds = Math.floor(sinceMs / 1000);
+      return resourceSeconds <= sinceSeconds;
+    }
+  }
+  return false;
 }
 
 export function applyDownloadErrorHeaders(error: unknown, response: Response) {
@@ -118,15 +205,30 @@ function setPrivateDownloadHeaders(
       ? createInlineContentDisposition(download.filename)
       : createAttachmentContentDisposition(download.filename),
   );
-  response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  response.setHeader('Cross-Origin-Resource-Policy', resolveResourcePolicy());
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   if (download.purpose === 'preview') {
     response.setHeader(
       'Content-Security-Policy',
-      "sandbox; default-src 'none'",
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
     );
   }
+}
+
+function resolveResourcePolicy() {
+  const corsOrigin = process.env.API_CORS_ORIGIN?.trim();
+  const publicBase = process.env.API_PUBLIC_BASE_URL?.trim();
+  if (corsOrigin && publicBase) {
+    try {
+      if (new URL(corsOrigin).origin !== new URL(publicBase).origin) {
+        return 'cross-origin';
+      }
+    } catch {
+      return 'same-origin';
+    }
+  }
+  return 'same-origin';
 }
 
 function sanitizeResponseContentType(value: string) {

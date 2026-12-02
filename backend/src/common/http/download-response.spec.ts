@@ -66,6 +66,10 @@ describe('writeDownloadResponse', () => {
       'X-Content-Type-Options',
       'nosniff',
     );
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Content-Security-Policy',
+      "sandbox; default-src 'none'; frame-ancestors 'none'",
+    );
   });
 
   it('destroys the upstream stream when the client aborts', () => {

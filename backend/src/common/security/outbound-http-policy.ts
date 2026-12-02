@@ -9,6 +9,7 @@ import {
   type AgentOptions as HttpsAgentOptions,
 } from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import { Agent as UndiciAgent } from 'undici';
 
 type OutboundUrlPolicyOptions = {
   label: string;
@@ -105,6 +106,39 @@ export function createRestrictedHttpsAgent(
   });
   wrapAgentCreateConnection(agent);
   return agent;
+}
+
+export function createRestrictedUndiciDispatcher(resolver?: HostResolver) {
+  return new UndiciAgent({
+    connect: {
+      lookup: createRestrictedLookup(resolver),
+    },
+  });
+}
+
+export async function resolveValidatedOutboundAddresses(
+  hostname: string,
+  resolver: HostResolver = resolveOutboundAddresses,
+): Promise<LookupAddress[]> {
+  const bare = stripBracketsAndZone(hostname).replace(/\.+$/, '');
+  if (!bare || isBlockedOutboundHostname(bare)) {
+    throw createBlockedAddressError();
+  }
+  const ipFamily = isIP(bare);
+  if (ipFamily === 4 || ipFamily === 6) {
+    if (isBlockedOutboundAddress(bare)) {
+      throw createBlockedAddressError();
+    }
+    return [{ address: bare, family: ipFamily }];
+  }
+  const addresses = await resolver(bare, { all: true });
+  if (
+    addresses.length === 0 ||
+    addresses.some((entry) => isBlockedOutboundAddress(entry.address))
+  ) {
+    throw createBlockedAddressError();
+  }
+  return addresses;
 }
 
 export function isBlockedOutboundAddress(address: string) {
