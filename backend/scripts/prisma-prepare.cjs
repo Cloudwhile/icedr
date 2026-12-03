@@ -417,6 +417,9 @@ function detectEndpointStoragePreset(endpoint) {
     if (/(?:^|\.)amazonaws\.com(?:\.cn)?$/i.test(hostname)) return 'aws';
     if (/(?:^|\.)myqcloud\.com$/i.test(hostname)) return 'tencent-cos';
     if (/(?:^|\.)aliyuncs\.com$/i.test(hostname)) return 'aliyun-oss';
+    if (/(?:^|\.)r2\.cloudflarestorage\.com$/i.test(hostname)) {
+      return 'cloudflare-r2';
+    }
   } catch {
     return 'custom';
   }
