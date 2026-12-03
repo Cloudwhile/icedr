@@ -113,8 +113,19 @@ export type AuthSettings = {
   updatedAt: string;
 };
 
+export type StorageMode = "local" | "object" | "hybrid";
+
+export type StorageProviderPreset =
+  | "aws"
+  | "tencent-cos"
+  | "aliyun-oss"
+  | "custom";
+
 export type StorageSettings = {
   distributedStorageEnabled: boolean;
+  storageMode?: StorageMode;
+  storagePreset?: StorageProviderPreset;
+  hybridObjectThresholdBytes?: number;
   quotaBytes: number | null;
   endpoint: string;
   region: string;
@@ -127,7 +138,7 @@ export type StorageSettings = {
   physicalCapacityKnown: boolean;
   physicalCapacityReason: string | null;
   physicalQuotaLimitBytes: number | null;
-  storageProvider: "local" | "object";
+  storageProvider: StorageMode;
   objectStorageConfigured: boolean;
   secretAccessKeyConfigured: boolean;
   localRoot: string;
@@ -138,6 +149,9 @@ export type StorageSettingsInput = Partial<
   Pick<
     StorageSettings,
     | "distributedStorageEnabled"
+    | "storageMode"
+    | "storagePreset"
+    | "hybridObjectThresholdBytes"
     | "endpoint"
     | "region"
     | "bucket"
@@ -147,7 +161,131 @@ export type StorageSettingsInput = Partial<
   >
 > & {
   clearSecretAccessKey?: boolean;
+  confirmOrphanedObjects?: boolean;
   secretAccessKey?: string;
+};
+
+export type StoragePlacementBucket = {
+  fileCount: number;
+  fileBytes: number;
+  versionCount: number;
+  versionBytes: number;
+  totalCount: number;
+  totalBytes: number;
+};
+
+export type StoragePlacementSummary = {
+  storageMode: StorageMode;
+  storagePreset: StorageProviderPreset;
+  hybridObjectThresholdBytes: number;
+  objectStorageConfigured: boolean;
+  local: StoragePlacementBucket;
+  object: StoragePlacementBucket;
+  activeUploads: {
+    local: number;
+    multipart: number;
+    total: number;
+  };
+  eligibleForMigration: {
+    localToObjectCount: number;
+    localToObjectBytes: number;
+    objectToLocalCount: number;
+    objectToLocalBytes: number;
+    rebalanceToObjectCount: number;
+    rebalanceToObjectBytes: number;
+    rebalanceToLocalCount: number;
+    rebalanceToLocalBytes: number;
+    rebalanceTotalCount: number;
+    rebalanceTotalBytes: number;
+  };
+  checkedAt: string;
+};
+
+export type StorageMigrationMode =
+  | "local-to-object"
+  | "object-to-local"
+  | "rebalance-hybrid";
+
+export type StorageMigrationTaskStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "canceled";
+
+export type StorageMigrationResultStatus = "migrated" | "skipped" | "failed";
+
+export type StorageMigrationProgress = {
+  total: number;
+  processed: number;
+  migrated: number;
+  skipped: number;
+  failed: number;
+  bytesTransferred: number;
+  sourcesDeleted: number;
+};
+
+export type StorageMigrationTask = {
+  id: string;
+  actorUserId: string | null;
+  status: StorageMigrationTaskStatus;
+  mode: StorageMigrationMode;
+  workspaceId: string | null;
+  deleteSource: boolean;
+  dryRun: boolean;
+  thresholdBytes: number | null;
+  batchSize: number;
+  concurrency: number;
+  progress: StorageMigrationProgress;
+  retryOfTaskId: string | null;
+  failureCode: string | null;
+  failureMessage: string | null;
+  snapshotAt: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type StorageMigrationResult = {
+  id: string;
+  taskId: string;
+  sourceResultId: string | null;
+  workspaceId: string;
+  nodeId: string | null;
+  versionId: string | null;
+  targetKey: string;
+  sourceObjectKey: string;
+  targetObjectKey: string | null;
+  status: StorageMigrationResultStatus;
+  sizeBytes: number;
+  checksumValue: string | null;
+  sourceDeleted: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  processedAt: string;
+};
+
+export type StorageMigrationTaskList = {
+  items: StorageMigrationTask[];
+  limit: number;
+  offset: number;
+  total: number;
+};
+
+export type StorageMigrationResultList = {
+  items: StorageMigrationResult[];
+  limit: number;
+  offset: number;
+  total: number;
+};
+
+export type CreateStorageMigrationTaskInput = {
+  mode: StorageMigrationMode;
+  workspaceId?: string;
+  deleteSource?: boolean;
+  dryRun?: boolean;
+  batchSize?: number;
+  concurrency?: number;
 };
 
 export type StorageTestResponse = {
@@ -459,6 +597,7 @@ export type CompleteSetupInput = {
   oauthEnabled: boolean;
   passkeyEnabled: boolean;
   distributedStorageEnabled: boolean;
+  storageMode?: StorageMode;
   sharePolicy: Omit<WorkspaceShareSettings, "workspaceId" | "updatedAt">;
 };
 

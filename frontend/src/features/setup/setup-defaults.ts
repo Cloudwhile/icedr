@@ -64,23 +64,29 @@ export const defaultSetupMailSettings: MailSettings = {
   verifiedAt: null,
 };
 
+import { DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES } from "@/extensions/storage/provider-catalog";
+
 export const defaultSetupStorage: Pick<
   StorageSettings,
   | "accessKeyId"
   | "bucket"
   | "endpoint"
   | "forcePathStyle"
+  | "hybridObjectThresholdBytes"
   | "objectStorageConfigured"
   | "region"
   | "secretAccessKeyConfigured"
+  | "storagePreset"
 > = {
   accessKeyId: "",
   bucket: "icedr-drive",
   endpoint: "",
   forcePathStyle: true,
+  hybridObjectThresholdBytes: DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
   objectStorageConfigured: false,
   region: "us-east-1",
   secretAccessKeyConfigured: false,
+  storagePreset: "custom",
 };
 
 export const defaultSetupOAuth: OAuthSettings = {

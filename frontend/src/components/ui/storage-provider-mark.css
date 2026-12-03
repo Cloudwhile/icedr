@@ -1,0 +1,54 @@
+.drive-storage-provider-mark {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--ui-text-primary);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 28px;
+  justify-content: center;
+  min-width: 28px;
+  overflow: hidden;
+  padding: 0;
+  position: relative;
+  width: 28px;
+}
+
+.drive-storage-provider-mark-sm {
+  height: 22px;
+  min-width: 22px;
+  width: 22px;
+}
+
+.drive-storage-provider-mark-md {
+  height: 28px;
+  min-width: 28px;
+  width: 28px;
+}
+
+.drive-storage-provider-mark-lg {
+  height: 36px;
+  min-width: 36px;
+  width: 36px;
+}
+
+.drive-storage-svg {
+  display: block;
+  height: 22px;
+  width: 22px;
+}
+
+.drive-storage-provider-mark-sm .drive-storage-svg {
+  height: 16px;
+  width: 16px;
+}
+
+.drive-storage-provider-mark-lg .drive-storage-svg {
+  height: 26px;
+  width: 26px;
+}
+
+.drive-storage-aws-svg {
+  color: var(--ui-text-primary);
+}

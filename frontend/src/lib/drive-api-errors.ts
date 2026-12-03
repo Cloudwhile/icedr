@@ -16,6 +16,7 @@ export type DriveApiErrorScope = "form" | "global" | "share";
 export type DriveApiErrorMessage = {
   code?: string;
   currentStatus?: string;
+  details?: Record<string, unknown>;
   message: string;
   retryAfter?: number;
 };
@@ -29,6 +30,7 @@ export class DriveApiError extends Error {
     readonly code?: string,
     readonly retryAfter?: number,
     readonly currentStatus?: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "DriveApiError";
@@ -110,9 +112,17 @@ export async function readDriveApiError(response: Response, fallback = "Drive AP
       typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0
         ? retryAfter
         : headerRetryAfter;
+    const extraDetails: Record<string, unknown> = {};
+    for (const key of ["activeCount", "objectCount", "totalBytes"] as const) {
+      const val = (body as Record<string, unknown>)[key];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        extraDetails[key] = val;
+      }
+    }
     return {
       message: resolvedMessage || fallback,
       code: typeof code === "string" ? code : undefined,
+      ...(Object.keys(extraDetails).length > 0 ? { details: extraDetails } : {}),
       ...(typeof currentStatus === "string" ? { currentStatus } : {}),
       ...(resolvedRetryAfter !== undefined ? { retryAfter: resolvedRetryAfter } : {}),
     };
@@ -135,6 +145,7 @@ export function createDriveApiResponseError(
     apiError.code,
     apiError.retryAfter,
     apiError.currentStatus,
+    apiError.details,
   );
 }
 
@@ -300,6 +311,16 @@ function getCommonErrorCodeMessageKey(code?: string): string | null {
       return "errors.storageQuotaExceeded";
     case "STORAGE_QUOTA_INVALID":
       return "errors.storageQuotaInvalid";
+    case "STORAGE_S3_OBJECTS_EXIST":
+      return "errors.storageS3ObjectsExist";
+    case "STORAGE_ACTIVE_MULTIPART_UPLOADS":
+      return "errors.storageActiveMultipartUploads";
+    case "STORAGE_MIGRATION_ALREADY_RUNNING":
+      return "errors.storageMigrationAlreadyRunning";
+    case "STORAGE_MIGRATION_NO_FAILED_ITEMS":
+      return "errors.storageMigrationNoFailedItems";
+    case "STORAGE_MIGRATION_NOT_CANCELLABLE":
+      return "errors.storageMigrationNotCancellable";
     case "AUTH_LOCAL_SIGNUP_DISABLED":
       return "errors.localSignupDisabled";
     case "AUTH_LEGAL_CONSENT_REQUIRED":

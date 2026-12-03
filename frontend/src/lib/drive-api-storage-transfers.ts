@@ -1,7 +1,13 @@
 import { requestDriveApi } from "./drive-api-client";
 import type {
+  CreateStorageMigrationTaskInput,
   DriveSpaceScope,
   FilePolicySettings,
+  StorageMigrationResultList,
+  StorageMigrationResultStatus,
+  StorageMigrationTask,
+  StorageMigrationTaskList,
+  StoragePlacementSummary,
   StorageSettings,
   StorageSettingsInput,
   StorageTestResponse,
@@ -90,6 +96,76 @@ export function testStorageSettings(settings: StorageSettingsInput) {
     method: "POST",
     body: JSON.stringify(settings),
   });
+}
+
+export function fetchStoragePlacement(workspaceId?: string) {
+  const suffix = workspaceId
+    ? `?workspaceId=${encodeURIComponent(workspaceId)}`
+    : "";
+  return requestDriveApi<StoragePlacementSummary>(`/storage/placement${suffix}`);
+}
+
+export function fetchStorageMigrationTasks(
+  filters: { limit?: number; offset?: number; workspaceId?: string } = {},
+) {
+  const query = new URLSearchParams();
+  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) query.set("offset", String(filters.offset));
+  if (filters.workspaceId) query.set("workspaceId", filters.workspaceId);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return requestDriveApi<StorageMigrationTaskList>(`/storage/migrations${suffix}`);
+}
+
+export function createStorageMigrationTask(
+  input: CreateStorageMigrationTaskInput,
+) {
+  return requestDriveApi<StorageMigrationTask>("/storage/migrations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchStorageMigrationTask(taskId: string) {
+  return requestDriveApi<StorageMigrationTask>(
+    `/storage/migrations/${encodeURIComponent(taskId)}`,
+  );
+}
+
+export function fetchStorageMigrationResults(
+  taskId: string,
+  filters: {
+    limit?: number;
+    offset?: number;
+    status?: StorageMigrationResultStatus;
+  } = {},
+) {
+  const query = new URLSearchParams();
+  if (filters.status) query.set("status", filters.status);
+  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) query.set("offset", String(filters.offset));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return requestDriveApi<StorageMigrationResultList>(
+    `/storage/migrations/${encodeURIComponent(taskId)}/results${suffix}`,
+  );
+}
+
+export function cancelStorageMigrationTask(taskId: string) {
+  return requestDriveApi<StorageMigrationTask>(
+    `/storage/migrations/${encodeURIComponent(taskId)}/cancel`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export function retryStorageMigrationTask(taskId: string, resultIds?: string[]) {
+  return requestDriveApi<StorageMigrationTask>(
+    `/storage/migrations/${encodeURIComponent(taskId)}/retry`,
+    {
+      method: "POST",
+      body: JSON.stringify(resultIds?.length ? { resultIds } : {}),
+    },
+  );
 }
 
 export function fetchWorkspaceShareSettings(workspaceId: string) {
