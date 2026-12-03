@@ -93,5 +93,25 @@ function renderStorageProviderIcon(provider: StorageProviderPreset) {
     );
   }
 
+  if (provider === "cloudflare-r2") {
+    return (
+      <svg
+        aria-hidden="true"
+        className="drive-storage-svg"
+        focusable="false"
+        viewBox="0 0 24 24"
+      >
+        <path
+          d="M16.55 16.95H6.1a3.45 3.45 0 0 1-.52-6.86 4.78 4.78 0 0 1 9.18-1.45 3.65 3.65 0 0 1 2.9 1.62l.24.38-.58 6.31h-.77Z"
+          fill="#F38020"
+        />
+        <path
+          d="M18.38 11.44a2.88 2.88 0 0 0-1.15.24l-.95 5.27h3.9a2.76 2.76 0 0 0-.12-5.51h-1.68Z"
+          fill="#FAAE40"
+        />
+      </svg>
+    );
+  }
+
   return <LocalIcon name="storage" size={18} />;
 }

@@ -114,7 +114,12 @@ export function validateObjectStorageDraft(input: {
   ) {
     return invalid("admin.storageBucketNoDotsForHttpsVirtualHost");
   }
-  if ((preset === "aliyun-oss" || preset === "tencent-cos") && bucket.includes(".")) {
+  if (
+    (preset === "aliyun-oss" ||
+      preset === "tencent-cos" ||
+      preset === "cloudflare-r2") &&
+    bucket.includes(".")
+  ) {
     return invalid("admin.storageBucketNoDotsForProvider");
   }
   if (

@@ -101,6 +101,21 @@ export const STORAGE_PROVIDER_PRESET_LIST: readonly StoragePresetSpec[] = [
     matchesOfficialHost: (hostname) => /(?:^|\.)aliyuncs\.com$/i.test(hostname),
   },
   {
+    id: "cloudflare-r2",
+    labelKey: "admin.s3PresetCloudflareR2",
+    captionKey: "admin.s3PresetCloudflareR2Caption",
+    hintKey: "admin.s3PresetCloudflareR2Hint",
+    endpointPattern: "https://<account-id>.r2.cloudflarestorage.com",
+    defaultRegion: "auto",
+    regionExamples: ["auto", "wnam", "enam", "weur", "eeur", "apac", "oc"],
+    bucketPlaceholder: "icedr-drive-r2",
+    defaultForcePathStyle: true,
+    requiresVirtualHostedOnOfficialEndpoint: false,
+    buildEndpoint: () => "",
+    matchesOfficialHost: (hostname) =>
+      /(?:^|\.)r2\.cloudflarestorage\.com$/i.test(hostname),
+  },
+  {
     id: "custom",
     labelKey: "admin.s3PresetCustom",
     captionKey: "admin.s3PresetCustomCaption",
@@ -123,7 +138,8 @@ export const STORAGE_PROVIDER_PRESET_MAP: Record<
   aws: STORAGE_PROVIDER_PRESET_LIST[0],
   "tencent-cos": STORAGE_PROVIDER_PRESET_LIST[1],
   "aliyun-oss": STORAGE_PROVIDER_PRESET_LIST[2],
-  custom: STORAGE_PROVIDER_PRESET_LIST[3],
+  "cloudflare-r2": STORAGE_PROVIDER_PRESET_LIST[3],
+  custom: STORAGE_PROVIDER_PRESET_LIST[4],
 };
 
 export function resolveStorageMode(input: {
@@ -174,6 +190,7 @@ export function resolveStoragePreset(input: {
     input.storagePreset === "aws" ||
     input.storagePreset === "tencent-cos" ||
     input.storagePreset === "aliyun-oss" ||
+    input.storagePreset === "cloudflare-r2" ||
     input.storagePreset === "custom"
   ) {
     return input.storagePreset;
@@ -213,27 +230,31 @@ export function applyStoragePresetSelection(
 
   const currentRegion = current.region.trim();
   const currentEndpoint = current.endpoint.trim().replace(/\/+$/, "");
+  const previousBuiltEndpoint = previousSpec.buildEndpoint(currentRegion);
   const wasUsingPreviousTemplateEndpoint =
     !currentEndpoint ||
-    (previousPreset !== "custom" &&
-      currentEndpoint === previousSpec.buildEndpoint(currentRegion));
-
-  if (nextPreset === "custom") {
-    return {
-      endpoint: wasUsingPreviousTemplateEndpoint ? "" : current.endpoint,
-      forcePathStyle: nextSpec.defaultForcePathStyle,
-      region: currentRegion || nextSpec.defaultRegion,
-      storagePreset: "custom",
-    };
-  }
+    (Boolean(previousBuiltEndpoint) && currentEndpoint === previousBuiltEndpoint);
 
   const nextRegion =
     previousPreset === nextPreset && currentRegion
       ? currentRegion
       : nextSpec.defaultRegion;
+  const nextBuiltEndpoint = nextSpec.buildEndpoint(nextRegion);
+
+  if (!nextBuiltEndpoint) {
+    return {
+      endpoint: wasUsingPreviousTemplateEndpoint ? "" : current.endpoint,
+      forcePathStyle: nextSpec.defaultForcePathStyle,
+      region:
+        nextPreset === "custom"
+          ? currentRegion || nextSpec.defaultRegion
+          : nextRegion,
+      storagePreset: nextPreset,
+    };
+  }
 
   return {
-    endpoint: nextSpec.buildEndpoint(nextRegion),
+    endpoint: nextBuiltEndpoint,
     forcePathStyle: nextSpec.defaultForcePathStyle,
     region: nextRegion,
     storagePreset: nextPreset,
@@ -310,10 +331,10 @@ export function syncStorageEndpointForRegionChange(
   nextRegion: string,
 ): { endpoint?: string; region: string } {
   const preset = resolveStoragePreset(current);
-  if (preset === "custom") return { region: nextRegion };
   const spec = STORAGE_PROVIDER_PRESET_MAP[preset];
-  const trimmedEndpoint = current.endpoint.trim().replace(/\/+$/, "");
   const previousBuilt = spec.buildEndpoint(current.region);
+  if (!previousBuilt) return { region: nextRegion };
+  const trimmedEndpoint = current.endpoint.trim().replace(/\/+$/, "");
   if (!trimmedEndpoint || trimmedEndpoint === previousBuilt) {
     const trimmedNext = nextRegion.trim();
     return {

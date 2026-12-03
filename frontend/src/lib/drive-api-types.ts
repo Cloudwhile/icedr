@@ -119,6 +119,7 @@ export type StorageProviderPreset =
   | "aws"
   | "tencent-cos"
   | "aliyun-oss"
+  | "cloudflare-r2"
   | "custom";
 
 export type StorageSettings = {

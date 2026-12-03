@@ -46,6 +46,31 @@ describe("storage provider presets, RFC validation, and selector UI", () => {
       storagePreset: "aliyun-oss",
     });
 
+    const cloudflareR2 = applyStoragePresetSelection(aliyun, "cloudflare-r2");
+    expect(cloudflareR2).toEqual({
+      endpoint: "",
+      forcePathStyle: true,
+      region: "auto",
+      storagePreset: "cloudflare-r2",
+    });
+
+    // Preserves an already entered account-scoped R2 endpoint when re-selecting or changing region
+    const existingR2 = applyStoragePresetSelection(
+      {
+        endpoint: "https://a1b2c3d4.r2.cloudflarestorage.com",
+        forcePathStyle: false,
+        region: "us-east-1",
+        storagePreset: "custom",
+      },
+      "cloudflare-r2",
+    );
+    expect(existingR2).toEqual({
+      endpoint: "https://a1b2c3d4.r2.cloudflarestorage.com",
+      forcePathStyle: true,
+      region: "auto",
+      storagePreset: "cloudflare-r2",
+    });
+
     const custom = applyStoragePresetSelection(aliyun, "custom");
     expect(custom).toEqual({
       endpoint: "",
@@ -99,9 +124,29 @@ describe("storage provider presets, RFC validation, and selector UI", () => {
     });
 
     expect(
+      syncStorageEndpointForRegionChange(
+        {
+          endpoint: "https://a1b2c3d4.r2.cloudflarestorage.com",
+          region: "auto",
+          storagePreset: "cloudflare-r2",
+        },
+        "weur",
+      ),
+    ).toEqual({
+      region: "weur",
+    });
+
+    expect(
       detectStoragePresetFromEndpoint("https://oss-cn-shenzhen.aliyuncs.com"),
     ).toBe("aliyun-oss");
+    expect(
+      detectStoragePresetFromEndpoint("https://a1b2c3d4.r2.cloudflarestorage.com"),
+    ).toBe("cloudflare-r2");
+    expect(
+      detectStoragePresetFromEndpoint("https://a1b2c3d4.eu.r2.cloudflarestorage.com"),
+    ).toBe("cloudflare-r2");
     expect(STORAGE_PROVIDER_PRESET_MAP.aws.defaultForcePathStyle).toBe(false);
+    expect(STORAGE_PROVIDER_PRESET_MAP["cloudflare-r2"].defaultRegion).toBe("auto");
   });
 
   it("splits and parses hybrid threshold bytes using IEC binary units", () => {
@@ -197,9 +242,49 @@ describe("storage provider presets, RFC validation, and selector UI", () => {
       errorKey: "admin.storagePresetRequiresVirtualHost",
       valid: false,
     });
+
+    // Valid Cloudflare R2 config with auto region and path-style
+    expect(
+      validateObjectStorageDraft(
+        {
+          accessKeyId: "r2-ak",
+          bucket: "icedr-r2-prod",
+          distributedStorageEnabled: true,
+          endpoint: "https://a1b2c3d4.r2.cloudflarestorage.com",
+          forcePathStyle: true,
+          hybridObjectThresholdBytes: 10 * 1024 * 1024,
+          region: "auto",
+          secretAccessKeyConfigured: true,
+          storageMode: "hybrid",
+          storagePreset: "cloudflare-r2",
+        },
+        "",
+      ),
+    ).toEqual({ errorKey: null, valid: true });
+
+    // Rejects dotted bucket for Cloudflare R2
+    expect(
+      validateObjectStorageDraft(
+        {
+          accessKeyId: "r2-ak",
+          bucket: "icedr.r2.prod",
+          distributedStorageEnabled: true,
+          endpoint: "https://a1b2c3d4.r2.cloudflarestorage.com",
+          forcePathStyle: true,
+          region: "auto",
+          secretAccessKeyConfigured: true,
+          storageMode: "object",
+          storagePreset: "cloudflare-r2",
+        },
+        "",
+      ),
+    ).toEqual({
+      errorKey: "admin.storageBucketNoDotsForProvider",
+      valid: false,
+    });
   });
 
-  it("renders all four S3 presets with brand logos and supports radiogroup keyboard navigation", () => {
+  it("renders all five S3 presets with brand logos and supports radiogroup keyboard navigation", () => {
     const onSelect = vi.fn();
     const { container } = render(
       <StoragePresetSelector
@@ -210,15 +295,18 @@ describe("storage provider presets, RFC validation, and selector UI", () => {
     );
 
     const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(4);
+    expect(radios).toHaveLength(5);
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
-    // AWS, Tencent Cloud COS, Alibaba Cloud OSS each render crisp inline SVG marks
+    // AWS, Tencent Cloud COS, Alibaba Cloud OSS, and Cloudflare R2 each render crisp inline SVG marks
     expect(container.querySelector('[data-provider="aws"] svg')).not.toBeNull();
     expect(
       container.querySelector('[data-provider="tencent-cos"] svg'),
     ).not.toBeNull();
     expect(
       container.querySelector('[data-provider="aliyun-oss"] svg'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-provider="cloudflare-r2"] svg'),
     ).not.toBeNull();
     expect(
       container.querySelector('[data-provider="custom"]'),
