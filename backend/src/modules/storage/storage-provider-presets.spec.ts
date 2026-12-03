@@ -45,6 +45,16 @@ describe('storage-provider-presets and RFC validation', () => {
     expect(
       detectStoragePresetFromEndpoint('https://oss-cn-beijing.aliyuncs.com'),
     ).toBe('aliyun-oss');
+    expect(
+      detectStoragePresetFromEndpoint(
+        'https://0123456789abcdef.r2.cloudflarestorage.com',
+      ),
+    ).toBe('cloudflare-r2');
+    expect(
+      detectStoragePresetFromEndpoint(
+        'https://0123456789abcdef.eu.r2.cloudflarestorage.com',
+      ),
+    ).toBe('cloudflare-r2');
     expect(detectStoragePresetFromEndpoint('http://minio.local:9000')).toBe(
       'custom',
     );
@@ -160,6 +170,27 @@ describe('storage-provider-presets and RFC validation', () => {
         storagePreset: 'aliyun-oss',
       }),
     ).toThrow(/virtual-hosted-style/i);
+
+    // Cloudflare R2 accepts auto region and path-style or virtual-hosted-style, but rejects dotted buckets
+    expect(() =>
+      assertS3ConfigurationRfcCompliant({
+        bucket: 'icedr-r2-prod',
+        endpoint: 'https://0123456789abcdef.r2.cloudflarestorage.com',
+        forcePathStyle: true,
+        region: 'auto',
+        storagePreset: 'cloudflare-r2',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertS3ConfigurationRfcCompliant({
+        bucket: 'icedr.r2.prod',
+        endpoint: 'https://0123456789abcdef.r2.cloudflarestorage.com',
+        forcePathStyle: true,
+        region: 'auto',
+        storagePreset: 'cloudflare-r2',
+      }),
+    ).toThrow(/Cloudflare R2/i);
   });
 
   it('normalizes hybrid threshold bytes and formats provider profile labels', () => {
@@ -179,6 +210,12 @@ describe('storage-provider-presets and RFC validation', () => {
         storagePreset: 'aliyun-oss',
       }),
     ).toBe('Alibaba Cloud OSS');
+    expect(
+      getStorageProfileProviderLabel({
+        storageMode: 'hybrid',
+        storagePreset: 'cloudflare-r2',
+      }),
+    ).toBe('Hybrid (Local + Cloudflare R2)');
   });
 
   it('routes hybrid uploads by file size threshold and updates hybrid + preset settings cleanly', async () => {

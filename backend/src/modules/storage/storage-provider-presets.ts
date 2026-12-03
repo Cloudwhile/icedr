@@ -4,6 +4,7 @@ export type StorageProviderPreset =
   | 'aws'
   | 'tencent-cos'
   | 'aliyun-oss'
+  | 'cloudflare-r2'
   | 'custom';
 
 export const STORAGE_MODES: readonly StorageMode[] = [
@@ -16,6 +17,7 @@ export const STORAGE_PROVIDER_PRESETS: readonly StorageProviderPreset[] = [
   'aws',
   'tencent-cos',
   'aliyun-oss',
+  'cloudflare-r2',
   'custom',
 ] as const;
 
@@ -78,6 +80,16 @@ export const STORAGE_PRESET_CATALOG: Record<
     },
     matchesOfficialHost: (hostname) => /(?:^|\.)aliyuncs\.com$/i.test(hostname),
   },
+  'cloudflare-r2': {
+    id: 'cloudflare-r2',
+    displayName: 'Cloudflare R2',
+    defaultRegion: 'auto',
+    defaultForcePathStyle: true,
+    requiresVirtualHostedOnOfficialEndpoint: false,
+    buildEndpoint: () => '',
+    matchesOfficialHost: (hostname) =>
+      /(?:^|\.)r2\.cloudflarestorage\.com$/i.test(hostname),
+  },
   custom: {
     id: 'custom',
     displayName: 'Custom S3 / MinIO',
@@ -107,6 +119,7 @@ export function normalizeStoragePreset(
     value === 'aws' ||
     value === 'tencent-cos' ||
     value === 'aliyun-oss' ||
+    value === 'cloudflare-r2' ||
     value === 'custom'
   ) {
     return value;
@@ -127,6 +140,9 @@ export function detectStoragePresetFromEndpoint(
     }
     if (STORAGE_PRESET_CATALOG['aliyun-oss'].matchesOfficialHost(hostname)) {
       return 'aliyun-oss';
+    }
+    if (STORAGE_PRESET_CATALOG['cloudflare-r2'].matchesOfficialHost(hostname)) {
+      return 'cloudflare-r2';
     }
   } catch {
     return 'custom';
@@ -240,6 +256,12 @@ export function assertS3ConfigurationRfcCompliant(input: {
   if (input.storagePreset === 'tencent-cos' && bucket.includes('.')) {
     throw new Error(
       'Tencent Cloud COS bucket names must contain only lowercase letters, digits, and hyphens (e.g. bucket-1250000000)',
+    );
+  }
+
+  if (input.storagePreset === 'cloudflare-r2' && bucket.includes('.')) {
+    throw new Error(
+      'Cloudflare R2 bucket names must contain only lowercase letters, digits, and hyphens',
     );
   }
 
