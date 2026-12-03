@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "@/compat/navigation";
-import { useTranslations } from "@/i18n/react";
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { useLocale, useTranslations } from "@/i18n/react";
+import { Suspense, useCallback, useId, useMemo, useRef, useState } from "react";
 import { copyTextToClipboard } from "@/features/file/actions";
 import {
   isValidEmailAddress,
@@ -13,11 +13,24 @@ import { resolveAuthNextTarget } from "@/features/auth/auth-navigation";
 import { validatePasskeySettingsInput } from "@/features/auth/passkey-settings-validation";
 import { validateOAuthDraft } from "@/extensions/oauth/provider-catalog";
 import {
+  applyStoragePresetSelection,
+  DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
+  parseHybridThresholdBytes,
+  resolveStorageMode,
+  resolveStoragePreset,
+  splitHybridThresholdBytes,
+  STORAGE_PROVIDER_PRESET_MAP,
+  syncStorageEndpointForRegionChange,
+  type HybridThresholdUnit,
+} from "@/extensions/storage/provider-catalog";
+import {
   validateMailSettingsDraft,
   validateObjectStorageDraft,
 } from "@/features/settings/connection-input-validation";
-import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, getDriveApiErrorMessage, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, type CompleteSetupInput, type DatabaseProfile, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
-import { type Palette, type ThemeMode } from "@/features/file/model";
+import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, getDriveApiErrorMessage, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, type CompleteSetupInput, type DatabaseProfile, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageMode, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
+import { formatFileSize, type Palette, type ThemeMode } from "@/features/file/model";
+import { AppSelect } from "@/components/ui/app-select";
+import { StoragePresetSelector } from "@/components/ui/storage-preset-selector";
 import { SetupAccessGate } from "@/components/setup/setup-access-gate";
 import {
   buildLoginCallbackUrl,
@@ -112,6 +125,8 @@ function SetupPage({
   themeMode: ThemeMode;
 }) {
   const t = useTranslations();
+  const locale = useLocale();
+  const setupRegionListId = useId();
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = resolveAuthNextTarget(searchParams.get("next") || "/");
@@ -141,9 +156,15 @@ function SetupPage({
   const [localSignupEnabled, setLocalSignupEnabled] = useState(false);
   const [oauthEnabled, setOAuthEnabled] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
-  const [distributedStorageEnabled, setDistributedStorageEnabled] = useState(false);
+  const [storageMode, setStorageMode] = useState<StorageMode>("local");
+  const distributedStorageEnabled = storageMode !== "local";
   const [objectStorage, setObjectStorage] = useState(defaultSetupStorage);
   const [objectStorageSecret, setObjectStorageSecret] = useState("");
+  const [hybridThresholdDraft, setHybridThresholdDraft] = useState<{
+    sourceBytes: number;
+    unit: HybridThresholdUnit;
+    value: string;
+  } | null>(null);
   const [sharePolicy, setSharePolicy] = useState(defaultSetupSharePolicy);
   const [domainText, setDomainText] = useState("");
   const [stepIndex, setStepIndex] = useState(0);
@@ -181,16 +202,22 @@ function SetupPage({
     setPasskey(setup.passkey);
     setMail(setup.mail);
     setOAuthEnabled(setup.oauth.enabled);
-    setDistributedStorageEnabled(setup.storage.distributedStorageEnabled);
+    const resolvedStorageMode = resolveStorageMode(setup.storage);
+    setStorageMode(resolvedStorageMode);
     setObjectStorage({
       accessKeyId: setup.storage.accessKeyId,
       bucket: setup.storage.bucket,
       endpoint: setup.storage.endpoint,
       forcePathStyle: setup.storage.forcePathStyle,
+      hybridObjectThresholdBytes:
+        setup.storage.hybridObjectThresholdBytes ??
+        DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
       objectStorageConfigured: setup.storage.objectStorageConfigured,
       region: setup.storage.region,
       secretAccessKeyConfigured: setup.storage.secretAccessKeyConfigured,
+      storagePreset: resolveStoragePreset(setup.storage),
     });
+    setHybridThresholdDraft(null);
     setOAuthSecret("");
     setMailPassword("");
     setObjectStorageSecret("");
@@ -223,8 +250,40 @@ function SetupPage({
   const brandComplete = Boolean(site.siteName.trim());
   const mailComplete = !mail.enabled || Boolean(mail.verifiedAt);
   const mailValidation = validateMailSettingsDraft(mail, mailPassword);
+  const activeStoragePreset = resolveStoragePreset(objectStorage);
+  const activeStoragePresetSpec =
+    STORAGE_PROVIDER_PRESET_MAP[activeStoragePreset];
+  const setupHybridThresholdBytes =
+    objectStorage.hybridObjectThresholdBytes ??
+    DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES;
+  const resolvedSetupThreshold = splitHybridThresholdBytes(
+    setupHybridThresholdBytes,
+  );
+  const activeSetupThresholdDraft =
+    hybridThresholdDraft &&
+    hybridThresholdDraft.sourceBytes === setupHybridThresholdBytes
+      ? hybridThresholdDraft
+      : {
+          sourceBytes: setupHybridThresholdBytes,
+          unit: resolvedSetupThreshold.unit,
+          value: resolvedSetupThreshold.value,
+        };
+  const commitSetupThreshold = (value: string, unit: HybridThresholdUnit) => {
+    const parsed = parseHybridThresholdBytes(value, unit);
+    setHybridThresholdDraft({
+      sourceBytes: parsed ?? setupHybridThresholdBytes,
+      unit,
+      value,
+    });
+    if (parsed !== null) {
+      setObjectStorage((current) => ({
+        ...current,
+        hybridObjectThresholdBytes: parsed,
+      }));
+    }
+  };
   const objectStorageValidation = validateObjectStorageDraft(
-    { ...objectStorage, distributedStorageEnabled },
+    { ...objectStorage, distributedStorageEnabled, storageMode },
     objectStorageSecret,
   );
   const objectStorageComplete = objectStorageValidation.valid;
@@ -359,13 +418,17 @@ function SetupPage({
     };
   };
   const currentStorageInput = (): StorageSettingsInput => {
-    if (!distributedStorageEnabled) return {
-      distributedStorageEnabled: false
+    if (storageMode === "local") return {
+      distributedStorageEnabled: false,
+      storageMode: "local",
     };
     return {
       accessKeyId: objectStorage.accessKeyId.trim(),
       bucket: objectStorage.bucket.trim(),
       distributedStorageEnabled: true,
+      storageMode,
+      storagePreset: activeStoragePreset,
+      hybridObjectThresholdBytes: setupHybridThresholdBytes,
       endpoint: objectStorage.endpoint.trim(),
       forcePathStyle: objectStorage.forcePathStyle,
       region: objectStorage.region.trim(),
@@ -468,6 +531,7 @@ function SetupPage({
       oauthEnabled,
       passkeyEnabled,
       distributedStorageEnabled,
+      storageMode,
       sharePolicy: {
         ...sharePolicy,
         allowedDomains,
@@ -517,11 +581,14 @@ function SetupPage({
   };
   const authSummary = [localEnabled ? t("admin.localAuth") : "", oauthEnabled ? t("admin.oauthAuth") : "", passkeyEnabled ? t("admin.passkeyAuth") : ""].filter(Boolean).join(" / ") || "--";
   const mailSummary = !mail.enabled ? t("setup.mailDisabled") : mail.verifiedAt ? t("setup.mailVerified") : t("setup.testMail");
-  const storageSummary = distributedStorageEnabled
-    ? objectStorageComplete
-      ? t("admin.objectStorageConfigured")
-      : t("admin.objectStorageMissing")
-    : t("admin.localFileStorage");
+  const storageSummary =
+    storageMode === "local"
+      ? t("admin.localFileStorage")
+      : objectStorageComplete
+        ? storageMode === "hybrid"
+          ? `${t("admin.hybridFileStorage")} · ${t(activeStoragePresetSpec.labelKey)} (${formatFileSize(setupHybridThresholdBytes, locale)})`
+          : `${t("admin.objectFileStorage")} · ${t(activeStoragePresetSpec.labelKey)}`
+        : t("admin.objectStorageMissing");
 
   const hasCustomLogo = Boolean(site.authLogoDataUrl);
   const adminDisplayNameInvalid = Boolean(touchedFields["admin.displayName"] && admin.displayName && (!admin.displayName.trim() || admin.displayName.trim().length > 80));
@@ -885,23 +952,71 @@ function SetupPage({
               </SetupSection> : null}
 
             {currentStep.id === "policy" ? <SetupSection icon="lock_keyhole" palette={palette} title={t("setup.policy")}>
-                <ToggleRow checked={distributedStorageEnabled} label={t("admin.useDistributedStorage")} onToggle={() => setDistributedStorageEnabled(value => !value)} palette={palette} />
+                <div className="icedr-setup-form-grid" data-columns="3" role="radiogroup" aria-label={t("admin.fileStorage")}>
+                  <SelectButton active={storageMode === "local"} label={t("admin.localFileStorage")} onClick={() => setStorageMode("local")} palette={palette} />
+                  <SelectButton active={storageMode === "object"} label={t("admin.objectFileStorage")} onClick={() => setStorageMode("object")} palette={palette} />
+                  <SelectButton active={storageMode === "hybrid"} label={t("admin.hybridFileStorage")} onClick={() => setStorageMode("hybrid")} palette={palette} />
+                </div>
                 {distributedStorageEnabled ? <>
+                  {storageMode === "hybrid" ? (
+                    <div className="icedr-setup-form-grid">
+                      <AuthField helperText={t("admin.hybridThresholdHint")} label={t("admin.hybridObjectThreshold")} palette={palette} required>
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <AuthInput
+                            inputMode="decimal"
+                            palette={palette}
+                            value={activeSetupThresholdDraft.value}
+                            onChange={(event) => commitSetupThreshold(event.target.value, activeSetupThresholdDraft.unit)}
+                          />
+                          <AppSelect
+                            aria-label={t("admin.hybridObjectThresholdUnit")}
+                            onChange={(event) => commitSetupThreshold(activeSetupThresholdDraft.value, event.target.value as HybridThresholdUnit)}
+                            options={[
+                              { label: "KiB", value: "KiB" },
+                              { label: "MiB", value: "MiB" },
+                              { label: "GiB", value: "GiB" },
+                            ]}
+                            palette={palette}
+                            style={{ flex: "0 0 96px" }}
+                            value={activeSetupThresholdDraft.unit}
+                          />
+                        </div>
+                      </AuthField>
+                    </div>
+                  ) : null}
+                  <StoragePresetSelector
+                    onSelect={(nextPreset) =>
+                      setObjectStorage((current) => ({
+                        ...current,
+                        ...applyStoragePresetSelection(current, nextPreset),
+                      }))
+                    }
+                    palette={palette}
+                    value={activeStoragePreset}
+                  />
+                  <InfoTile label={t(activeStoragePresetSpec.labelKey)} value={t(activeStoragePresetSpec.hintKey)} palette={palette} />
                   <div className="icedr-setup-form-grid" data-columns="3">
                     <AuthField label={t("admin.s3Endpoint")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} type="url" palette={palette} value={objectStorage.endpoint} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" placeholder={activeStoragePresetSpec.endpointPattern} spellCheck={false} type="url" palette={palette} value={objectStorage.endpoint} onChange={event => setObjectStorage(value => ({
                     ...value,
                     endpoint: event.target.value
                   }))} />
                     </AuthField>
                     <AuthField label={t("admin.s3Region")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={objectStorage.region} onChange={event => setObjectStorage(value => ({
-                    ...value,
-                    region: event.target.value
-                  }))} />
+                      <>
+                        <AuthInput autoCapitalize="none" autoCorrect="off" list={setupRegionListId} placeholder={activeStoragePresetSpec.defaultRegion} spellCheck={false} palette={palette} value={objectStorage.region} onChange={event => setObjectStorage(value => ({
+                      ...value,
+                      ...syncStorageEndpointForRegionChange(value, event.target.value)
+                    }))} />
+                        <datalist id={setupRegionListId}>
+                          {activeStoragePresetSpec.regionExamples.map((region) => (
+                            <option key={region} value={region} />
+                          ))}
+                        </datalist>
+                      </>
                     </AuthField>
                     <AuthField label={t("admin.s3Bucket")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={objectStorage.bucket} onChange={event => setObjectStorage(value => ({
+                      <AuthInput autoCapitalize="none" autoCorrect="off" placeholder={activeStoragePresetSpec.bucketPlaceholder} spellCheck={false} palette={palette} value={objectStorage.bucket} onChange={event => setObjectStorage(value => ({
                     ...value,
                     bucket: event.target.value
                   }))} />
@@ -920,7 +1035,7 @@ function SetupPage({
                   forcePathStyle: !value.forcePathStyle
                 }))} palette={palette} />
                   </div>
-                  <InfoTile label={t("admin.objectFileStorage")} value={storageSummary} palette={palette} tone={objectStorageComplete ? "secure" : "warning"} />
+                  <InfoTile label={t("admin.fileStorage")} value={storageSummary} palette={palette} tone={objectStorageComplete ? "secure" : "warning"} />
                 </> : null}
                 <div className="icedr-setup-form-grid">
                   <SelectButton active={sharePolicy.anonymousAccess === "blocked"} label={t("admin.blockAnonymous")} onClick={() => setSharePolicy(value => ({

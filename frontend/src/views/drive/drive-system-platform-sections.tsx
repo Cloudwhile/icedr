@@ -1,13 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   SystemBlockActions,
   SystemConfigBlock,
 } from "@/components/admin/system-config-block";
-import type { Palette } from "@/features/file/model";
-import { useTranslations } from "@/i18n/react";
-import type { MailSettings, StorageSettings } from "@/lib/drive-api";
+import { AppSelect } from "@/components/ui/app-select";
+import { StoragePresetSelector } from "@/components/ui/storage-preset-selector";
+import {
+  applyStoragePresetSelection,
+  DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
+  parseHybridThresholdBytes,
+  resolveStoragePreset,
+  splitHybridThresholdBytes,
+  STORAGE_PROVIDER_PRESET_MAP,
+  syncStorageEndpointForRegionChange,
+  type HybridThresholdUnit,
+} from "@/extensions/storage/provider-catalog";
+import { formatFileSize, type Palette } from "@/features/file/model";
+import { useLocale, useTranslations } from "@/i18n/react";
+import type {
+  MailSettings,
+  StorageMode,
+  StorageSettings,
+} from "@/lib/drive-api";
 import { AuthField, AuthInput } from "./auth-form-primitives";
 import { LocalIcon, ToolButton } from "./drive-primitives";
 import {
@@ -214,35 +230,69 @@ export function PlatformDeliverySection({
 export function PlatformStorageSection({
   canTestStorage,
   clearSecret = false,
-  onChoiceChange,
   onClearSecretChange,
   onDraftChange,
+  onModeChange,
   onSave,
   onSecretChange,
   onTest,
   palette,
   savingKey,
-  storageChoice,
   storageDirty,
   storageDraft,
+  storageMode,
   storageSecret,
 }: {
   canTestStorage: boolean;
   clearSecret?: boolean;
-  onChoiceChange: (value: boolean) => void;
   onClearSecretChange?: (value: boolean) => void;
   onDraftChange: (patch: Partial<StorageSettings>) => void;
+  onModeChange: (value: StorageMode) => void;
   onSave: () => void;
   onSecretChange: (value: string) => void;
   onTest: () => void;
   palette: Palette;
   savingKey: string | null;
-  storageChoice: boolean;
   storageDirty: boolean;
   storageDraft: StorageSettings;
+  storageMode: StorageMode;
   storageSecret: string;
 }) {
   const t = useTranslations();
+  const locale = useLocale();
+  const regionListId = useId();
+  const activePreset = resolveStoragePreset(storageDraft);
+  const presetSpec = STORAGE_PROVIDER_PRESET_MAP[activePreset];
+  const usesObjectStorage = storageMode !== "local";
+  const thresholdBytes =
+    storageDraft.hybridObjectThresholdBytes ??
+    DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES;
+  const resolvedThreshold = splitHybridThresholdBytes(thresholdBytes);
+  const [thresholdDraft, setThresholdDraft] = useState<{
+    sourceBytes: number;
+    unit: HybridThresholdUnit;
+    value: string;
+  } | null>(null);
+  const activeThresholdDraft =
+    thresholdDraft && thresholdDraft.sourceBytes === thresholdBytes
+      ? thresholdDraft
+      : {
+          sourceBytes: thresholdBytes,
+          unit: resolvedThreshold.unit,
+          value: resolvedThreshold.value,
+        };
+
+  const commitThreshold = (value: string, unit: HybridThresholdUnit) => {
+    const parsed = parseHybridThresholdBytes(value, unit);
+    setThresholdDraft({
+      sourceBytes: parsed ?? thresholdBytes,
+      unit,
+      value,
+    });
+    if (parsed !== null) {
+      onDraftChange({ hybridObjectThresholdBytes: parsed });
+    }
+  };
 
   return (
     <div id="storage">
@@ -280,31 +330,99 @@ export function PlatformStorageSection({
     >
       <div className="drive-system-control-grid" role="radiogroup" aria-label={t("admin.fileStorage")}>
         <RadioRow
-          active={storageChoice}
+          active={storageMode === "object"}
           label={t("admin.objectFileStorage")}
-          onClick={() => onChoiceChange(true)}
+          onClick={() => onModeChange("object")}
           palette={palette}
         />
         <RadioRow
-          active={!storageChoice}
+          active={storageMode === "hybrid"}
+          label={t("admin.hybridFileStorage")}
+          onClick={() => onModeChange("hybrid")}
+          palette={palette}
+        />
+        <RadioRow
+          active={storageMode === "local"}
           label={t("admin.localFileStorage")}
-          onClick={() => onChoiceChange(false)}
+          onClick={() => onModeChange("local")}
           palette={palette}
         />
       </div>
       <SettingStatusLine icon="info" palette={palette} tone="neutral">
-        {storageChoice
+        {storageMode === "object"
           ? t("admin.objectStorageHint")
-          : t("admin.localStorageHint", {
-              path: storageDraft.localRoot || "data/local-files",
-            })}
+          : storageMode === "hybrid"
+            ? t("admin.hybridStorageHint", {
+                path: storageDraft.localRoot || "data/local-files",
+                threshold: formatFileSize(thresholdBytes, locale),
+              })
+            : t("admin.localStorageHint", {
+                path: storageDraft.localRoot || "data/local-files",
+              })}
       </SettingStatusLine>
-      {storageChoice ? (
+      {usesObjectStorage ? (
         <InlineConfigPanel palette={palette}>
+          {storageMode === "hybrid" ? (
+            <div className="drive-system-control-grid">
+              <AuthField
+                helperText={t("admin.hybridThresholdHint")}
+                label={t("admin.hybridObjectThreshold")}
+                palette={palette}
+              >
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <AuthInput
+                    inputMode="decimal"
+                    palette={palette}
+                    value={activeThresholdDraft.value}
+                    onChange={(event) =>
+                      commitThreshold(
+                        event.target.value,
+                        activeThresholdDraft.unit,
+                      )
+                    }
+                  />
+                  <AppSelect
+                    aria-label={t("admin.hybridObjectThresholdUnit")}
+                    onChange={(event) => {
+                      const nextUnit = event.target.value as HybridThresholdUnit;
+                      commitThreshold(activeThresholdDraft.value, nextUnit);
+                    }}
+                    options={[
+                      { label: "KiB", value: "KiB" },
+                      { label: "MiB", value: "MiB" },
+                      { label: "GiB", value: "GiB" },
+                    ]}
+                    palette={palette}
+                    style={{ flex: "0 0 96px" }}
+                    value={activeThresholdDraft.unit}
+                  />
+                </div>
+              </AuthField>
+            </div>
+          ) : null}
+
+          <StoragePresetSelector
+            onSelect={(nextPreset) =>
+              onDraftChange(
+                applyStoragePresetSelection(storageDraft, nextPreset),
+              )
+            }
+            palette={palette}
+            value={activePreset}
+          />
+          <SettingStatusLine icon="info" palette={palette} tone="neutral">
+            {t(presetSpec.hintKey)}
+          </SettingStatusLine>
+
           <div className="drive-system-control-grid">
             <AuthField label={t("admin.s3Endpoint")} palette={palette}>
               <AuthInput
+                autoCapitalize="none"
+                autoCorrect="off"
                 palette={palette}
+                placeholder={presetSpec.endpointPattern}
+                spellCheck={false}
+                type="url"
                 value={storageDraft.endpoint}
                 onChange={(event) =>
                   onDraftChange({ endpoint: event.target.value })
@@ -312,17 +430,38 @@ export function PlatformStorageSection({
               />
             </AuthField>
             <AuthField label={t("admin.s3Region")} palette={palette}>
-              <AuthInput
-                palette={palette}
-                value={storageDraft.region}
-                onChange={(event) =>
-                  onDraftChange({ region: event.target.value })
-                }
-              />
+              <>
+                <AuthInput
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  list={regionListId}
+                  palette={palette}
+                  placeholder={presetSpec.defaultRegion}
+                  spellCheck={false}
+                  value={storageDraft.region}
+                  onChange={(event) =>
+                    onDraftChange(
+                      syncStorageEndpointForRegionChange(
+                        storageDraft,
+                        event.target.value,
+                      ),
+                    )
+                  }
+                />
+                <datalist id={regionListId}>
+                  {presetSpec.regionExamples.map((region) => (
+                    <option key={region} value={region} />
+                  ))}
+                </datalist>
+              </>
             </AuthField>
             <AuthField label={t("admin.s3Bucket")} palette={palette}>
               <AuthInput
+                autoCapitalize="none"
+                autoCorrect="off"
                 palette={palette}
+                placeholder={presetSpec.bucketPlaceholder}
+                spellCheck={false}
                 value={storageDraft.bucket}
                 onChange={(event) =>
                   onDraftChange({ bucket: event.target.value })
@@ -331,7 +470,11 @@ export function PlatformStorageSection({
             </AuthField>
             <AuthField label={t("admin.s3AccessKeyId")} palette={palette}>
               <AuthInput
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect="off"
                 palette={palette}
+                spellCheck={false}
                 value={storageDraft.accessKeyId}
                 onChange={(event) =>
                   onDraftChange({ accessKeyId: event.target.value })
@@ -340,6 +483,7 @@ export function PlatformStorageSection({
             </AuthField>
             <AuthField label={t("admin.s3SecretAccessKey")} palette={palette}>
               <AuthInput
+                autoComplete="new-password"
                 palette={palette}
                 placeholder={
                   storageDraft.secretAccessKeyConfigured && !clearSecret

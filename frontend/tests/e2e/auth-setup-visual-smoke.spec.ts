@@ -254,7 +254,7 @@ async function fillSensitiveSetupFields(page: Page) {
   await page.getByLabel("SMTP password").fill("smtp-password");
 
   await page.getByRole("button", { name: /Storage & external link policy/ }).click();
-  await page.getByRole("button", { name: "Use distributed object storage" }).click();
+  await page.getByRole("button", { name: "S3 / MinIO object storage" }).click();
   await page.getByLabel("Secret access key").fill("s3-secret-access-key");
 }
 

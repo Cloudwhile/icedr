@@ -23,6 +23,10 @@ import {
   type Palette,
 } from "@/features/file/model";
 import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
+import {
+  resolveStoragePreset,
+  STORAGE_PROVIDER_PRESET_MAP,
+} from "@/extensions/storage/provider-catalog";
 import { DriveSystemPlatformSettings } from "./drive-system-platform-settings";
 import {
   LifecyclePolicySection,
@@ -235,15 +239,14 @@ export function DriveSystemSettings({
         value:
           storageSettings.storageProvider === "local"
             ? t("settings.localStorage")
-            : t("settings.objectStorage"),
+            : storageSettings.storageProvider === "hybrid"
+              ? `${t("settings.hybridStorage")} · ${t(STORAGE_PROVIDER_PRESET_MAP[resolveStoragePreset(storageSettings)].labelKey)}`
+              : `${t("settings.objectStorage")} · ${t(STORAGE_PROVIDER_PRESET_MAP[resolveStoragePreset(storageSettings)].labelKey)}`,
       },
     ],
     [
       locale,
-      storageSettings.physicalAvailableBytes,
-      storageSettings.physicalQuotaLimitBytes,
-      storageSettings.quotaBytes,
-      storageSettings.storageProvider,
+      storageSettings,
       t,
     ],
   );

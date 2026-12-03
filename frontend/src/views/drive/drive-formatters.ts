@@ -86,6 +86,7 @@ export function formatStorageBackendMeta(
   if (storageSettings.physicalAvailableBytes !== null) {
     return `${formatFileSize(storageSettings.physicalAvailableBytes, locale)} ${t("settings.storageAvailableSpace")}`;
   }
+  if (storageSettings.storageProvider === "hybrid") return t("settings.hybridStorage");
   return storageSettings.storageProvider === "object" ? t("settings.objectStorage") : t("settings.capacityUnknown");
 }
 
