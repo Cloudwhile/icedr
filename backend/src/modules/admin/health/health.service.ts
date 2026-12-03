@@ -125,6 +125,22 @@ export class HealthService {
       await this.storage.testSettings({});
       return { status: 'ok', reason: null, reasonCode: null };
     }
+    if (settings.storageProvider === 'hybrid') {
+      await this.storage.testSettings({});
+      if (typeof this.storage.checkLocalWritable === 'function') {
+        await this.storage.checkLocalWritable();
+      }
+      if (!settings.physicalCapacityKnown) {
+        return {
+          status: 'warning',
+          reason:
+            settings.physicalCapacityReason ??
+            'Local storage capacity could not be determined',
+          reasonCode: 'STORAGE_CAPACITY_UNKNOWN',
+        };
+      }
+      return { status: 'ok', reason: null, reasonCode: null };
+    }
     if (
       settings.storageProvider === 'local' &&
       typeof this.storage.checkLocalWritable === 'function'

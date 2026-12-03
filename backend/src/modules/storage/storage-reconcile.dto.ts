@@ -43,6 +43,7 @@ export type BlobReconcileTaskResponse = {
     orphanObjects: number;
     staleUploads: number;
     deletedObjects: number;
+    otherBackendReferencedObjects?: number;
   };
   startedAt: string;
   finishedAt: string | null;

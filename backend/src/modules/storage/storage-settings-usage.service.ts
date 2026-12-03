@@ -1,6 +1,7 @@
 import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -18,7 +19,20 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { createAuditEvent } from '../logs/audit-events';
-import { validateStorageEndpoint } from './storage-endpoint-policy';
+import {
+  normalizeStorageEndpoint,
+  validateStorageEndpoint,
+} from './storage-endpoint-policy';
+import {
+  assertS3ConfigurationRfcCompliant,
+  DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
+  detectStoragePresetFromEndpoint,
+  getStorageProfileProviderLabel,
+  normalizeHybridObjectThresholdBytes,
+  normalizeStorageMode,
+  normalizeStoragePreset,
+  type StorageMode,
+} from './storage-provider-presets';
 import {
   assertQuotaHierarchyAgainstPolicy,
   assertSafePositiveQuota,
@@ -34,6 +48,7 @@ import {
   toStorageBuckets,
 } from './storage-settings-usage.helper';
 import {
+  StoragePlacementSummaryResponse,
   StorageSettings,
   StorageSettingsResponse,
   StorageTestResponse,
@@ -85,8 +100,10 @@ export class StorageSettingsUsageService {
     this.assertEndpointSafe(settings.endpoint);
     return new S3Client({
       region: settings.region,
-      endpoint: settings.endpoint,
+      endpoint: normalizeStorageEndpoint(settings.endpoint),
       forcePathStyle: settings.forcePathStyle,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
       requestHandler: {
         connectionTimeout: 10_000,
         httpAgent: this.httpAgent,
@@ -105,7 +122,10 @@ export class StorageSettingsUsageService {
     const settings = await this.getResolvedSettings();
     const physicalCapacity = await this.getPhysicalCapacity(settings);
     return {
-      provider: 'MinIO / S3 / R2',
+      provider: getStorageProfileProviderLabel(settings),
+      storageMode: settings.storageMode,
+      storagePreset: settings.storagePreset,
+      hybridObjectThresholdBytes: settings.hybridObjectThresholdBytes,
       bucket: settings.bucket,
       endpoint: settings.endpoint,
       region: settings.region,
@@ -142,6 +162,9 @@ export class StorageSettingsUsageService {
         ...(actorUserId ? { actorUserId } : {}),
         bucket: next.bucket,
         distributedStorageEnabled: next.distributedStorageEnabled,
+        storageMode: next.storageMode,
+        storagePreset: next.storagePreset,
+        hybridObjectThresholdBytes: next.hybridObjectThresholdBytes,
         endpoint: next.endpoint,
         forcePathStyle: next.forcePathStyle,
         quotaBytes: next.quotaBytes,
@@ -164,13 +187,32 @@ export class StorageSettingsUsageService {
     const nextDraft = this.applySettingsUpdate(current, dto);
     if (nextDraft.distributedStorageEnabled && !this.isConfigured(nextDraft)) {
       throw new ServiceUnavailableException(
-        'Object storage must be configured before enabling distributed storage',
+        'Object storage must be configured before enabling object or hybrid storage',
       );
     }
     if (nextDraft.endpoint) this.assertEndpointSafe(nextDraft.endpoint);
-    if (nextDraft.distributedStorageEnabled) {
+
+    const enablesObjectStorageFromLocal =
+      current.storageMode === 'local' && nextDraft.storageMode !== 'local';
+    const modifiesS3Connection =
+      dto.storagePreset !== undefined ||
+      dto.endpoint !== undefined ||
+      dto.region !== undefined ||
+      dto.bucket !== undefined ||
+      dto.forcePathStyle !== undefined ||
+      dto.accessKeyId !== undefined ||
+      dto.secretAccessKey !== undefined ||
+      Boolean(dto.clearSecretAccessKey);
+
+    if (
+      nextDraft.distributedStorageEnabled &&
+      (enablesObjectStorageFromLocal || modifiesS3Connection)
+    ) {
       this.assertBucketAndRegionValid(nextDraft);
     }
+
+    await this.assertObjectReferencesProtected(current, nextDraft, dto);
+
     const physicalCapacity = await this.getPhysicalCapacity(nextDraft);
     this.assertStoragePolicyQuotaWithinCapacity(nextDraft, physicalCapacity);
     if (dto.quotaBytes !== undefined && nextDraft.quotaBytes !== null) {
@@ -179,6 +221,263 @@ export class StorageSettingsUsageService {
       });
     }
     return { nextDraft, physicalCapacity };
+  }
+
+  private async assertObjectReferencesProtected(
+    current: StorageSettings,
+    nextDraft: StorageSettings,
+    dto: UpdateStorageSettingsDto,
+  ) {
+    if (dto.confirmOrphanedObjects) return;
+    if (!this.isConfigured(current)) return;
+
+    const currentEndpoint = normalizeStorageEndpoint(current.endpoint);
+    const nextEndpoint = normalizeStorageEndpoint(nextDraft.endpoint);
+    const endpointChanged =
+      Boolean(currentEndpoint) && nextEndpoint !== currentEndpoint;
+    const bucketChanged =
+      Boolean(current.bucket) && nextDraft.bucket !== current.bucket;
+    const credentialsRemoved = !this.isConfigured(nextDraft);
+    const breaksExistingObjectAccess =
+      endpointChanged || bucketChanged || credentialsRemoved;
+
+    if (!breaksExistingObjectAccess) return;
+
+    const [activeMultipartCount, objectStats] = await Promise.all([
+      this.countActiveUploadSessions('multipart'),
+      this.getObjectBackendStats(),
+    ]);
+
+    if (activeMultipartCount > 0) {
+      throw new ConflictException({
+        activeCount: activeMultipartCount,
+        code: 'STORAGE_ACTIVE_MULTIPART_UPLOADS',
+        message:
+          'Active object storage multipart uploads are in progress; wait for them to finish or explicitly confirm before changing object storage target',
+      });
+    }
+
+    if (objectStats.totalCount > 0) {
+      throw new ConflictException({
+        code: 'STORAGE_S3_OBJECTS_EXIST',
+        message:
+          'Existing files or versions still reside in the current object storage bucket; migrate them first or explicitly confirm orphaned references',
+        objectCount: objectStats.totalCount,
+        totalBytes: objectStats.totalBytes,
+      });
+    }
+  }
+
+  async getPlacementSummary(
+    workspaceId?: string,
+  ): Promise<StoragePlacementSummaryResponse> {
+    const settings = await this.getResolvedSettings();
+    const threshold = BigInt(settings.hybridObjectThresholdBytes);
+    const scopedNodeWhere: Prisma.FileNodeWhereInput = workspaceId
+      ? { workspaceId }
+      : {};
+    const scopedVersionWhere: Prisma.FileVersionWhereInput = workspaceId
+      ? { node: { workspaceId } }
+      : {};
+
+    const localNodeWhere: Prisma.FileNodeWhereInput = {
+      ...scopedNodeWhere,
+      objectKey: { startsWith: 'local/' },
+      sizeBytes: { not: null },
+    };
+    const objectNodeWhere: Prisma.FileNodeWhereInput = {
+      ...scopedNodeWhere,
+      objectKey: { not: null },
+      NOT: { objectKey: { startsWith: 'local/' } },
+      sizeBytes: { not: null },
+    };
+    const localVersionWhere: Prisma.FileVersionWhereInput = {
+      ...scopedVersionWhere,
+      objectKey: { startsWith: 'local/' },
+    };
+    const objectVersionWhere: Prisma.FileVersionWhereInput = {
+      ...scopedVersionWhere,
+      NOT: { objectKey: { startsWith: 'local/' } },
+    };
+
+    const [
+      localNodes,
+      objectNodes,
+      localVersions,
+      objectVersions,
+      rebalanceLocalNodesToObject,
+      rebalanceLocalVersionsToObject,
+      rebalanceObjectNodesToLocal,
+      rebalanceObjectVersionsToLocal,
+      activeLocalUploads,
+      activeMultipartUploads,
+    ] = await Promise.all([
+      this.prisma.fileNode.aggregate({
+        where: localNodeWhere,
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileNode.aggregate({
+        where: objectNodeWhere,
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: localVersionWhere,
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: objectVersionWhere,
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileNode.aggregate({
+        where: { ...localNodeWhere, sizeBytes: { gte: threshold } },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: { ...localVersionWhere, sizeBytes: { gte: threshold } },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileNode.aggregate({
+        where: { ...objectNodeWhere, sizeBytes: { lt: threshold } },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: { ...objectVersionWhere, sizeBytes: { lt: threshold } },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.countActiveUploadSessions('local', workspaceId),
+      this.countActiveUploadSessions('multipart', workspaceId),
+    ]);
+
+    const localFileCount = localNodes._count._all;
+    const localFileBytes = Number(localNodes._sum.sizeBytes ?? 0);
+    const localVersionCount = localVersions._count._all;
+    const localVersionBytes = Number(localVersions._sum.sizeBytes ?? 0);
+    const localTotalCount = localFileCount + localVersionCount;
+    const localTotalBytes = localFileBytes + localVersionBytes;
+
+    const objectFileCount = objectNodes._count._all;
+    const objectFileBytes = Number(objectNodes._sum.sizeBytes ?? 0);
+    const objectVersionCount = objectVersions._count._all;
+    const objectVersionBytes = Number(objectVersions._sum.sizeBytes ?? 0);
+    const objectTotalCount = objectFileCount + objectVersionCount;
+    const objectTotalBytes = objectFileBytes + objectVersionBytes;
+
+    const rebalanceToObjectCount =
+      rebalanceLocalNodesToObject._count._all +
+      rebalanceLocalVersionsToObject._count._all;
+    const rebalanceToObjectBytes =
+      Number(rebalanceLocalNodesToObject._sum.sizeBytes ?? 0) +
+      Number(rebalanceLocalVersionsToObject._sum.sizeBytes ?? 0);
+    const rebalanceToLocalCount =
+      rebalanceObjectNodesToLocal._count._all +
+      rebalanceObjectVersionsToLocal._count._all;
+    const rebalanceToLocalBytes =
+      Number(rebalanceObjectNodesToLocal._sum.sizeBytes ?? 0) +
+      Number(rebalanceObjectVersionsToLocal._sum.sizeBytes ?? 0);
+
+    return {
+      storageMode: settings.storageMode,
+      storagePreset: settings.storagePreset,
+      hybridObjectThresholdBytes: settings.hybridObjectThresholdBytes,
+      objectStorageConfigured: this.isConfigured(settings),
+      local: {
+        fileCount: localFileCount,
+        fileBytes: localFileBytes,
+        versionCount: localVersionCount,
+        versionBytes: localVersionBytes,
+        totalCount: localTotalCount,
+        totalBytes: localTotalBytes,
+      },
+      object: {
+        fileCount: objectFileCount,
+        fileBytes: objectFileBytes,
+        versionCount: objectVersionCount,
+        versionBytes: objectVersionBytes,
+        totalCount: objectTotalCount,
+        totalBytes: objectTotalBytes,
+      },
+      activeUploads: {
+        local: activeLocalUploads,
+        multipart: activeMultipartUploads,
+        total: activeLocalUploads + activeMultipartUploads,
+      },
+      eligibleForMigration: {
+        localToObjectCount: localTotalCount,
+        localToObjectBytes: localTotalBytes,
+        objectToLocalCount: objectTotalCount,
+        objectToLocalBytes: objectTotalBytes,
+        rebalanceToObjectCount,
+        rebalanceToObjectBytes,
+        rebalanceToLocalCount,
+        rebalanceToLocalBytes,
+        rebalanceTotalCount: rebalanceToObjectCount + rebalanceToLocalCount,
+        rebalanceTotalBytes: rebalanceToObjectBytes + rebalanceToLocalBytes,
+      },
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  async getLocalCapacitySnapshot() {
+    return this.getLocalPhysicalCapacity(new Date().toISOString());
+  }
+
+  private async getObjectBackendStats() {
+    if (
+      typeof this.prisma.fileNode?.aggregate !== 'function' ||
+      typeof this.prisma.fileVersion?.aggregate !== 'function'
+    ) {
+      return { totalCount: 0, totalBytes: 0 };
+    }
+    const [objectNodes, objectVersions] = await Promise.all([
+      this.prisma.fileNode.aggregate({
+        where: {
+          objectKey: { not: null },
+          NOT: { objectKey: { startsWith: 'local/' } },
+          sizeBytes: { not: null },
+        },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: {
+          NOT: { objectKey: { startsWith: 'local/' } },
+        },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+    ]);
+    return {
+      totalCount: objectNodes._count._all + objectVersions._count._all,
+      totalBytes:
+        Number(objectNodes._sum.sizeBytes ?? 0) +
+        Number(objectVersions._sum.sizeBytes ?? 0),
+    };
+  }
+
+  private async countActiveUploadSessions(
+    kind: 'local' | 'multipart',
+    workspaceId?: string,
+  ) {
+    if (typeof this.prisma.uploadSession?.count !== 'function') {
+      return 0;
+    }
+    return this.prisma.uploadSession.count({
+      where: {
+        status: { in: ['running', 'paused'] },
+        ...(workspaceId ? { workspaceId } : {}),
+        ...(kind === 'multipart'
+          ? { multipartUploadId: { not: null } }
+          : { multipartUploadId: null }),
+      },
+    });
   }
 
   async testSettings(
@@ -587,12 +886,26 @@ export class StorageSettingsUsageService {
     };
   }
 
+  async getStorageMode(): Promise<StorageMode> {
+    return (await this.getResolvedSettings()).storageMode;
+  }
+
+  async shouldUseObjectStorageForSize(fileSizeBytes: number): Promise<boolean> {
+    const settings = await this.getResolvedSettings();
+    if (settings.storageMode === 'local') return false;
+    if (settings.storageMode === 'object') return true;
+    return fileSizeBytes >= settings.hybridObjectThresholdBytes;
+  }
+
   async distributedStorageEnabled() {
     return (await this.getResolvedSettings()).distributedStorageEnabled;
   }
 
   async configured() {
     const settings = await this.getResolvedSettings();
+    if (settings.storageMode === 'hybrid') {
+      return this.isConfigured(settings) && Boolean(this.getLocalRoot());
+    }
     return settings.distributedStorageEnabled
       ? this.isConfigured(settings)
       : Boolean(this.getLocalRoot());
@@ -672,6 +985,9 @@ export class StorageSettingsUsageService {
     }
     return {
       distributedStorageEnabled: settings.distributedStorageEnabled,
+      storageMode: settings.storageMode,
+      storagePreset: settings.storagePreset,
+      hybridObjectThresholdBytes: settings.hybridObjectThresholdBytes,
       storageProfileExplicit: Boolean(settings.storageProfileExplicit),
       envFallbackFields,
       quotaBytes: settings.quotaBytes,
@@ -687,7 +1003,7 @@ export class StorageSettingsUsageService {
       physicalCapacityKnown: physicalCapacity.known,
       physicalCapacityReason: physicalCapacity.reason,
       physicalQuotaLimitBytes: physicalCapacity.quotaLimitBytes,
-      storageProvider: settings.distributedStorageEnabled ? 'object' : 'local',
+      storageProvider: settings.storageMode,
       objectStorageConfigured: this.isConfigured(settings),
       secretAccessKeyConfigured: Boolean(settings.secretAccessKey.trim()),
       localRoot: this.getLocalRoot(),
@@ -698,11 +1014,46 @@ export class StorageSettingsUsageService {
     current: StorageSettings,
     dto: UpdateStorageSettingsDto,
   ): StorageSettings {
+    const storageMode: StorageMode =
+      dto.storageMode !== undefined
+        ? dto.storageMode
+        : dto.distributedStorageEnabled !== undefined
+          ? dto.distributedStorageEnabled
+            ? current.storageMode === 'hybrid'
+              ? 'hybrid'
+              : 'object'
+            : 'local'
+          : current.storageMode;
+    const nextEndpoint = dto.endpoint ?? current.endpoint;
+    const storagePreset =
+      dto.storagePreset !== undefined
+        ? dto.storagePreset
+        : dto.endpoint !== undefined &&
+            dto.endpoint.trim() !== current.endpoint.trim() &&
+            current.storagePreset === 'custom'
+          ? detectStoragePresetFromEndpoint(nextEndpoint)
+          : current.storagePreset;
+    let hybridObjectThresholdBytes = current.hybridObjectThresholdBytes;
+    if (dto.hybridObjectThresholdBytes !== undefined) {
+      try {
+        hybridObjectThresholdBytes = normalizeHybridObjectThresholdBytes(
+          dto.hybridObjectThresholdBytes,
+        );
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error
+            ? error.message
+            : 'Hybrid storage object threshold is invalid',
+        );
+      }
+    }
     return this.normalizeSettings({
-      distributedStorageEnabled:
-        dto.distributedStorageEnabled ?? current.distributedStorageEnabled,
+      distributedStorageEnabled: storageMode !== 'local',
+      storageMode,
+      storagePreset,
+      hybridObjectThresholdBytes,
       storageProfileExplicit: true,
-      endpoint: dto.endpoint ?? current.endpoint,
+      endpoint: nextEndpoint,
       region: dto.region ?? current.region,
       bucket: dto.bucket ?? current.bucket,
       accessKeyId: dto.accessKeyId ?? current.accessKeyId,
@@ -724,10 +1075,21 @@ export class StorageSettingsUsageService {
   ): StorageSettings {
     const configDefaults = this.configStorageSettings();
     const explicit = Boolean(settings.storageProfileExplicit);
+    const mergedEndpoint = settings.endpoint || configDefaults.endpoint;
+    const resolvedPreset =
+      settings.storagePreset && settings.storagePreset !== 'custom'
+        ? settings.storagePreset
+        : configDefaults.storagePreset !== 'custom'
+          ? configDefaults.storagePreset
+          : detectStoragePresetFromEndpoint(mergedEndpoint);
     const next = this.normalizeSettings({
       ...settings,
       storageProfileExplicit: explicit,
-      endpoint: settings.endpoint || configDefaults.endpoint,
+      storagePreset: resolvedPreset,
+      hybridObjectThresholdBytes:
+        settings.hybridObjectThresholdBytes ||
+        configDefaults.hybridObjectThresholdBytes,
+      endpoint: mergedEndpoint,
       region: settings.region || configDefaults.region,
       bucket: settings.bucket || configDefaults.bucket,
       accessKeyId: settings.accessKeyId || configDefaults.accessKeyId,
@@ -745,19 +1107,48 @@ export class StorageSettingsUsageService {
       !explicit &&
       options.enableConfiguredObjectStorage &&
       this.isConfigured(configDefaults);
+    const configuredObject = this.isConfigured(next);
+    const requestedMode = normalizeStorageMode(
+      settings.storageMode,
+      settings.distributedStorageEnabled,
+    );
+    let effectiveMode: StorageMode = requestedMode;
+    if (effectiveMode === 'local' && allowEnvAutoEnable) {
+      effectiveMode =
+        configDefaults.storageMode === 'hybrid' ? 'hybrid' : 'object';
+    }
+    if (effectiveMode !== 'local' && !configuredObject) {
+      effectiveMode = 'local';
+    }
     return {
       ...next,
-      distributedStorageEnabled:
-        (settings.distributedStorageEnabled || allowEnvAutoEnable) &&
-        this.isConfigured(next),
+      storageMode: effectiveMode,
+      distributedStorageEnabled: effectiveMode !== 'local',
     };
   }
 
   private configStorageSettings(): StorageSettings {
+    const endpoint = this.config.get<string>('storage.endpoint') ?? '';
+    const envModeRaw = this.config.get<string>('storage.mode');
+    const storageMode = normalizeStorageMode(envModeRaw, true);
+    const envPresetRaw = this.config.get<string>('storage.preset');
+    const storagePreset = normalizeStoragePreset(
+      envPresetRaw && envPresetRaw !== 'custom' ? envPresetRaw : undefined,
+      endpoint,
+    );
+    const envThreshold = this.config.get<number | null>(
+      'storage.hybridObjectThresholdBytes',
+    );
     return this.normalizeSettings({
-      distributedStorageEnabled: true,
+      distributedStorageEnabled: storageMode !== 'local',
+      storageMode,
+      storagePreset,
+      hybridObjectThresholdBytes:
+        envThreshold && Number.isSafeInteger(envThreshold) && envThreshold > 0
+          ? envThreshold
+          : DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
       quotaBytes: this.config.get<number | null>('storage.quotaBytes') ?? null,
-      endpoint: this.config.get<string>('storage.endpoint') ?? '',
+      endpoint,
       region: this.config.get<string>('storage.region') ?? 'us-east-1',
       bucket: this.config.get<string>('storage.bucket') ?? '',
       accessKeyId: this.config.get<string>('storage.accessKeyId') ?? '',
@@ -769,10 +1160,26 @@ export class StorageSettingsUsageService {
   }
 
   private normalizeSettings(settings: StorageSettings): StorageSettings {
+    const storageMode = normalizeStorageMode(
+      settings.storageMode,
+      settings.distributedStorageEnabled,
+    );
+    const endpoint = normalizeStorageEndpoint(settings.endpoint);
+    const storagePreset = normalizeStoragePreset(
+      settings.storagePreset,
+      endpoint,
+    );
+    const hybridObjectThresholdBytes = normalizeHybridObjectThresholdBytes(
+      settings.hybridObjectThresholdBytes,
+    );
     return {
       ...settings,
+      distributedStorageEnabled: storageMode !== 'local',
+      storageMode,
+      storagePreset,
+      hybridObjectThresholdBytes,
       quotaBytes: this.normalizeQuotaBytes(settings.quotaBytes),
-      endpoint: settings.endpoint.trim(),
+      endpoint,
       region: settings.region.trim() || 'us-east-1',
       bucket: settings.bucket.trim(),
       accessKeyId: settings.accessKeyId.trim(),
@@ -782,28 +1189,18 @@ export class StorageSettingsUsageService {
 
   private assertBucketAndRegionValid(settings: {
     bucket: string;
+    endpoint: string;
+    forcePathStyle: boolean;
     region: string;
+    storagePreset: StorageSettings['storagePreset'];
   }) {
-    const bucket = settings.bucket.trim();
-    const isValidBucket =
-      bucket.length >= 3 &&
-      bucket.length <= 63 &&
-      /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/.test(bucket) &&
-      !bucket.includes('..') &&
-      !/^(?:\d{1,3}\.){3}\d{1,3}$/.test(bucket);
-    if (!isValidBucket) {
+    try {
+      assertS3ConfigurationRfcCompliant(settings);
+    } catch (error) {
       throw new BadRequestException(
-        'Object storage bucket name must be a valid RFC 1123 S3 bucket name (3-63 lowercase letters, digits, hyphens, or dots)',
-      );
-    }
-    const region = settings.region.trim();
-    if (
-      !region ||
-      region.length > 63 ||
-      !/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/.test(region)
-    ) {
-      throw new BadRequestException(
-        'Object storage region must contain only lowercase letters, digits, and hyphens',
+        error instanceof Error
+          ? error.message
+          : 'Object storage configuration is invalid',
       );
     }
   }
@@ -859,7 +1256,7 @@ export class StorageSettingsUsageService {
     settings: StorageSettings,
   ): Promise<StoragePhysicalCapacity> {
     const checkedAt = new Date().toISOString();
-    if (settings.distributedStorageEnabled) {
+    if (settings.storageMode === 'object') {
       return (
         (await this.getObjectStoragePhysicalCapacity(checkedAt)) ?? {
           availableBytes: null,
@@ -872,6 +1269,42 @@ export class StorageSettingsUsageService {
       );
     }
 
+    const localCapacity = await this.getLocalPhysicalCapacity(checkedAt);
+    if (settings.storageMode === 'hybrid') {
+      const objectCapacity =
+        await this.getObjectStoragePhysicalCapacity(checkedAt);
+      if (objectCapacity?.known && localCapacity.known) {
+        return {
+          availableBytes:
+            (localCapacity.availableBytes ?? 0) +
+            (objectCapacity.availableBytes ?? 0),
+          capacityBytes:
+            (localCapacity.capacityBytes ?? 0) +
+            (objectCapacity.capacityBytes ?? 0),
+          checkedAt,
+          known: true,
+          quotaLimitBytes:
+            localCapacity.quotaLimitBytes !== null &&
+            objectCapacity.quotaLimitBytes !== null
+              ? localCapacity.quotaLimitBytes + objectCapacity.quotaLimitBytes
+              : null,
+          reason: null,
+        };
+      }
+      // In hybrid mode, object capacity is elastic when metrics are absent; surface local disk capacity
+      // without artificially capping policy quotas to the local disk size.
+      return {
+        ...localCapacity,
+        quotaLimitBytes: null,
+      };
+    }
+
+    return localCapacity;
+  }
+
+  private async getLocalPhysicalCapacity(
+    checkedAt: string,
+  ): Promise<StoragePhysicalCapacity> {
     try {
       const root = await this.resolveExistingCapacityPath(
         resolve(this.getLocalRoot()),
@@ -879,7 +1312,7 @@ export class StorageSettingsUsageService {
       const stats = await statfs(root);
       const availableBytes = Number(stats.bavail) * Number(stats.bsize);
       const capacityBytes = Number(stats.blocks) * Number(stats.bsize);
-      const usedBytes = await this.getTotalUsedBytes();
+      const usedBytes = await this.getLocalUsedBytes();
       return {
         availableBytes,
         capacityBytes,
@@ -1005,13 +1438,19 @@ export class StorageSettingsUsageService {
     return path;
   }
 
-  private async getTotalUsedBytes() {
+  private async getLocalUsedBytes() {
     const [fileStats, versionStats] = await Promise.all([
       this.prisma.fileNode.aggregate({
-        where: { sizeBytes: { not: null } },
+        where: {
+          objectKey: { startsWith: 'local/' },
+          sizeBytes: { not: null },
+        },
         _sum: { sizeBytes: true },
       }),
       this.prisma.fileVersion.aggregate({
+        where: {
+          objectKey: { startsWith: 'local/' },
+        },
         _sum: { sizeBytes: true },
       }),
     ]);

@@ -919,4 +919,122 @@ describe('StorageReconcileRunner', () => {
 
     expect(deleteUploadSessionParts).not.toHaveBeenCalled();
   });
+
+  it('scans legacy local/ references alongside S3 objects even when storageMode is object', async () => {
+    const {
+      createReconcileTask,
+      listFileObjectReferences,
+      objectStorage,
+      service,
+      updateReconcileTask,
+    } = createStorageTestContext();
+    createReconcileTask.mockResolvedValue({
+      id: 'blobrec-cross-backend',
+      status: 'running',
+    });
+    updateReconcileTask.mockImplementation(
+      (_id: string, input: Record<string, unknown>) =>
+        Promise.resolve({ id: 'blobrec-cross-backend', ...input }),
+    );
+    listFileObjectReferences.mockResolvedValue([
+      {
+        nodeId: 'node-local',
+        objectKey: 'local/workspaces/workspace-default/old.bin',
+        workspaceId: 'workspace-default',
+      },
+      {
+        nodeId: 'node-s3',
+        objectKey: 'workspaces/workspace-default/new.bin',
+        workspaceId: 'workspace-default',
+      },
+    ]);
+    jest
+      .spyOn(objectStorage, 'listObjects')
+      .mockImplementation((prefix?: string) =>
+        Promise.resolve(
+          prefix?.startsWith('local/')
+            ? []
+            : [
+                {
+                  key: 'workspaces/workspace-default/new.bin',
+                  lastModified: new Date(0),
+                },
+              ],
+        ),
+      );
+
+    await service.reconcileObjects(
+      { cleanup: false, workspaceId: 'workspace-default' },
+      'admin-cross',
+    );
+
+    expect(updateReconcileTask).toHaveBeenCalledWith(
+      'blobrec-cross-backend',
+      expect.objectContaining({
+        missingObjects: [
+          expect.objectContaining({
+            nodeId: 'node-local',
+            objectKey: 'local/workspaces/workspace-default/old.bin',
+            reason: 'missing-object',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('reports unscanned otherBackendReferencedObjects when in local mode without S3 credentials', async () => {
+    const {
+      createReconcileTask,
+      listFileObjectReferences,
+      objectStorage,
+      service,
+      settingsRepository,
+      updateReconcileTask,
+    } = createStorageTestContext({
+      'storage.localRoot': 'backend/.tmp/storage-service-spec-local-files',
+    });
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      accessKeyId: '',
+      bucket: '',
+      distributedStorageEnabled: false,
+      endpoint: '',
+      forcePathStyle: true,
+      hybridObjectThresholdBytes: 10 * 1024 * 1024,
+      quotaBytes: null,
+      region: 'us-east-1',
+      secretAccessKey: '',
+      storageMode: 'local',
+      storagePreset: 'custom',
+      storageProfileExplicit: true,
+      updatedAt: new Date(0).toISOString(),
+    });
+    createReconcileTask.mockResolvedValue({
+      id: 'blobrec-unscanned-s3',
+      status: 'running',
+    });
+    updateReconcileTask.mockImplementation(
+      (_id: string, input: Record<string, unknown>) =>
+        Promise.resolve({ id: 'blobrec-unscanned-s3', ...input }),
+    );
+    listFileObjectReferences.mockResolvedValue([
+      {
+        nodeId: 'node-s3-legacy',
+        objectKey: 'workspaces/workspace-default/remote.bin',
+        workspaceId: 'workspace-default',
+      },
+    ]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([]);
+
+    await service.reconcileObjects({ cleanup: false }, 'admin-local');
+
+    expect(updateReconcileTask).toHaveBeenCalledWith(
+      'blobrec-unscanned-s3',
+      expect.objectContaining({
+        summary: expect.objectContaining({
+          otherBackendReferencedObjects: 1,
+          referencedObjects: 0,
+        }) as unknown,
+      }),
+    );
+  });
 });

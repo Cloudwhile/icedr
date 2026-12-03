@@ -84,12 +84,14 @@ export class FileUploadService {
     const conflictStrategy = this.uploadPolicy.normalizeUploadConflictStrategy(
       dto.conflictStrategy,
     );
-    const distributedStorage =
-      await this.storageService.distributedStorageEnabled();
     const sizeBytes = dto.fileSizeBytes ?? 0;
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
       throw new BadRequestException('Upload file size is invalid');
     }
+    const distributedStorage =
+      typeof this.storageService.shouldUseObjectStorageForSize === 'function'
+        ? await this.storageService.shouldUseObjectStorageForSize(sizeBytes)
+        : await this.storageService.distributedStorageEnabled();
     const spaceScope = this.uploadPolicy.normalizeSpaceScope(dto.spaceScope);
     await this.uploadPolicy.assertValidParent(
       dto.workspaceId,

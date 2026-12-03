@@ -419,9 +419,6 @@ export class StorageObjectService {
   }
 
   async writeLocalUpload(objectKey: string, stream: Readable) {
-    if (await this.distributedStorageEnabled()) {
-      throw new BadRequestException('Local file storage is not enabled');
-    }
     if (!this.isLocalObjectKey(objectKey)) {
       throw new BadRequestException('Local object key is invalid');
     }
@@ -435,6 +432,226 @@ export class StorageObjectService {
       return { objectKey, stored: true };
     } catch (error) {
       await rm(stagedPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async writeObjectStream(input: {
+    contentType?: string;
+    expectedSizeBytes?: number;
+    objectKey: string;
+    signal?: AbortSignal;
+    stream: Readable;
+  }): Promise<{ checksumSha256: string; sizeBytes: number }> {
+    input.signal?.throwIfAborted();
+    if (
+      input.expectedSizeBytes !== undefined &&
+      (!Number.isSafeInteger(input.expectedSizeBytes) ||
+        input.expectedSizeBytes < 0)
+    ) {
+      throw new BadRequestException('Expected object size is invalid');
+    }
+    if (this.isLocalObjectKey(input.objectKey)) {
+      return this.writeLocalObjectStream(input);
+    }
+    return this.writeDistributedObjectStream(input);
+  }
+
+  private async writeLocalObjectStream(input: {
+    expectedSizeBytes?: number;
+    objectKey: string;
+    signal?: AbortSignal;
+    stream: Readable;
+  }): Promise<{ checksumSha256: string; sizeBytes: number }> {
+    const filePath = this.resolveLocalObjectPath(input.objectKey);
+    const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
+    await mkdir(dirname(filePath), { recursive: true });
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    const expectedSize = input.expectedSizeBytes;
+    const meter = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        if (input.signal?.aborted) {
+          callback(new Error('Storage stream write aborted'));
+          return;
+        }
+        sizeBytes += chunk.length;
+        if (expectedSize !== undefined && sizeBytes > expectedSize) {
+          callback(new BadRequestException('Object size does not match'));
+          return;
+        }
+        hash.update(chunk);
+        callback(null, chunk);
+      },
+    });
+    try {
+      await pipeline(input.stream, meter, createWriteStream(stagedPath), {
+        signal: input.signal,
+      });
+      if (expectedSize !== undefined && sizeBytes !== expectedSize) {
+        throw new BadRequestException('Object size does not match');
+      }
+      await fileSystem.rename(stagedPath, filePath);
+      return {
+        checksumSha256: hash.digest('hex'),
+        sizeBytes,
+      };
+    } catch (error) {
+      await rm(stagedPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async writeDistributedObjectStream(input: {
+    contentType?: string;
+    expectedSizeBytes?: number;
+    objectKey: string;
+    signal?: AbortSignal;
+    stream: Readable;
+  }): Promise<{ checksumSha256: string; sizeBytes: number }> {
+    if (!input.objectKey.trim() || hasControlCharacter(input.objectKey)) {
+      throw new BadRequestException('Object key is invalid');
+    }
+    const settings = await this.getResolvedSettings();
+    const client = this.createClient(settings);
+    const bucket = this.getBucket(settings);
+    const contentType = input.contentType || 'application/octet-stream';
+    const partSizeBytes = 8 * 1024 * 1024; // 8 MiB (>= 5 MiB S3 multipart minimum)
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    let bufferedChunks: Buffer[] = [];
+    let bufferedBytes = 0;
+    let uploadId: string | null = null;
+    const completedParts: Array<{ ETag: string; PartNumber: number }> = [];
+
+    const flushMultipartPart = async (partBuffer: Buffer) => {
+      if (!uploadId) {
+        const created = await client.send(
+          new CreateMultipartUploadCommand({
+            Bucket: bucket,
+            ContentType: contentType,
+            Key: input.objectKey,
+          }),
+          { abortSignal: input.signal },
+        );
+        if (!created.UploadId) {
+          throw new ServiceUnavailableException(
+            'Object storage multipart upload failed to start',
+          );
+        }
+        uploadId = created.UploadId;
+      }
+      const partNumber = completedParts.length + 1;
+      const uploaded = await client.send(
+        new UploadPartCommand({
+          Body: partBuffer,
+          Bucket: bucket,
+          ContentLength: partBuffer.byteLength,
+          Key: input.objectKey,
+          PartNumber: partNumber,
+          UploadId: uploadId,
+        }),
+        { abortSignal: input.signal },
+      );
+      if (!uploaded.ETag) {
+        throw new ServiceUnavailableException(
+          'Object storage multipart part upload returned no ETag',
+        );
+      }
+      completedParts.push({ ETag: uploaded.ETag, PartNumber: partNumber });
+    };
+
+    try {
+      for await (const rawChunk of input.stream) {
+        input.signal?.throwIfAborted();
+        const chunk = Buffer.isBuffer(rawChunk)
+          ? rawChunk
+          : Buffer.from(rawChunk as Uint8Array);
+        if (chunk.byteLength === 0) continue;
+        sizeBytes += chunk.byteLength;
+        if (
+          input.expectedSizeBytes !== undefined &&
+          sizeBytes > input.expectedSizeBytes
+        ) {
+          throw new BadRequestException('Object size does not match');
+        }
+        hash.update(chunk);
+        bufferedChunks.push(chunk);
+        bufferedBytes += chunk.byteLength;
+
+        while (bufferedBytes >= partSizeBytes) {
+          const combined =
+            bufferedChunks.length === 1
+              ? bufferedChunks[0]
+              : Buffer.concat(bufferedChunks, bufferedBytes);
+          const partBuffer = combined.subarray(0, partSizeBytes);
+          const remainder = combined.subarray(partSizeBytes);
+          bufferedChunks = remainder.byteLength > 0 ? [remainder] : [];
+          bufferedBytes = remainder.byteLength;
+          await flushMultipartPart(partBuffer);
+        }
+      }
+
+      input.signal?.throwIfAborted();
+      if (
+        input.expectedSizeBytes !== undefined &&
+        sizeBytes !== input.expectedSizeBytes
+      ) {
+        throw new BadRequestException('Object size does not match');
+      }
+
+      const finalBuffer =
+        bufferedBytes > 0
+          ? bufferedChunks.length === 1
+            ? bufferedChunks[0]
+            : Buffer.concat(bufferedChunks, bufferedBytes)
+          : Buffer.alloc(0);
+
+      if (!uploadId) {
+        await client.send(
+          new PutObjectCommand({
+            Body: finalBuffer,
+            Bucket: bucket,
+            ContentLength: finalBuffer.byteLength,
+            ContentType: contentType,
+            Key: input.objectKey,
+          }),
+          { abortSignal: input.signal },
+        );
+      } else {
+        if (finalBuffer.byteLength > 0) {
+          await flushMultipartPart(finalBuffer);
+        }
+        await client.send(
+          new CompleteMultipartUploadCommand({
+            Bucket: bucket,
+            Key: input.objectKey,
+            MultipartUpload: { Parts: completedParts },
+            UploadId: uploadId,
+          }),
+          { abortSignal: input.signal },
+        );
+      }
+
+      return {
+        checksumSha256: hash.digest('hex'),
+        sizeBytes,
+      };
+    } catch (error) {
+      if (!input.stream.destroyed) {
+        input.stream.destroy();
+      }
+      if (uploadId) {
+        await client
+          .send(
+            new AbortMultipartUploadCommand({
+              Bucket: bucket,
+              Key: input.objectKey,
+              UploadId: uploadId,
+            }),
+          )
+          .catch(() => undefined);
+      }
       throw error;
     }
   }
@@ -612,10 +829,39 @@ export class StorageObjectService {
   }
 
   async listObjects(prefix?: string): Promise<ListedStorageObject[]> {
-    if (!(await this.distributedStorageEnabled())) {
+    if (prefix?.startsWith('local/')) {
       return this.listLocalObjects(prefix);
     }
+    if (prefix) {
+      return this.listDistributedObjects(prefix);
+    }
+    const storageMode = await this.getStorageMode();
+    if (storageMode === 'local') {
+      return this.listLocalObjects();
+    }
+    if (storageMode === 'hybrid') {
+      const [localObjects, distributedObjects] = await Promise.all([
+        this.listLocalObjects(),
+        this.listDistributedObjects(),
+      ]);
+      return [...localObjects, ...distributedObjects];
+    }
 
+    return this.listDistributedObjects();
+  }
+
+  async listBackendObjects(
+    backend: 'local' | 'object',
+    prefix?: string,
+  ): Promise<ListedStorageObject[]> {
+    return backend === 'local'
+      ? this.listLocalObjects(prefix)
+      : this.listDistributedObjects(prefix);
+  }
+
+  private async listDistributedObjects(
+    prefix?: string,
+  ): Promise<ListedStorageObject[]> {
     const settings = await this.getResolvedSettings();
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
@@ -759,6 +1005,16 @@ export class StorageObjectService {
         Key: objectKey,
       }),
     );
+  }
+
+  async getStorageMode() {
+    if (!(await this.distributedStorageEnabled())) {
+      return 'local';
+    }
+    if (typeof this.settingsUsage.getStorageMode === 'function') {
+      return this.settingsUsage.getStorageMode();
+    }
+    return 'object';
   }
 
   async distributedStorageEnabled() {

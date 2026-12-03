@@ -557,7 +557,7 @@ export class StorageReconcileRepository {
       };
     }
     const record = parsed as Record<string, unknown>;
-    return {
+    const summary: BlobReconcileTaskResponse['summary'] = {
       deletedObjects: this.parseNumber(record.deletedObjects),
       missingObjects: this.parseNumber(record.missingObjects),
       orphanObjects: this.parseNumber(record.orphanObjects),
@@ -565,6 +565,15 @@ export class StorageReconcileRepository {
       staleUploads: this.parseNumber(record.staleUploads),
       storageObjects: this.parseNumber(record.storageObjects),
     };
+    if (
+      typeof record.otherBackendReferencedObjects === 'number' &&
+      Number.isFinite(record.otherBackendReferencedObjects) &&
+      record.otherBackendReferencedObjects > 0
+    ) {
+      summary.otherBackendReferencedObjects =
+        record.otherBackendReferencedObjects;
+    }
+    return summary;
   }
 
   private parseMaybeJson(value: unknown) {

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -334,5 +335,129 @@ minio_cluster_capacity_usable_free_bytes 250
       'Storage policy quota cannot be lower than an existing workspace quota',
     );
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('allows quota-only and hybrid-threshold updates on upgraded legacy dotted HTTPS buckets without strict RFC block', async () => {
+    const { service, settingsRepository, update } = createStorageTestContext();
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      ...baseStorageSettings(),
+      accessKeyId: 'legacy-ak',
+      bucket: 'legacy.dotted.bucket',
+      endpoint: 'https://s3.us-east-1.amazonaws.com',
+      forcePathStyle: false,
+      region: 'us-east-1',
+      secretAccessKey: 'legacy-sk',
+      storageMode: 'object',
+      storagePreset: 'aws',
+      storageProfileExplicit: true,
+    });
+
+    await expect(
+      service.updateSettings({
+        hybridObjectThresholdBytes: 5 * 1024 * 1024,
+        quotaBytes: 1024 * 1024 * 1024,
+      }),
+    ).resolves.toMatchObject({
+      hybridObjectThresholdBytes: 5 * 1024 * 1024,
+      quotaBytes: 1024 * 1024 * 1024,
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+
+    // Modifying S3 bucket still enforces RFC 6125 virtual-host HTTPS rule
+    await expect(
+      service.updateSettings({ bucket: 'another.dotted.bucket' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('blocks changing S3 bucket or clearing credentials when S3 objects exist unless confirmOrphanedObjects is true', async () => {
+    const { fileNodeAggregate, service, settingsRepository, update } =
+      createStorageTestContext();
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      ...baseStorageSettings(),
+      accessKeyId: 'prod-key',
+      bucket: 'icedr-prod',
+      endpoint: 'https://s3.example.com',
+      forcePathStyle: false,
+      region: 'us-east-1',
+      secretAccessKey: 'prod-secret',
+      storageMode: 'object',
+      storagePreset: 'custom',
+      storageProfileExplicit: true,
+    });
+    fileNodeAggregate.mockResolvedValue({
+      _count: { _all: 4 },
+      _sum: { sizeBytes: 4096n },
+    });
+
+    await expect(
+      service.updateSettings({ bucket: 'icedr-next' }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'STORAGE_S3_OBJECTS_EXIST',
+        objectCount: 4,
+        totalBytes: 4096,
+      },
+    });
+    expect(update).not.toHaveBeenCalled();
+
+    await expect(
+      service.updateSettings({
+        bucket: 'icedr-next',
+        confirmOrphanedObjects: true,
+      }),
+    ).resolves.toMatchObject({ bucket: 'icedr-next' });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks changing S3 target while active multipart upload sessions exist unless explicitly confirmed', async () => {
+    const { prisma, service, settingsRepository, update } =
+      createStorageTestContext();
+    jest.spyOn(settingsRepository, 'get').mockResolvedValue({
+      ...baseStorageSettings(),
+      accessKeyId: 'prod-key',
+      bucket: 'icedr-prod',
+      endpoint: 'https://s3.example.com',
+      forcePathStyle: false,
+      region: 'us-east-1',
+      secretAccessKey: 'prod-secret',
+      storageMode: 'object',
+      storagePreset: 'custom',
+      storageProfileExplicit: true,
+    });
+    (prisma.uploadSession.count as jest.Mock).mockResolvedValueOnce(2);
+
+    await expect(
+      service.updateSettings({ endpoint: 'https://s3-other.example.com' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('computes local physical capacity using only local/ object keys rather than remote S3 bytes', async () => {
+    const { fileNodeAggregate, fileVersionAggregate, service } =
+      createStorageTestContext({
+        ...configuredStorageValues,
+        'storage.localRoot': '.',
+      });
+    jest.spyOn(service, 'getSettings');
+
+    await service.updateSettings({
+      distributedStorageEnabled: false,
+      storageMode: 'local',
+    });
+
+    expect(
+      fileNodeAggregate.mock.calls.some(
+        (call) =>
+          (call[0] as { where?: { objectKey?: { startsWith?: string } } })
+            ?.where?.objectKey?.startsWith === 'local/',
+      ),
+    ).toBe(true);
+    expect(
+      fileVersionAggregate.mock.calls.some(
+        (call) =>
+          (call[0] as { where?: { objectKey?: { startsWith?: string } } })
+            ?.where?.objectKey?.startsWith === 'local/',
+      ),
+    ).toBe(true);
   });
 });

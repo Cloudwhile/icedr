@@ -485,7 +485,11 @@ export class FileNodesService {
       );
     }
     const distributedStorage =
-      await this.storageService.distributedStorageEnabled();
+      typeof this.storageService.shouldUseObjectStorageForSize === 'function'
+        ? await this.storageService.shouldUseObjectStorageForSize(
+            contentByteLength,
+          )
+        : await this.storageService.distributedStorageEnabled();
     const objectKey = createFileObjectKey({
       distributedStorage,
       fileName: node.name,

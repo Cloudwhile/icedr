@@ -168,6 +168,11 @@ export default () => {
       ),
     },
     storage: {
+      mode: readString(process.env.STORAGE_MODE),
+      preset: readString(process.env.S3_PROVIDER_PRESET, 'custom'),
+      hybridObjectThresholdBytes: readOptionalNumber(
+        process.env.STORAGE_HYBRID_OBJECT_THRESHOLD_BYTES,
+      ),
       endpoint: readString(process.env.S3_ENDPOINT),
       publicEndpoint: readString(process.env.S3_PUBLIC_ENDPOINT),
       region: readString(process.env.S3_REGION, 'us-east-1'),

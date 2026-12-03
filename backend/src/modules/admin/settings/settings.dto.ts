@@ -19,6 +19,10 @@ import {
   UpdateStorageSettingsDto,
   type StorageSettingsResponse,
 } from '../../storage/storage-settings.dto';
+import {
+  STORAGE_MODES,
+  type StorageMode,
+} from '../../storage/storage-provider-presets';
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -470,6 +474,10 @@ export class CompleteSetupDto {
 
   @IsBoolean()
   distributedStorageEnabled!: boolean;
+
+  @IsIn(STORAGE_MODES)
+  @IsOptional()
+  storageMode?: StorageMode;
 
   @IsObject()
   @ValidateNested()

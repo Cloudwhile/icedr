@@ -115,18 +115,16 @@ export class StorageReconcileRunner {
         now: scanNow,
         staleBefore,
       };
-      const distributed = await this.settingsUsage.distributedStorageEnabled();
-      const matchesActiveBackend = (objectKey: string) =>
-        distributed
-          ? !objectKey.startsWith('local/')
-          : objectKey.startsWith('local/');
-      const storagePrefixes =
-        await this.getReconcileStoragePrefixes(workspaceId);
+      const storageMode =
+        typeof this.settingsUsage.getStorageMode === 'function'
+          ? await this.settingsUsage.getStorageMode()
+          : (await this.settingsUsage.distributedStorageEnabled())
+            ? 'object'
+            : 'local';
       const [
         allFileReferences,
         allTransferReferences,
         uploadSessionCleanupReferences,
-        storageObjects,
       ] = await Promise.all([
         this.reconcileRepository.listFileObjectReferences(
           workspaceId,
@@ -138,8 +136,33 @@ export class StorageReconcileRunner {
         this.reconcileRepository.listUploadSessionCleanupReferences(
           workspaceId,
         ),
-        this.listObjectsForPrefixes(storagePrefixes),
       ]);
+
+      const hasLocalReferences =
+        allFileReferences.some((r) => r.objectKey.startsWith('local/')) ||
+        allTransferReferences.some((r) => r.objectKey.startsWith('local/'));
+      const hasObjectReferences =
+        allFileReferences.some((r) => !r.objectKey.startsWith('local/')) ||
+        allTransferReferences.some((r) => !r.objectKey.startsWith('local/'));
+      const objectStorageConfigured = await this.isObjectStorageConfigured();
+      const scanLocal =
+        storageMode === 'local' ||
+        storageMode === 'hybrid' ||
+        hasLocalReferences;
+      const scanObject =
+        storageMode === 'object' ||
+        storageMode === 'hybrid' ||
+        (hasObjectReferences && objectStorageConfigured);
+      const matchesScannedBackend = (objectKey: string) =>
+        objectKey.startsWith('local/') ? scanLocal : scanObject;
+
+      const storageObjects = await this.listObjectsForScan({
+        scanLocal,
+        scanObject,
+        storageMode,
+        workspaceId,
+      });
+
       const orphanGraceMinutes = Math.max(
         staleUploadMinutes,
         minimumOrphanGraceMinutes,
@@ -148,10 +171,15 @@ export class StorageReconcileRunner {
         scanNow.getTime() - orphanGraceMinutes * 60 * 1000,
       );
       const fileReferences = allFileReferences.filter((reference) =>
-        matchesActiveBackend(reference.objectKey),
+        matchesScannedBackend(reference.objectKey),
+      );
+      const otherBackendReferencedKeys = new Set(
+        allFileReferences
+          .filter((reference) => !matchesScannedBackend(reference.objectKey))
+          .map((reference) => reference.objectKey),
       );
       const transferReferences = allTransferReferences.filter((reference) =>
-        matchesActiveBackend(reference.objectKey),
+        matchesScannedBackend(reference.objectKey),
       );
 
       const fileReferenceByObjectKey = new Map(
@@ -168,7 +196,7 @@ export class StorageReconcileRunner {
         uploadSessionCleanupReferences.filter(
           (reference) =>
             (!reference.objectKey ||
-              matchesActiveBackend(reference.objectKey)) &&
+              matchesScannedBackend(reference.objectKey)) &&
             !isUploadSessionStagingCleanupProtected(
               reference,
               protectionWindow,
@@ -237,6 +265,11 @@ export class StorageReconcileRunner {
           orphanObjects: orphanObjects.length,
           staleUploads: staleUploads.length,
           deletedObjects: 0,
+          ...(otherBackendReferencedKeys.size > 0
+            ? {
+                otherBackendReferencedObjects: otherBackendReferencedKeys.size,
+              }
+            : {}),
         },
       };
       if (cleanup) {
@@ -434,11 +467,77 @@ export class StorageReconcileRunner {
     }
   }
 
-  private async getReconcileStoragePrefixes(workspaceId?: string) {
-    if (!workspaceId) return [];
-    return getWorkspaceObjectPrefixes({
-      distributedStorage: await this.settingsUsage.distributedStorageEnabled(),
-      workspaceId,
-    });
+  private async isObjectStorageConfigured() {
+    if (
+      typeof this.settingsUsage.getResolvedSettings !== 'function' ||
+      typeof this.settingsUsage.isConfigured !== 'function'
+    ) {
+      return this.settingsUsage.distributedStorageEnabled();
+    }
+    const resolved = await this.settingsUsage.getResolvedSettings();
+    return this.settingsUsage.isConfigured(resolved);
+  }
+
+  private async listObjectsForScan(input: {
+    scanLocal: boolean;
+    scanObject: boolean;
+    storageMode: 'local' | 'object' | 'hybrid';
+    workspaceId?: string;
+  }): Promise<ListedStorageObject[]> {
+    if (input.workspaceId) {
+      const prefixes = [
+        ...(input.scanLocal
+          ? getWorkspaceObjectPrefixes({
+              distributedStorage: false,
+              workspaceId: input.workspaceId,
+            })
+          : []),
+        ...(input.scanObject
+          ? getWorkspaceObjectPrefixes({
+              distributedStorage: true,
+              workspaceId: input.workspaceId,
+            })
+          : []),
+      ];
+      return this.listObjectsForPrefixes(prefixes);
+    }
+
+    if (
+      (input.storageMode === 'local' && input.scanLocal && !input.scanObject) ||
+      (input.storageMode === 'object' &&
+        !input.scanLocal &&
+        input.scanObject) ||
+      (input.storageMode === 'hybrid' && input.scanLocal && input.scanObject)
+    ) {
+      return this.listObjectsForPrefixes([]);
+    }
+
+    const lists: ListedStorageObject[][] = [];
+    if (input.storageMode === 'object') {
+      lists.push(await this.listObjectsForPrefixes([]));
+      if (input.scanLocal) {
+        lists.push(await this.listObjectsForPrefixes(['local/']));
+      }
+    } else if (input.storageMode === 'local') {
+      lists.push(await this.listObjectsForPrefixes([]));
+      if (input.scanObject) {
+        lists.push(await this.objectStorage.listBackendObjects('object'));
+      }
+    } else {
+      lists.push(await this.listObjectsForPrefixes([]));
+    }
+    const byKey = new Map<string, ListedStorageObject>();
+    for (const item of lists.flat()) {
+      const existing = byKey.get(item.key);
+      if (
+        !existing ||
+        (item.lastModified !== null &&
+          (existing.lastModified === null ||
+            item.lastModified.getTime() > existing.lastModified.getTime()))
+      ) {
+        byKey.set(item.key, item);
+      }
+    }
+    return [...byKey.values()];
   }
 }

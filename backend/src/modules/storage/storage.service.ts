@@ -56,6 +56,10 @@ export class StorageService {
     return this.settingsUsage.testSettings(dto);
   }
 
+  getPlacementSummary(workspaceId?: string) {
+    return this.settingsUsage.getPlacementSummary(workspaceId);
+  }
+
   getUsage(
     workspaceId: string,
     options: { spaceScope?: string; userId?: string } = {},
@@ -95,6 +99,14 @@ export class StorageService {
       actorUserId,
       auditMetadata,
     );
+  }
+
+  getStorageMode() {
+    return this.settingsUsage.getStorageMode();
+  }
+
+  shouldUseObjectStorageForSize(fileSizeBytes: number) {
+    return this.settingsUsage.shouldUseObjectStorageForSize(fileSizeBytes);
   }
 
   distributedStorageEnabled() {
@@ -174,6 +186,16 @@ export class StorageService {
 
   writeLocalUpload(objectKey: string, stream: Readable) {
     return this.objectStorage.writeLocalUpload(objectKey, stream);
+  }
+
+  writeObjectStream(input: {
+    contentType?: string;
+    expectedSizeBytes?: number;
+    objectKey: string;
+    signal?: AbortSignal;
+    stream: Readable;
+  }) {
+    return this.objectStorage.writeObjectStream(input);
   }
 
   writeUploadSessionPart(

@@ -203,6 +203,7 @@ describe('SetupService', () => {
     );
     expect(context.storageService.validateSettings).toHaveBeenCalledWith({
       distributedStorageEnabled: false,
+      storageMode: 'local',
     });
     expect(
       context.workspacesService.validateShareSettings,
@@ -284,10 +285,14 @@ describe('SetupService', () => {
       storage,
     });
 
-    expect(context.storageService.validateSettings).toHaveBeenCalledWith(
-      storage,
-    );
-    expect(context.storageService.updateSettings).toHaveBeenCalledWith(storage);
+    expect(context.storageService.validateSettings).toHaveBeenCalledWith({
+      ...storage,
+      storageMode: 'object',
+    });
+    expect(context.storageService.updateSettings).toHaveBeenCalledWith({
+      ...storage,
+      storageMode: 'object',
+    });
   });
 
   it('releases the claim when a settings write fails and does not create an administrator', async () => {

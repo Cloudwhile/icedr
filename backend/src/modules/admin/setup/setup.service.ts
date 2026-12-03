@@ -182,9 +182,14 @@ export class SetupService {
   }
 
   private storageSettings(dto: CompleteSetupDto) {
+    const storageMode =
+      dto.storage?.storageMode ??
+      dto.storageMode ??
+      (dto.distributedStorageEnabled ? 'object' : 'local');
     return {
       ...(dto.storage ?? {}),
-      distributedStorageEnabled: dto.distributedStorageEnabled,
+      storageMode,
+      distributedStorageEnabled: storageMode !== 'local',
     };
   }
 }

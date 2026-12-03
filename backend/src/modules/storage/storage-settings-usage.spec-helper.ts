@@ -18,20 +18,30 @@ export const configuredStorageValues: Record<string, unknown> = {
   'storage.localRoot': 'backend/.tmp/storage-service-spec-local-files',
 };
 
+import { DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES } from './storage-provider-presets';
+
 export const baseStorageSettings = (
   overrides: Partial<StorageSettings> = {},
-): StorageSettings => ({
-  distributedStorageEnabled: true,
-  quotaBytes: null,
-  endpoint: '',
-  region: 'us-east-1',
-  bucket: '',
-  accessKeyId: '',
-  secretAccessKey: '',
-  forcePathStyle: true,
-  updatedAt: new Date(0).toISOString(),
-  ...overrides,
-});
+): StorageSettings => {
+  const storageMode =
+    overrides.storageMode ??
+    (overrides.distributedStorageEnabled === false ? 'local' : 'object');
+  return {
+    distributedStorageEnabled: storageMode !== 'local',
+    storageMode,
+    storagePreset: 'custom',
+    hybridObjectThresholdBytes: DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
+    quotaBytes: null,
+    endpoint: '',
+    region: 'us-east-1',
+    bucket: '',
+    accessKeyId: '',
+    secretAccessKey: '',
+    forcePathStyle: true,
+    updatedAt: new Date(0).toISOString(),
+    ...overrides,
+  };
+};
 
 export function createStorageTestContext(
   values = configuredStorageValues,
@@ -62,6 +72,10 @@ export function createStorageTestContext(
     },
     fileVersion: {
       aggregate: fileVersionAggregate,
+      count: jest.fn(() => Promise.resolve(0)),
+    },
+    uploadSession: {
+      count: jest.fn(() => Promise.resolve(0)),
     },
     workspace: {
       findUnique: jest.fn(() => Promise.resolve(null)),

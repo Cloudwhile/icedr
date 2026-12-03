@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -7,9 +8,18 @@ import {
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import {
+  STORAGE_MODES,
+  STORAGE_PROVIDER_PRESETS,
+  type StorageMode,
+  type StorageProviderPreset,
+} from './storage-provider-presets';
 
 export type StorageSettings = {
   distributedStorageEnabled: boolean;
+  storageMode: StorageMode;
+  storagePreset: StorageProviderPreset;
+  hybridObjectThresholdBytes: number;
   storageProfileExplicit?: boolean;
   quotaBytes: number | null;
   endpoint: string;
@@ -32,7 +42,7 @@ export type StorageSettingsResponse = Omit<
   physicalCapacityKnown: boolean;
   physicalCapacityReason: string | null;
   physicalQuotaLimitBytes: number | null;
-  storageProvider: 'local' | 'object';
+  storageProvider: StorageMode;
   objectStorageConfigured: boolean;
   secretAccessKeyConfigured: boolean;
   localRoot: string;
@@ -43,6 +53,42 @@ export type StorageTestResponse = {
   bucket: string;
   endpoint: string;
   region: string;
+  checkedAt: string;
+};
+
+export type StoragePlacementBucket = {
+  fileCount: number;
+  fileBytes: number;
+  versionCount: number;
+  versionBytes: number;
+  totalCount: number;
+  totalBytes: number;
+};
+
+export type StoragePlacementSummaryResponse = {
+  storageMode: StorageMode;
+  storagePreset: StorageProviderPreset;
+  hybridObjectThresholdBytes: number;
+  objectStorageConfigured: boolean;
+  local: StoragePlacementBucket;
+  object: StoragePlacementBucket;
+  activeUploads: {
+    local: number;
+    multipart: number;
+    total: number;
+  };
+  eligibleForMigration: {
+    localToObjectCount: number;
+    localToObjectBytes: number;
+    objectToLocalCount: number;
+    objectToLocalBytes: number;
+    rebalanceToObjectCount: number;
+    rebalanceToObjectBytes: number;
+    rebalanceToLocalCount: number;
+    rebalanceToLocalBytes: number;
+    rebalanceTotalCount: number;
+    rebalanceTotalBytes: number;
+  };
   checkedAt: string;
 };
 
@@ -92,6 +138,21 @@ export class UpdateStorageSettingsDto {
   @IsOptional()
   distributedStorageEnabled?: boolean;
 
+  @IsIn(STORAGE_MODES)
+  @IsOptional()
+  storageMode?: StorageMode;
+
+  @IsIn(STORAGE_PROVIDER_PRESETS)
+  @IsOptional()
+  storagePreset?: StorageProviderPreset;
+
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  @Type(() => Number)
+  @IsOptional()
+  hybridObjectThresholdBytes?: number;
+
   @IsInt()
   @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)
@@ -126,6 +187,10 @@ export class UpdateStorageSettingsDto {
   @IsBoolean()
   @IsOptional()
   forcePathStyle?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  confirmOrphanedObjects?: boolean;
 }
 
 export class UpdateWorkspaceQuotaDto {
