@@ -74,6 +74,8 @@ async function main() {
   if (shouldUseSqliteSource()) {
     const sqliteFilePath = resolveSqliteFilePath();
     fs.mkdirSync(path.dirname(sqliteFilePath), { recursive: true });
+    const shouldBackfillStoragePresets =
+      sqliteStorageSettingsMissingPresetColumn(sqliteFilePath);
     prepareSqliteFileNodeNameKeys(sqliteFilePath);
     runPrismaOrExit('db', 'push', {
       schema: '../database/schema.sqlite.prisma',
@@ -84,6 +86,9 @@ async function main() {
     });
     backfillSqliteLegacyTransferStatuses(sqliteFilePath);
     backfillSqliteUploadSessionNodeIds(sqliteFilePath);
+    backfillSqliteStorageSettings(sqliteFilePath, {
+      backfillPresets: shouldBackfillStoragePresets,
+    });
     return;
   }
 
@@ -375,6 +380,108 @@ function backfillSqliteLegacyTransferStatuses(filePath) {
       }
     });
     canonicalizeStatuses();
+  } finally {
+    database.close();
+  }
+}
+
+function sqliteStorageSettingsMissingPresetColumn(filePath) {
+  if (!fs.existsSync(filePath)) return false;
+  const nativeBinding = process.env.BETTER_SQLITE3_NATIVE_BINDING?.trim();
+  const database = new Database(
+    filePath,
+    nativeBinding ? { nativeBinding } : undefined,
+  );
+  try {
+    const table = database
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'storage_settings'",
+      )
+      .get();
+    if (!table) return false;
+    const columns = new Set(
+      database
+        .prepare('PRAGMA table_info("storage_settings")')
+        .all()
+        .map((column) => column.name),
+    );
+    return !columns.has('storage_preset');
+  } finally {
+    database.close();
+  }
+}
+
+function detectEndpointStoragePreset(endpoint) {
+  try {
+    const hostname = new URL(String(endpoint || '').trim()).hostname.toLowerCase();
+    if (/(?:^|\.)amazonaws\.com(?:\.cn)?$/i.test(hostname)) return 'aws';
+    if (/(?:^|\.)myqcloud\.com$/i.test(hostname)) return 'tencent-cos';
+    if (/(?:^|\.)aliyuncs\.com$/i.test(hostname)) return 'aliyun-oss';
+  } catch {
+    return 'custom';
+  }
+  return 'custom';
+}
+
+function backfillSqliteStorageSettings(filePath, options = {}) {
+  const nativeBinding = process.env.BETTER_SQLITE3_NATIVE_BINDING?.trim();
+  const database = new Database(
+    filePath,
+    nativeBinding ? { nativeBinding } : undefined,
+  );
+  try {
+    const table = database
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'storage_settings'",
+      )
+      .get();
+    if (!table) return;
+    const columns = new Set(
+      database
+        .prepare('PRAGMA table_info("storage_settings")')
+        .all()
+        .map((column) => column.name),
+    );
+    if (
+      columns.has('storage_mode') &&
+      columns.has('distributed_storage_enabled')
+    ) {
+      database
+        .prepare(
+          `UPDATE "storage_settings"
+           SET "storage_mode" = 'object'
+           WHERE "distributed_storage_enabled" = 1
+             AND "storage_mode" = 'local'`,
+        )
+        .run();
+    }
+    if (
+      options.backfillPresets &&
+      columns.has('storage_preset') &&
+      columns.has('endpoint') &&
+      columns.has('setting_key')
+    ) {
+      const rows = database
+        .prepare(
+          `SELECT "setting_key", "endpoint"
+           FROM "storage_settings"
+           WHERE "storage_preset" = 'custom'
+             AND "endpoint" <> ''`,
+        )
+        .all();
+      const updateStmt = database.prepare(
+        `UPDATE "storage_settings"
+         SET "storage_preset" = ?
+         WHERE "setting_key" = ?
+           AND "storage_preset" = 'custom'`,
+      );
+      for (const row of rows) {
+        const detected = detectEndpointStoragePreset(row.endpoint);
+        if (detected !== 'custom') {
+          updateStmt.run(detected, row.setting_key);
+        }
+      }
+    }
   } finally {
     database.close();
   }

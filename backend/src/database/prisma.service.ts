@@ -99,6 +99,8 @@ const copyModels = [
   'blobReconcileTask',
   'blobIntegrityTask',
   'blobIntegrityResult',
+  'blobMigrationTask',
+  'blobMigrationResult',
   'setupOperation',
 ] as const;
 
@@ -324,6 +326,16 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get blobIntegrityResult(): PrismaClient['blobIntegrityResult'] {
     return this.activeClient
       .blobIntegrityResult as PrismaClient['blobIntegrityResult'];
+  }
+
+  get blobMigrationTask(): PrismaClient['blobMigrationTask'] {
+    return this.activeClient
+      .blobMigrationTask as PrismaClient['blobMigrationTask'];
+  }
+
+  get blobMigrationResult(): PrismaClient['blobMigrationResult'] {
+    return this.activeClient
+      .blobMigrationResult as PrismaClient['blobMigrationResult'];
   }
 
   get $transaction(): PrismaClient['$transaction'] {

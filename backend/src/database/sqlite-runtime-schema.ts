@@ -130,6 +130,7 @@ export async function ensureSqliteRuntimeSchema(client: SqliteRawClient) {
     "TEXT NOT NULL DEFAULT ''",
   );
   await ensureSqliteFileIntegritySchema(client);
+  await ensureSqliteStorageMigrationSchema(client);
   await ensureSqliteFileNodeParentIntegrity(client);
   await ensureSqliteColumn(
     client,
@@ -167,12 +168,40 @@ export async function ensureSqliteRuntimeSchema(client: SqliteRawClient) {
     'storage_profile_explicit',
     'INTEGER NOT NULL DEFAULT 0',
   );
+  await ensureSqliteColumn(
+    client,
+    'storage_settings',
+    'storage_mode',
+    "TEXT NOT NULL DEFAULT 'local'",
+  );
+  const addedStoragePresetColumn = await ensureSqliteColumn(
+    client,
+    'storage_settings',
+    'storage_preset',
+    "TEXT NOT NULL DEFAULT 'custom'",
+  );
+  await ensureSqliteColumn(
+    client,
+    'storage_settings',
+    'hybrid_object_threshold_bytes',
+    'INTEGER NOT NULL DEFAULT 10485760',
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "storage_settings"
+     SET "storage_mode" = 'object'
+     WHERE "distributed_storage_enabled" = 1
+       AND "storage_mode" = 'local'`,
+  );
+  if (addedStoragePresetColumn) {
+    await backfillSqliteStoragePresets(client);
+  }
   await client.$executeRawUnsafe(
     `UPDATE "storage_settings"
      SET "storage_profile_explicit" = 1
      WHERE "storage_profile_explicit" = 0
        AND (
          "distributed_storage_enabled" = 1
+         OR "storage_mode" <> 'local'
          OR "endpoint" <> ''
          OR "bucket" <> ''
          OR "access_key_id" <> ''
@@ -317,6 +346,68 @@ export async function ensureSqliteFileIntegritySchema(client: SqliteRawClient) {
   );
 }
 
+export async function ensureSqliteStorageMigrationSchema(
+  client: SqliteRawClient,
+) {
+  const statements = [
+    'CREATE TABLE IF NOT EXISTS "blob_migration_tasks" ("id" TEXT NOT NULL PRIMARY KEY, "active_key" TEXT, "actor_user_id" TEXT, "status" TEXT NOT NULL, "mode" TEXT NOT NULL, "workspace_id" TEXT, "delete_source" INTEGER NOT NULL DEFAULT 0, "dry_run" INTEGER NOT NULL DEFAULT 0, "threshold_bytes" INTEGER, "batch_size" INTEGER NOT NULL DEFAULT 50, "concurrency" INTEGER NOT NULL DEFAULT 2, "progress" JSONB NOT NULL DEFAULT \'{}\', "cursor" JSONB NOT NULL DEFAULT \'{}\', "retry_of_task_id" TEXT, "retry_result_ids" JSONB NOT NULL DEFAULT \'[]\', "lease_key" TEXT, "lease_owner" TEXT, "lease_expires_at" TEXT, "failure_code" TEXT, "failure_message" TEXT, "snapshot_at" TEXT NOT NULL, "target_count" INTEGER, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "started_at" TEXT, "finished_at" TEXT)',
+    'CREATE TABLE IF NOT EXISTS "blob_migration_results" ("id" TEXT NOT NULL PRIMARY KEY, "task_id" TEXT NOT NULL, "source_result_id" TEXT, "workspace_id" TEXT NOT NULL, "node_id" TEXT, "version_id" TEXT, "target_key" TEXT NOT NULL, "source_object_key" TEXT NOT NULL, "target_object_key" TEXT, "status" TEXT NOT NULL, "size_bytes" INTEGER NOT NULL DEFAULT 0, "checksum_value" TEXT, "source_deleted" INTEGER NOT NULL DEFAULT 0, "error_code" TEXT, "error_message" TEXT, "processed_at" TEXT NOT NULL, CONSTRAINT "blob_migration_results_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "blob_migration_tasks" ("id") ON DELETE CASCADE ON UPDATE CASCADE)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS "blob_migration_tasks_active_key_key" ON "blob_migration_tasks"("active_key")',
+    'CREATE UNIQUE INDEX IF NOT EXISTS "blob_migration_tasks_lease_key_key" ON "blob_migration_tasks"("lease_key")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_tasks_created_at_idx" ON "blob_migration_tasks"("created_at")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_tasks_status_created_at_idx" ON "blob_migration_tasks"("status", "created_at")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_tasks_status_lease_expires_at_idx" ON "blob_migration_tasks"("status", "lease_expires_at")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_tasks_workspace_created_at_idx" ON "blob_migration_tasks"("workspace_id", "created_at")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_tasks_retry_of_task_id_idx" ON "blob_migration_tasks"("retry_of_task_id")',
+    'CREATE UNIQUE INDEX IF NOT EXISTS "blob_migration_results_task_target_key" ON "blob_migration_results"("task_id", "target_key")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_results_task_status_processed_at_idx" ON "blob_migration_results"("task_id", "status", "processed_at")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_results_workspace_node_idx" ON "blob_migration_results"("workspace_id", "node_id")',
+    'CREATE INDEX IF NOT EXISTS "blob_migration_results_source_result_id_idx" ON "blob_migration_results"("source_result_id")',
+  ];
+  for (const statement of statements) {
+    await client.$executeRawUnsafe(statement);
+  }
+}
+
+async function backfillSqliteStoragePresets(client: SqliteRawClient) {
+  const rows = await client.$queryRawUnsafe<unknown>(
+    `SELECT "setting_key", "endpoint"
+     FROM "storage_settings"
+     WHERE "storage_preset" = 'custom'
+       AND "endpoint" <> ''`,
+  );
+  if (!Array.isArray(rows)) return;
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const record = row as Record<string, unknown>;
+    const settingKey =
+      typeof record.setting_key === 'string' ? record.setting_key : '';
+    const endpoint = typeof record.endpoint === 'string' ? record.endpoint : '';
+    if (!settingKey || !endpoint) continue;
+    const detected = detectSqliteEndpointPreset(endpoint);
+    if (detected === 'custom') continue;
+    const safeKey = settingKey.replace(/'/g, "''");
+    await client.$executeRawUnsafe(
+      `UPDATE "storage_settings"
+       SET "storage_preset" = '${detected}'
+       WHERE "setting_key" = '${safeKey}'
+         AND "storage_preset" = 'custom'`,
+    );
+  }
+}
+
+function detectSqliteEndpointPreset(endpoint: string) {
+  try {
+    const hostname = new URL(endpoint.trim()).hostname.toLowerCase();
+    if (/(?:^|\.)amazonaws\.com(?:\.cn)?$/i.test(hostname)) return 'aws';
+    if (/(?:^|\.)myqcloud\.com$/i.test(hostname)) return 'tencent-cos';
+    if (/(?:^|\.)aliyuncs\.com$/i.test(hostname)) return 'aliyun-oss';
+  } catch {
+    return 'custom';
+  }
+  return 'custom';
+}
+
 export async function ensureSqliteFileNodeParentIntegrity(
   client: SqliteRawClient,
 ) {
@@ -403,14 +494,15 @@ async function ensureSqliteColumn(
   tableName: string,
   columnName: string,
   definition: string,
-) {
+): Promise<boolean> {
   const columns = await client.$queryRawUnsafe(
     `PRAGMA table_info("${tableName}")`,
   );
-  if (sqliteColumnsInclude(columns, columnName)) return;
+  if (sqliteColumnsInclude(columns, columnName)) return false;
   await client.$executeRawUnsafe(
     `ALTER TABLE "${tableName}" ADD COLUMN "${columnName}" ${definition}`,
   );
+  return true;
 }
 
 function sqliteColumnsInclude(columns: unknown, columnName: string) {

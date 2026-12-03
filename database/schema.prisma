@@ -465,17 +465,20 @@ model UploadSessionPart {
 }
 
 model StorageSetting {
-  settingKey                String   @id @map("setting_key")
-  distributedStorageEnabled Boolean  @map("distributed_storage_enabled")
-  storageProfileExplicit    Boolean  @default(false) @map("storage_profile_explicit")
-  quotaBytes                BigInt?  @map("quota_bytes")
-  endpoint                  String   @default("")
-  region                    String   @default("us-east-1")
-  bucket                    String   @default("")
-  accessKeyId               String   @default("") @map("access_key_id")
-  secretAccessKey           String   @default("") @map("secret_access_key")
-  forcePathStyle            Boolean  @default(true) @map("force_path_style")
-  updatedAt                 DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  settingKey                 String   @id @map("setting_key")
+  distributedStorageEnabled  Boolean  @map("distributed_storage_enabled")
+  storageMode                String   @default("local") @map("storage_mode")
+  storagePreset              String   @default("custom") @map("storage_preset")
+  hybridObjectThresholdBytes BigInt   @default(10485760) @map("hybrid_object_threshold_bytes")
+  storageProfileExplicit     Boolean  @default(false) @map("storage_profile_explicit")
+  quotaBytes                 BigInt?  @map("quota_bytes")
+  endpoint                   String   @default("")
+  region                     String   @default("us-east-1")
+  bucket                     String   @default("")
+  accessKeyId                String   @default("") @map("access_key_id")
+  secretAccessKey            String   @default("") @map("secret_access_key")
+  forcePathStyle             Boolean  @default(true) @map("force_path_style")
+  updatedAt                  DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
   @@map("storage_settings")
 }
@@ -727,4 +730,68 @@ model BlobIntegrityResult {
   @@index([workspaceId, nodeId], map: "blob_integrity_results_workspace_node_idx")
   @@index([sourceResultId], map: "blob_integrity_results_source_result_id_idx")
   @@map("blob_integrity_results")
+}
+
+model BlobMigrationTask {
+  id             String    @id @map("id")
+  activeKey      String?   @unique(map: "blob_migration_tasks_active_key_key") @map("active_key")
+  actorUserId    String?   @map("actor_user_id")
+  status         String    @map("status")
+  mode           String    @map("mode")
+  workspaceId    String?   @map("workspace_id")
+  deleteSource   Boolean   @default(false) @map("delete_source")
+  dryRun         Boolean   @default(false) @map("dry_run")
+  thresholdBytes BigInt?   @map("threshold_bytes")
+  batchSize      Int       @default(50) @map("batch_size")
+  concurrency    Int       @default(2) @map("concurrency")
+  progress       Json      @default("{}") @map("progress")
+  cursor         Json      @default("{}") @map("cursor")
+  retryOfTaskId  String?   @map("retry_of_task_id")
+  retryResultIds Json      @default("[]") @map("retry_result_ids")
+  leaseKey       String?   @unique(map: "blob_migration_tasks_lease_key_key") @map("lease_key")
+  leaseOwner     String?   @map("lease_owner")
+  leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz
+  failureCode    String?   @map("failure_code")
+  failureMessage String?   @map("failure_message")
+  snapshotAt     DateTime  @map("snapshot_at") @db.Timestamptz
+  targetCount    Int?      @map("target_count")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  startedAt      DateTime? @map("started_at") @db.Timestamptz
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz
+
+  results BlobMigrationResult[]
+
+  @@index([createdAt], map: "blob_migration_tasks_created_at_idx")
+  @@index([status, createdAt], map: "blob_migration_tasks_status_created_at_idx")
+  @@index([status, leaseExpiresAt], map: "blob_migration_tasks_status_lease_expires_at_idx")
+  @@index([workspaceId, createdAt], map: "blob_migration_tasks_workspace_created_at_idx")
+  @@index([retryOfTaskId], map: "blob_migration_tasks_retry_of_task_id_idx")
+  @@map("blob_migration_tasks")
+}
+
+model BlobMigrationResult {
+  id              String   @id @map("id")
+  taskId          String   @map("task_id")
+  sourceResultId  String?  @map("source_result_id")
+  workspaceId     String   @map("workspace_id")
+  nodeId          String?  @map("node_id")
+  versionId       String?  @map("version_id")
+  targetKey       String   @map("target_key")
+  sourceObjectKey String   @map("source_object_key")
+  targetObjectKey String?  @map("target_object_key")
+  status          String   @map("status")
+  sizeBytes       BigInt   @default(0) @map("size_bytes")
+  checksumValue   String?  @map("checksum_value")
+  sourceDeleted   Boolean  @default(false) @map("source_deleted")
+  errorCode       String?  @map("error_code")
+  errorMessage    String?  @map("error_message")
+  processedAt     DateTime @map("processed_at") @db.Timestamptz
+
+  task BlobMigrationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, targetKey], map: "blob_migration_results_task_target_key")
+  @@index([taskId, status, processedAt], map: "blob_migration_results_task_status_processed_at_idx")
+  @@index([workspaceId, nodeId], map: "blob_migration_results_workspace_node_idx")
+  @@index([sourceResultId], map: "blob_migration_results_source_result_id_idx")
+  @@map("blob_migration_results")
 }
