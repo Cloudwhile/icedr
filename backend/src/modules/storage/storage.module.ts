@@ -13,6 +13,9 @@ import { StorageIntegrityTaskRunner } from './storage-integrity-task-runner.serv
 import { StorageIntegrityTaskService } from './storage-integrity-task.service';
 import { StorageIntegrityAcknowledgementRepository } from './storage-integrity-acknowledgement.repository';
 import { StorageIntegrityAcknowledgementService } from './storage-integrity-acknowledgement.service';
+import { StorageMigrationRepository } from './storage-migration.repository';
+import { StorageMigrationRunner } from './storage-migration-runner.service';
+import { StorageMigrationService } from './storage-migration.service';
 
 @Module({
   imports: [AuthCoreModule],
@@ -27,6 +30,9 @@ import { StorageIntegrityAcknowledgementService } from './storage-integrity-ackn
     StorageIntegrityTaskRepository,
     StorageIntegrityTaskRunner,
     StorageIntegrityTaskService,
+    StorageMigrationRepository,
+    StorageMigrationRunner,
+    StorageMigrationService,
     StorageSettingsRepository,
     StorageSettingsUsageService,
     StorageService,
@@ -35,6 +41,7 @@ import { StorageIntegrityAcknowledgementService } from './storage-integrity-ackn
     StorageIntegrityService,
     StorageIntegrityAcknowledgementService,
     StorageIntegrityTaskService,
+    StorageMigrationService,
     StorageService,
   ],
 })

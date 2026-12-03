@@ -6,15 +6,24 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Optional,
+  Param,
   Patch,
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
 import { createRequestAuditMetadata } from '../../common/security/audit-metadata';
+import {
+  CreateStorageMigrationTaskDto,
+  RetryStorageMigrationTaskDto,
+  type StorageMigrationResultStatus,
+} from './storage-migration.dto';
+import { StorageMigrationService } from './storage-migration.service';
 import { RunBlobReconcileDto } from './storage-reconcile.dto';
 import {
   UpdateStorageSettingsDto,
@@ -29,6 +38,7 @@ export class StorageController {
   constructor(
     private readonly storageService: StorageService,
     private readonly adminGuard: AdminGuardService,
+    @Optional() private readonly migrationService?: StorageMigrationService,
   ) {}
 
   @Get('profile')
@@ -170,5 +180,164 @@ export class StorageController {
   ) {
     await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
     return this.storageService.testSettings(dto);
+  }
+
+  @Get('placement')
+  async getPlacementSummary(
+    @Query('workspaceId') workspaceId?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    return this.storageService.getPlacementSummary(
+      workspaceId?.trim() || undefined,
+    );
+  }
+
+  @Get('migrations')
+  async listMigrationTasks(
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('workspaceId') workspaceId?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    return this.requireMigrationService().listTasks({
+      limit: this.parseOptionalPositiveInt(limit, 'limit'),
+      offset: this.parseOptionalNonNegativeInt(offset, 'offset'),
+      workspaceId,
+    });
+  }
+
+  @Post('migrations')
+  @HttpCode(HttpStatus.CREATED)
+  async createMigrationTask(
+    @Body() dto: CreateStorageMigrationTaskDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.requireMigrationService().createTask(
+      dto,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Get('migrations/:taskId')
+  async getMigrationTask(
+    @Param('taskId') taskId: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    return this.requireMigrationService().getTask(taskId);
+  }
+
+  @Get('migrations/:taskId/results')
+  async listMigrationTaskResults(
+    @Param('taskId') taskId: string,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    let parsedStatus: StorageMigrationResultStatus | undefined;
+    if (status !== undefined && status.trim() !== '') {
+      const normalized = status.trim();
+      if (
+        normalized !== 'migrated' &&
+        normalized !== 'skipped' &&
+        normalized !== 'failed'
+      ) {
+        throw new BadRequestException(
+          'status must be migrated, skipped, or failed',
+        );
+      }
+      parsedStatus = normalized;
+    }
+    return this.requireMigrationService().listResults(taskId, {
+      limit: this.parseOptionalPositiveInt(limit, 'limit'),
+      offset: this.parseOptionalNonNegativeInt(offset, 'offset'),
+      status: parsedStatus,
+    });
+  }
+
+  @Post('migrations/:taskId/cancel')
+  @HttpCode(HttpStatus.OK)
+  async cancelMigrationTask(
+    @Param('taskId') taskId: string,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.requireMigrationService().cancelTask(
+      taskId,
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Post('migrations/:taskId/retry')
+  @HttpCode(HttpStatus.CREATED)
+  async retryMigrationTask(
+    @Param('taskId') taskId: string,
+    @Body() dto: RetryStorageMigrationTaskDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.requireMigrationService().retryTask(
+      taskId,
+      dto ?? {},
+      session.user.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  private requireMigrationService() {
+    if (!this.migrationService) {
+      throw new ServiceUnavailableException(
+        'Storage migration service is unavailable',
+      );
+    }
+    return this.migrationService;
+  }
+
+  private parseOptionalPositiveInt(value: string | undefined, name: string) {
+    if (value === undefined || value.trim() === '') return undefined;
+    const normalized = value.trim();
+    if (!/^\d+$/.test(normalized)) {
+      throw new BadRequestException(`${name} must be a positive integer`);
+    }
+    const parsed = Number.parseInt(normalized, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      throw new BadRequestException(`${name} must be a positive integer`);
+    }
+    return parsed;
+  }
+
+  private parseOptionalNonNegativeInt(value: string | undefined, name: string) {
+    if (value === undefined || value.trim() === '') return undefined;
+    const normalized = value.trim();
+    if (!/^\d+$/.test(normalized)) {
+      throw new BadRequestException(`${name} must be a non-negative integer`);
+    }
+    const parsed = Number.parseInt(normalized, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      throw new BadRequestException(`${name} must be a non-negative integer`);
+    }
+    return parsed;
   }
 }
