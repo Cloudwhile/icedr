@@ -72,7 +72,7 @@ docker compose logs --tail 200 icedr
 
 升级到支持混合存储（`hybrid`）与云厂商预设的新版本时：
 
-- 数据库迁移会自动为既有分布式存储实例回填 `storage_mode = 'object'`，并依据既有 `endpoint` 自动识别回填 `storage_preset`（`aws` / `tencent-cos` / `aliyun-oss` / `custom`）。
+- 数据库迁移会自动为既有分布式存储实例回填 `storage_mode = 'object'`，并依据既有 `endpoint` 自动识别回填 `storage_preset`（`aws` / `tencent-cos` / `aliyun-oss` / `cloudflare-r2` / `custom`）。
 - 仅修改配额或混合阈值不会触发严格的新建 S3 RFC 规则拦截，避免影响升级前的历史存储桶配置；但在修改 S3 连接参数或新启用对象/混合存储时会执行完整 RFC 校验。
 
 在管理面板切换存储模式只会改变新上传文件的落盘策略，不会自动搬运历史对象。若需迁移既有文件，请进入 **管理面板 → 系统设置 → 平台配置 → 存储后端 → 存储分布与在线迁移**：

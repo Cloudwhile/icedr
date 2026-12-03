@@ -24,7 +24,8 @@
 - **Amazon S3（`aws`）**：自动按地域生成 `https://s3.<region>.amazonaws.com`（中国区 `cn-*` 自动使用 `.amazonaws.com.cn`），默认关闭 Path Style。
 - **腾讯云 COS（`tencent-cos`）**：使用 `https://cos.<region>.myqcloud.com`，官方 S3 兼容端点强制使用虚拟主机风格（Virtual-Hosted-Style，关闭 Path Style），桶名遵循 `bucket-appid` 小写字母/数字/连字符规范。
 - **阿里云 OSS（`aliyun-oss`）**：使用 `https://oss-<region>.aliyuncs.com`（自动去重 `oss-` 前缀），官方 S3 兼容端点强制使用虚拟主机风格（关闭 Path Style），桶名仅允许小写字母、数字和连字符。
-- **自定义 S3 / MinIO（`custom`）**：适用于自建 MinIO、Ceph RGW、Cloudflare R2 等，默认启用 Path Style。
+- **Cloudflare R2（`cloudflare-r2`）**：填写账户级 S3 API 端点 `https://<account-id>.r2.cloudflarestorage.com`（支持 `.eu` / `.fedramp` 合规区域端点），Region 默认为 `auto`，默认启用 Path Style，桶名仅允许小写字母、数字和连字符。
+- **自定义 S3 / MinIO（`custom`）**：适用于自建 MinIO、Ceph RGW 等，默认启用 Path Style。
 
 配置校验遵循 **RFC 3986**（Endpoint 禁止 query/fragment）、**RFC 1034 / 1035 / 1123**（Bucket DNS 标签与保留前后缀校验）以及 **RFC 6125 / 9525**（HTTPS 虚拟主机风格下禁止桶名含 `.`，避免单级通配符证书匹配失败）。填写 Endpoint、Region、Bucket、Access Key、Secret Key 后，先执行连接测试，再保存切换。
 
