@@ -5,10 +5,12 @@ import { getIntlLocale, type Palette } from "@/features/file/model";
 import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import type { RecoveryCodeSet } from "@/lib/drive-api";
 import { ActionButton } from "@/components/ui/action-button";
+import { AppAlert } from "@/components/ui/app-alert";
 import {
   AppDialogBody,
   AppDialogFooter,
   AppDialogHeader,
+  AppDialogHeaderBadge,
   AppDialogShell,
   AppDialogTitle,
 } from "@/components/ui/app-dialog-shell";
@@ -81,12 +83,14 @@ export function RecoveryCodesDialog({
       scroll="inside"
       size="md"
     >
-      <AppDialogHeader className="icedr-security-dialog-header">
-        <div className="icedr-security-dialog-heading">
-          <LocalIcon name="key" size={18} />
-          <div>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="warning">
+            <LocalIcon name="key" size={17} />
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
             <AppDialogTitle id={titleId}>{t("settings.recoveryCodesTitle")}</AppDialogTitle>
-            <span>
+            <span className="icedr-dialog-subtitle">
               {codeSet
                 ? t("settings.recoveryCodesGeneratedAt", {
                     date: formatDate(codeSet.generatedAt, locale, timeZone),
@@ -100,35 +104,16 @@ export function RecoveryCodesDialog({
           label={t("actions.close")}
           onClick={onClose}
           palette={palette}
+          size="sm"
+          visual="quiet"
         >
           <LocalIcon name="cross" size={16} />
         </ToolButton>
       </AppDialogHeader>
       <AppDialogBody>
-        <div className="icedr-recovery-code-tools">
-          <ToolButton showLabel
-            isPending={busyAction === "copy"}
-            label={t("settings.recoveryCodesCopyAll")}
-            onClick={copyCodes}
-            palette={palette}
-            visual="surface"
-          >
-            <LocalIcon name="copy" size={16} />
-          </ToolButton>
-          <ToolButton showLabel
-            isPending={busyAction === "download"}
-            label={t("settings.recoveryCodesDownload")}
-            onClick={downloadCodes}
-            palette={palette}
-            visual="surface"
-          >
-            <LocalIcon name="download" size={16} />
-          </ToolButton>
-        </div>
-        <div className="icedr-recovery-codes-warning">
-          <LocalIcon name="exclamation" size={17} />
-          <span>{t("settings.recoveryCodesOneTimeWarning")}</span>
-        </div>
+        <AppAlert compact tone="warning">
+          {t("settings.recoveryCodesOneTimeWarning")}
+        </AppAlert>
         <ol className="icedr-recovery-codes-list">
           {codes.map((code, index) => (
             <li key={code}>
@@ -138,9 +123,33 @@ export function RecoveryCodesDialog({
           ))}
         </ol>
       </AppDialogBody>
-      <AppDialogFooter>
+      <AppDialogFooter className="icedr-dialog-footer-split">
+        <div className="icedr-dialog-footer-group">
+          <ToolButton
+            showLabel
+            isPending={busyAction === "copy"}
+            label={t("settings.recoveryCodesCopyAll")}
+            onClick={copyCodes}
+            palette={palette}
+            size="md"
+            visual="surface"
+          >
+            <LocalIcon name="copy" size={15} />
+          </ToolButton>
+          <ToolButton
+            showLabel
+            isPending={busyAction === "download"}
+            label={t("settings.recoveryCodesDownload")}
+            onClick={downloadCodes}
+            palette={palette}
+            size="md"
+            visual="surface"
+          >
+            <LocalIcon name="download" size={15} />
+          </ToolButton>
+        </div>
         <ActionButton
-          icon={<LocalIcon name="tick" size={16} />}
+          icon={<LocalIcon name="tick" size={15} />}
           onClick={onClose}
           palette={palette}
           tone="primary"

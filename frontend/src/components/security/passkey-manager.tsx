@@ -32,6 +32,7 @@ import {
   AppDialogBody,
   AppDialogFooter,
   AppDialogHeader,
+  AppDialogHeaderBadge,
   AppDialogShell,
   AppDialogTitle,
 } from "@/components/ui/app-dialog-shell";
@@ -326,7 +327,7 @@ export function PasskeyManager({
         className="drive-settings-section drive-security-overview"
       >
         <SecuritySectionHeader
-          icon="lock_keyhole"
+          icon="shield"
           title={t("settings.accountSecurityStatus")}
           trailing={
             <StatusPill
@@ -392,7 +393,7 @@ export function PasskeyManager({
         className="drive-settings-section drive-passkey-manager"
       >
         <SecuritySectionHeader
-          icon="key"
+          icon="fingerprint"
           title={t("settings.passkeyDevices")}
           trailing={
             <div className="drive-passkey-manager-actions">
@@ -427,28 +428,18 @@ export function PasskeyManager({
             </div>
           }
         />
-        <div
-          className="drive-passkey-manager-status"
-          data-tone={
-            bindingState === "bound"
-              ? "secure"
-              : bindingState === "error"
-                ? "risk"
-                : "neutral"
-          }
-        >
-          <LocalIcon
-            name={
-              bindingState === "bound"
-                ? "tick"
-                : bindingState === "error"
-                  ? "exclamation"
-                  : "info"
-            }
-            size={15}
-          />
-          <span>{getPasskeyStatusLabel(bindingState, passkeys.length, t)}</span>
-        </div>
+        {bindingState === "bound" || bindingState === "error" ? (
+          <div
+            className="drive-passkey-manager-status"
+            data-tone={bindingState === "bound" ? "secure" : "risk"}
+          >
+            <LocalIcon
+              name={bindingState === "bound" ? "tick" : "exclamation"}
+              size={15}
+            />
+            <span>{getPasskeyStatusLabel(bindingState, passkeys.length, t)}</span>
+          </div>
+        ) : null}
 
         {passkeys.length > 0 ? (
           <div className="drive-passkey-table" role="table">
@@ -531,7 +522,7 @@ export function PasskeyManager({
           </div>
         ) : !loading ? (
           <div className="drive-passkey-empty">
-            <LocalIcon name="key" size={19} />
+            <LocalIcon name="fingerprint" size={19} />
             <span>
               {authSettings?.passkeyConfigured
                 ? t("settings.passkeyEmptyHint")
@@ -606,8 +597,10 @@ export function PasskeyManager({
         size="sm"
       >
         <AppDialogHeader>
-          <div className="drive-passkey-dialog-heading">
-            <LocalIcon name="key" size={18} />
+          <div className="icedr-dialog-heading">
+            <AppDialogHeaderBadge tone="accent">
+              <LocalIcon name="fingerprint" size={17} />
+            </AppDialogHeaderBadge>
             <AppDialogTitle id={registerTitleId}>{t("settings.passkeyAdd")}</AppDialogTitle>
           </div>
           <ToolButton
@@ -615,6 +608,8 @@ export function PasskeyManager({
             label={t("actions.close")}
             onClick={() => setRegisterOpen(false)}
             palette={palette}
+            size="sm"
+            visual="quiet"
           >
             <LocalIcon name="cross" size={16} />
           </ToolButton>
@@ -655,7 +650,7 @@ export function PasskeyManager({
             </ActionButton>
             <ActionButton
               disabled={!name.trim()}
-              icon={<LocalIcon name="key" size={16} />}
+              icon={<LocalIcon name="fingerprint" size={16} />}
               palette={palette}
               tone="primary"
               type="submit"
@@ -679,8 +674,10 @@ export function PasskeyManager({
         size="sm"
       >
         <AppDialogHeader>
-          <div className="drive-passkey-dialog-heading">
-            <LocalIcon name="pencil" size={18} />
+          <div className="icedr-dialog-heading">
+            <AppDialogHeaderBadge tone="accent">
+              <LocalIcon name="pencil" size={17} />
+            </AppDialogHeaderBadge>
             <AppDialogTitle id={renameTitleId}>{t("settings.passkeyRename")}</AppDialogTitle>
           </div>
           <ToolButton
@@ -688,6 +685,8 @@ export function PasskeyManager({
             label={t("actions.close")}
             onClick={() => setRenameTarget(null)}
             palette={palette}
+            size="sm"
+            visual="quiet"
           >
             <LocalIcon name="cross" size={16} />
           </ToolButton>
@@ -814,8 +813,10 @@ export function PasskeyManager({
         size="sm"
       >
         <AppDialogHeader>
-          <div className="drive-passkey-dialog-heading">
-            <LocalIcon name="key" size={18} />
+          <div className="icedr-dialog-heading">
+            <AppDialogHeaderBadge tone="accent">
+              <LocalIcon name="fingerprint" size={17} />
+            </AppDialogHeaderBadge>
             <AppDialogTitle id={oauthStepUpTitleId}>{t("settings.passkeyAdd")}</AppDialogTitle>
           </div>
           <ToolButton
@@ -826,6 +827,8 @@ export function PasskeyManager({
               setPendingOAuthStepUp(null);
             }}
             palette={palette}
+            size="sm"
+            visual="quiet"
           >
             <LocalIcon name="cross" size={16} />
           </ToolButton>
@@ -848,7 +851,7 @@ export function PasskeyManager({
             {t("actions.cancel")}
           </ActionButton>
           <ActionButton
-            icon={<LocalIcon name="key" size={16} />}
+            icon={<LocalIcon name="fingerprint" size={15} />}
             isPending={Boolean(
               pendingOAuthStepUp &&
                 savingKey === getSensitiveActionKey(pendingOAuthStepUp.action),
@@ -882,7 +885,7 @@ function SecuritySectionHeader({
   title,
   trailing,
 }: {
-  icon: "key" | "lock_keyhole";
+  icon: "fingerprint" | "key" | "lock_keyhole" | "shield";
   title: string;
   trailing?: React.ReactNode;
 }) {
@@ -925,7 +928,7 @@ function buildAuthenticationMethodRows(
         ? t("settings.authMethodPasskeyReady")
         : t("settings.authMethodPasskeyMissing"),
       enabled: Boolean(status?.methods.passkey),
-      icon: "key" as const,
+      icon: "fingerprint" as const,
       key: "passkey",
       label: t("settings.authMethodPasskey"),
     },

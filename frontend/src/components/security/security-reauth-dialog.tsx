@@ -13,10 +13,12 @@ import {
   type AuthenticationStepUp,
 } from "@/lib/drive-api";
 import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
+import { AppAlert } from "@/components/ui/app-alert";
 import {
   AppDialogBody,
   AppDialogFooter,
   AppDialogHeader,
+  AppDialogHeaderBadge,
   AppDialogShell,
   AppDialogTitle,
 } from "@/components/ui/app-dialog-shell";
@@ -179,12 +181,14 @@ export function SecurityReauthDialog({
       palette={palette}
       size="sm"
     >
-      <AppDialogHeader className="icedr-security-dialog-header">
-        <div className="icedr-security-dialog-heading">
-          <LocalIcon name="fingerprint" size={18} />
-          <div>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="fingerprint" size={17} />
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
             <AppDialogTitle id={titleId}>{t("settings.reauthTitle")}</AppDialogTitle>
-            <span>{purpose}</span>
+            <span className="icedr-dialog-subtitle">{purpose}</span>
           </div>
         </div>
         <ToolButton
@@ -192,6 +196,8 @@ export function SecurityReauthDialog({
           label={t("actions.close")}
           onClick={close}
           palette={palette}
+          size="sm"
+          visual="quiet"
         >
           <LocalIcon name="cross" size={16} />
         </ToolButton>
@@ -286,30 +292,26 @@ export function SecurityReauthDialog({
               ) : null}
 
               {selectedMethod === "passkey" ? (
-                <div className="icedr-security-dialog-method-copy">
-                  <LocalIcon name="key" size={18} />
-                  <span>{t("settings.reauthPasskeyHint")}</span>
-                </div>
+                <AppAlert compact icon="fingerprint" tone="info">
+                  {t("settings.reauthPasskeyHint")}
+                </AppAlert>
               ) : null}
 
               {selectedMethod === "oauth" ? (
-                <div className="icedr-security-dialog-method-copy">
-                  <LocalIcon name="earth" size={18} />
-                  <span>{t("settings.reauthOAuthHint")}</span>
-                </div>
+                <AppAlert compact icon="earth" tone="info">
+                  {t("settings.reauthOAuthHint")}
+                </AppAlert>
               ) : null}
             </>
           ) : (
-            <div className="icedr-security-dialog-unavailable">
-              <LocalIcon name="exclamation" size={18} />
-              <span>{t("settings.reauthUnavailable")}</span>
-            </div>
+            <AppAlert compact tone="danger">
+              {t("settings.reauthUnavailable")}
+            </AppAlert>
           )}
           {error ? (
-            <div className="icedr-security-dialog-error" id={errorId} role="alert">
-              <LocalIcon name="exclamation" size={15} />
-              <span>{error}</span>
-            </div>
+            <AppAlert compact id={errorId} tone="danger">
+              {error}
+            </AppAlert>
           ) : null}
         </AppDialogBody>
         <AppDialogFooter>
@@ -319,11 +321,10 @@ export function SecurityReauthDialog({
             onClick={close}
             palette={palette}
             showLabel
+            size="md"
             type="button"
             visual="surface"
-          >
-            <LocalIcon name="cross" size={16} />
-          </ToolButton>
+          />
           <ToolButton
             disabled={submitDisabled}
             isPending={busy}
@@ -336,11 +337,12 @@ export function SecurityReauthDialog({
             }
             palette={palette}
             showLabel
+            size="md"
             tone="accent"
             type="submit"
             visual="solid"
           >
-            <LocalIcon name="arrow_right" size={16} />
+            <LocalIcon name="arrow_right" size={15} />
           </ToolButton>
         </AppDialogFooter>
       </form>
@@ -362,7 +364,7 @@ function getAvailableMethods(
 
 function getMethodIcon(method: ReauthenticationMethod) {
   if (method === "password") return "lock" as const;
-  if (method === "passkey") return "key" as const;
+  if (method === "passkey") return "fingerprint" as const;
   if (method === "oauth") return "earth" as const;
   return "key" as const;
 }

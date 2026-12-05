@@ -1,11 +1,10 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
+import { useId } from "react";
 import type { Palette } from "@/features/file/model";
+import { AppAlert } from "@/components/ui/app-alert";
 import {
-  AppDialogBody,
   AppDialogFooter,
-  AppDialogHeader,
   AppDialogShell,
   AppDialogTitle,
 } from "@/components/ui/app-dialog-shell";
@@ -65,68 +64,66 @@ export function UnsavedChangesDialog({
       open={open}
       palette={palette}
       role="alertdialog"
-      size="sm"
-      style={
-        {
-          "--admin-unsaved-danger": palette.dangerText ?? palette.danger,
-          "--admin-unsaved-error-bg": `color-mix(in srgb, ${palette.danger} 9%, ${palette.overlay})`,
-          "--admin-unsaved-hairline": palette.hairline,
-          "--admin-unsaved-muted": palette.subtle,
-          "--admin-unsaved-warning": palette.warningText ?? palette.warning,
-          "--admin-unsaved-warning-bg": `color-mix(in srgb, ${palette.warning} 11%, ${palette.overlay})`,
-        } as CSSProperties
-      }
+      size="md"
     >
       <div className="admin-unsaved-changes-frame">
-        <AppDialogHeader className="admin-unsaved-changes-header">
-          <span className="admin-unsaved-changes-symbol" aria-hidden="true">
-            <LocalIcon name="exclamation" size={18} />
-          </span>
-          <AppDialogTitle className="admin-unsaved-changes-title" id={titleId}>
-            {labels.title}
-          </AppDialogTitle>
-        </AppDialogHeader>
+        <div className="admin-unsaved-changes-main">
+          <div className="admin-unsaved-changes-header">
+            <span className="admin-unsaved-changes-symbol" aria-hidden="true">
+              <LocalIcon name="exclamation" size={18} />
+            </span>
+            <div className="admin-unsaved-changes-copy">
+              <AppDialogTitle id={titleId}>{labels.title}</AppDialogTitle>
+              <p id={descriptionId}>{labels.description}</p>
+            </div>
+          </div>
 
-        <AppDialogBody className="admin-unsaved-changes-body">
-          <p id={descriptionId}>{labels.description}</p>
           {error ? (
-            <p className="admin-unsaved-changes-error" role="alert">
-              <LocalIcon name="exclamation" size={15} />
-              <span>{error}</span>
-            </p>
+            <div className="admin-unsaved-changes-error-wrap">
+              <AppAlert compact tone="danger">
+                {error}
+              </AppAlert>
+            </div>
           ) : null}
-        </AppDialogBody>
+        </div>
 
-        <AppDialogFooter className="admin-unsaved-changes-actions">
-          <ToolButton showLabel
+        <AppDialogFooter className="icedr-dialog-footer-split admin-unsaved-changes-actions">
+          <ToolButton
+            autoFocus
+            showLabel
             disabled={isPending}
             label={labels.cancel}
             onClick={onCancel}
             palette={palette}
+            size="md"
             visual="surface"
           />
-          <span className="admin-unsaved-changes-primary-actions">
-            <ToolButton showLabel
+          <span className="icedr-dialog-footer-group admin-unsaved-changes-primary-actions">
+            <ToolButton
+              showLabel
               disabled={isPending}
               isPending={pendingAction === "discard"}
               label={labels.discard}
               onClick={onDiscard}
               palette={palette}
+              size="md"
               tone="danger"
               visual="surface"
             >
-              <LocalIcon name="undo" size={17} />
+              <LocalIcon name="undo" size={15} />
             </ToolButton>
-            <ToolButton showLabel
+            <ToolButton
+              showLabel
               disabled={isPending}
               isPending={pendingAction === "save"}
               label={labels.save}
               onClick={onSave}
               palette={palette}
+              size="md"
               tone="accent"
               visual="solid"
             >
-              <LocalIcon name="tick" size={17} />
+              <LocalIcon name="tick" size={15} />
             </ToolButton>
           </span>
         </AppDialogFooter>

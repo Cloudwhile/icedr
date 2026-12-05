@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AppDialogBody, AppDialogHeader, AppDialogShell, AppDialogTitle } from "./app-dialog-shell";
+import { AppDialogBody, AppDialogFooter, AppDialogHeader, AppDialogHeaderBadge, AppDialogShell, AppDialogTitle } from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
 import { getItemKind, type DriveItem, type Palette } from "@/features/file/model";
@@ -71,16 +71,21 @@ function DirectoryPickerDialogContent({
 
   return (
     <AppDialogShell open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()} palette={palette} size="md">
-      <AppDialogHeader className="directory-picker-header">
-        <div className="directory-picker-title-wrap">
-          <AppDialogTitle className="directory-picker-title">{title}</AppDialogTitle>
-          <span className="directory-picker-current icedr-truncate">{selectedLabel}</span>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="folder" size={17} />
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
+            <AppDialogTitle>{title}</AppDialogTitle>
+            <span className="icedr-dialog-subtitle icedr-truncate">{selectedLabel}</span>
+          </div>
         </div>
-        <ToolButton label={closeLabel} palette={palette} onClick={onClose}>
-          <LocalIcon name="cross" size={17} />
+        <ToolButton label={closeLabel} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+          <LocalIcon name="cross" size={16} />
         </ToolButton>
       </AppDialogHeader>
-      <AppDialogBody className="directory-picker-body">
+      <AppDialogBody>
         <div className="directory-picker-tree" role="tree" aria-label={title}>
           <DirectoryPickerRootRow
             active={selectedFolderId === null}
@@ -105,16 +110,28 @@ function DirectoryPickerDialogContent({
             ))}
           </div>
         </div>
-        <div className="directory-picker-actions">
-          <button {...buttonTypeAttr} className="directory-picker-cancel" onClick={onClose}>
-            <span className="icedr-truncate">{cancelLabel ?? closeLabel}</span>
-          </button>
-          <button {...buttonTypeAttr} className="directory-picker-confirm" onClick={() => onConfirm(selectedFolderId)}>
-            <LocalIcon name="tick" size={16} />
-            <span className="icedr-truncate">{actionLabel}</span>
-          </button>
-        </div>
       </AppDialogBody>
+      <AppDialogFooter>
+        <ToolButton
+          label={cancelLabel ?? closeLabel}
+          onClick={onClose}
+          palette={palette}
+          showLabel
+          size="md"
+          visual="surface"
+        />
+        <ToolButton
+          label={actionLabel}
+          onClick={() => onConfirm(selectedFolderId)}
+          palette={palette}
+          showLabel
+          size="md"
+          tone="accent"
+          visual="solid"
+        >
+          <LocalIcon name="tick" size={15} />
+        </ToolButton>
+      </AppDialogFooter>
     </AppDialogShell>
   );
 }

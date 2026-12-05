@@ -1,7 +1,14 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { AppDialogShell } from "./app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogFooter,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
 import { useTranslations } from "@/i18n/react";
@@ -132,14 +139,19 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
       palette={palette}
       size="sm"
     >
-      <div className="icedr-avatar-crop-shell">
-        <header className="icedr-avatar-crop-header">
-          <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("settings.avatar")}</h2>
-          <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
-        </header>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="image" size={17} />
+          </AppDialogHeaderBadge>
+          <AppDialogTitle id={titleId}>{t("settings.avatar")}</AppDialogTitle>
+        </div>
+        <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+          <LocalIcon name="cross" size={16} />
+        </ToolButton>
+      </AppDialogHeader>
 
+      <AppDialogBody>
         <div
           aria-label={t("settings.avatar")}
           className="icedr-avatar-crop-stage"
@@ -197,14 +209,14 @@ export function AvatarCropDialog({ imageSrc, onClose, onConfirm, open, palette }
           />
           <LocalIcon name="plus" size={14} color={palette.subtle} />
         </label>
+      </AppDialogBody>
 
-        <footer className="icedr-avatar-crop-actions">
-          <ToolButton showLabel label={t("share.cancel")} palette={palette} onClick={onClose} visual="surface" />
-          <ToolButton showLabel disabled={!imageInfo} label={t("settings.avatarApply")} palette={palette} onClick={confirmCrop} tone="accent" visual="solid">
-            <LocalIcon name="tick" size={17} />
-          </ToolButton>
-        </footer>
-      </div>
+      <AppDialogFooter>
+        <ToolButton showLabel label={t("share.cancel")} palette={palette} onClick={onClose} size="md" visual="surface" />
+        <ToolButton showLabel disabled={!imageInfo} label={t("settings.avatarApply")} palette={palette} onClick={confirmCrop} size="md" tone="accent" visual="solid">
+          <LocalIcon name="tick" size={15} />
+        </ToolButton>
+      </AppDialogFooter>
     </AppDialogShell>
   );
 }

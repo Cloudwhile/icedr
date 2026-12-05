@@ -1,7 +1,7 @@
 "use client";
 
 import { Modal } from "@heroui/react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { cn } from "./cn";
 import type { Palette, ThemeMode } from "@/features/file/model";
 
@@ -53,7 +53,12 @@ export function AppDialogShell({
       onOpenChange={onOpenChange}
       style={{ "--dialog-backdrop": palette.backdrop } as CSSProperties}
     >
-      <Modal.Container className={cn("icedr-dialog-container", containerClassName)} placement={placement} scroll={scroll} size={size}>
+      <Modal.Container
+        className={cn("icedr-dialog-container", containerClassName)}
+        placement={placement}
+        scroll={scroll}
+        size={size}
+      >
         <Modal.Dialog
           aria-describedby={ariaDescribedBy}
           aria-label={ariaLabel}
@@ -76,7 +81,52 @@ export function AppDialogShell({
   );
 }
 
-export const AppDialogHeader = Modal.Header;
-export const AppDialogBody = Modal.Body;
-export const AppDialogFooter = Modal.Footer;
-export const AppDialogTitle = Modal.Heading;
+export function AppDialogHeader({
+  className,
+  ...props
+}: ComponentProps<typeof Modal.Header>) {
+  return <Modal.Header className={cn("icedr-dialog-header", className)} {...props} />;
+}
+
+export function AppDialogBody({
+  className,
+  ...props
+}: ComponentProps<typeof Modal.Body>) {
+  return <Modal.Body className={cn("icedr-dialog-body", className)} {...props} />;
+}
+
+export function AppDialogFooter({
+  className,
+  ...props
+}: ComponentProps<typeof Modal.Footer>) {
+  return <Modal.Footer className={cn("icedr-dialog-footer", className)} {...props} />;
+}
+
+export function AppDialogTitle({
+  className,
+  ...props
+}: ComponentProps<typeof Modal.Heading>) {
+  return <Modal.Heading className={cn("icedr-dialog-title", className)} {...props} />;
+}
+
+export type AppDialogBadgeTone = "accent" | "danger" | "neutral" | "success" | "warning";
+
+export function AppDialogHeaderBadge({
+  children,
+  className,
+  tone = "accent",
+}: {
+  children: ReactNode;
+  className?: string;
+  tone?: AppDialogBadgeTone;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("icedr-dialog-header-badge", className)}
+      data-tone={tone}
+    >
+      {children}
+    </span>
+  );
+}

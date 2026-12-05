@@ -1,24 +1,43 @@
+/*
+ * ICEDR Unified Dialog Design System (5 Archetypes)
+ * Constraint brief (Refactoring UI §6.2.a / §6.3.1 / §3.6 / §2.8.1 + modern-web-guidance dialog):
+ * - Frosted glass scrim with mandatory overflow:hidden + overscroll-behavior:contain.
+ * - Flat-edged 16px floating surface with deep ambient elevation (zero contact shadow, zero top-edge inset bevel).
+ * - Strict 24px horizontal rhythm across Header / Body / Footer across all five archetypes:
+ *   A. Alert/Confirmation  B. Compact Form/Action  C. Picker/Utility  D. Rich Composer  E. Media Preview
+ * - All buttons strictly consume the flat .icedr-btn system (buttons.css).
+ */
+
 .icedr-dialog-backdrop {
-  background: var(--dialog-backdrop, var(--backdrop));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  background: var(--dialog-backdrop, rgba(15, 23, 42, 0.4));
+  overflow: hidden;
+  overscroll-behavior: contain;
   z-index: var(--z-dialog, 200);
 }
 
+[data-theme="dark"] .icedr-dialog-backdrop {
+  background: rgba(4, 6, 10, 0.72);
+}
+
 .icedr-dialog-container {
-  padding: 16px;
+  overscroll-behavior: contain;
+  padding: 20px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .icedr-dialog-container[data-entering="true"] {
-    animation: icedr-dialog-enter 180ms var(--motion-ease-emphasized) both;
+    animation: icedr-dialog-enter 190ms var(--motion-ease-emphasized) both;
   }
 
   .icedr-dialog-container[data-exiting="true"] {
-    animation: icedr-dialog-exit 100ms var(--motion-ease) both;
+    animation: icedr-dialog-exit 120ms var(--motion-ease) both;
   }
 }
 
 .icedr-dialog-container[data-placement="top"] {
-  --dialog-enter-offset: -6px;
+  --dialog-enter-offset: -8px;
 }
 
 .icedr-dialog-container-media,
@@ -29,7 +48,7 @@
 @keyframes icedr-dialog-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--dialog-enter-offset, 6px));
+    transform: translateY(var(--dialog-enter-offset, 8px)) scale(0.985);
   }
   to {
     opacity: 1;
@@ -38,66 +57,340 @@
 }
 
 @keyframes icedr-dialog-exit {
-  from { opacity: 1; }
-  to { opacity: 0; }
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
+/* Native <dialog> scroll containment rule (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .icedr-dialog {
-  background: var(--dialog-bg, var(--surface));
-  border: 1px solid var(--dialog-border, var(--border));
-  border-radius: var(--radius-md);
-  box-shadow: var(--dialog-shadow, var(--ui-shadow-dialog));
-  color: var(--dialog-color, var(--foreground));
-  overflow: hidden;
-}
-
-.directory-picker-header {
-  align-items: center;
-  border-bottom: 1px solid var(--dialog-border, var(--border));
+  background: var(--ui-overlay, #ffffff);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 16px;
+  box-shadow:
+    0 24px 60px -16px rgba(15, 23, 42, 0.22),
+    0 6px 18px -8px rgba(15, 23, 42, 0.08);
+  color: var(--ui-text-primary);
   display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding: 16px 20px 14px;
+  flex-direction: column;
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  padding: 0 !important;
 }
 
-.directory-picker-title-wrap {
+[data-theme="dark"] .icedr-dialog {
+  background: var(--ui-surface, #15171c);
+  border-color: var(--ui-border-strong);
+  box-shadow: 0 28px 72px -12px rgba(0, 0, 0, 0.72);
+}
+
+/* Standardized Header / Heading / Body / Footer Anatomy */
+.icedr-dialog-header {
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  gap: 14px;
+  justify-content: space-between;
+  margin: 0;
+  padding: 18px 24px 16px;
+}
+
+.icedr-dialog-heading {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 12px;
+  min-width: 0;
+}
+
+.icedr-dialog-heading-copy {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.directory-picker-title {
-  color: var(--dialog-color, var(--foreground));
+.icedr-dialog-header-badge {
+  align-items: center;
+  background: color-mix(in srgb, var(--ui-accent) 11%, var(--ui-surface));
+  border-radius: 9px;
+  color: var(--ui-accent-text);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 34px;
+  justify-content: center;
+  width: 34px;
+}
+
+.icedr-dialog-header-badge[data-tone="neutral"] {
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-secondary);
+}
+
+.icedr-dialog-header-badge[data-tone="warning"] {
+  background: color-mix(in srgb, var(--ui-warning) 14%, var(--ui-surface));
+  color: var(--ui-warning-text);
+}
+
+.icedr-dialog-header-badge[data-tone="danger"] {
+  background: color-mix(in srgb, var(--ui-danger) 12%, var(--ui-surface));
+  color: var(--ui-danger-text);
+}
+
+.icedr-dialog-header-badge[data-tone="success"] {
+  background: color-mix(in srgb, var(--ui-success) 13%, var(--ui-surface));
+  color: var(--ui-success-text);
+}
+
+.icedr-dialog-title {
+  color: var(--ui-text-primary);
   font-size: var(--text-ui-md);
   font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
   line-height: 1.35;
   margin: 0;
 }
 
-.directory-picker-current {
+.icedr-dialog-subtitle {
   color: var(--ui-text-tertiary);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-regular);
-  line-height: 1.4;
+  line-height: 1.45;
+  margin: 0;
 }
 
-.directory-picker-body {
+.icedr-dialog-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px;
+}
+
+.icedr-dialog-footer {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border-top: 1px solid var(--ui-border-subtle);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 14px 24px;
+}
+
+[data-theme="dark"] .icedr-dialog-footer {
+  background: color-mix(in srgb, var(--ui-canvas) 45%, var(--ui-surface));
+}
+
+.icedr-dialog-footer-split {
+  justify-content: space-between;
+}
+
+.icedr-dialog-footer-group {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* =========================================================================
+ * ARCHETYPE A: CONFIRMATION / ALERT DIALOG (Destructive & Warning Actions)
+ * ========================================================================= */
+.icedr-confirmation-dialog {
+  border-radius: 14px;
+  max-width: 452px;
+  width: 100%;
+}
+
+.icedr-confirmation-frame {
+  --confirmation-accent: var(--ui-danger);
+  --confirmation-icon-bg: color-mix(in srgb, var(--ui-danger) 11%, var(--ui-surface));
+  --confirmation-icon-fg: var(--ui-danger-text);
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.icedr-confirmation-frame[data-tone="warning"] {
+  --confirmation-accent: var(--ui-warning);
+  --confirmation-icon-bg: color-mix(in srgb, var(--ui-warning) 13%, var(--ui-surface));
+  --confirmation-icon-fg: var(--ui-warning-text);
+}
+
+.icedr-confirmation-main {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 280px;
-  padding: 16px 20px 20px;
+  padding: 24px 24px 20px;
 }
 
+.icedr-confirmation-header {
+  align-items: flex-start;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+}
+
+.icedr-confirmation-icon {
+  align-items: center;
+  background: var(--confirmation-icon-bg);
+  border-radius: 999px;
+  color: var(--confirmation-icon-fg);
+  display: inline-flex;
+  height: 40px;
+  justify-content: center;
+  width: 40px;
+}
+
+.icedr-confirmation-copy {
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.icedr-confirmation-header h2 {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.icedr-confirmation-header p {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.55;
+  margin: 6px 0 0;
+}
+
+.icedr-confirmation-supporting-content {
+  min-width: 0;
+  padding-left: 54px;
+}
+
+.icedr-confirmation-field {
+  display: grid;
+  gap: 6px;
+  padding-left: 54px;
+}
+
+.icedr-confirmation-field > span {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.45;
+}
+
+.icedr-confirmation-actions {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border-top: 1px solid var(--ui-border-subtle);
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px 24px;
+}
+
+[data-theme="dark"] .icedr-confirmation-actions {
+  background: color-mix(in srgb, var(--ui-canvas) 45%, var(--ui-surface));
+}
+
+/* Destructive Delete Item Preview List */
+.drive-delete-confirmation-preview {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drive-delete-confirmation-list {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 10px;
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 12px;
+}
+
+.drive-delete-confirmation-item {
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 34px;
+  padding: 4px 0;
+}
+
+.drive-delete-confirmation-item:last-child {
+  border-bottom: 0;
+}
+
+.drive-delete-confirmation-item > span:last-child {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.45;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drive-delete-confirmation-more,
+.drive-delete-confirmation-more-label {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.drive-delete-confirmation-more > summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+/* =========================================================================
+ * ARCHETYPE C: DIRECTORY PICKER DIALOG
+ * ========================================================================= */
 .directory-picker-tree {
-  background: var(--ui-surface);
+  background: var(--ui-surface-subtle);
   border: 1px solid var(--ui-border-default);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
-  max-height: 320px;
-  min-height: 200px;
+  max-height: 340px;
+  min-height: 220px;
   overflow-y: auto;
   padding: 6px;
 }
@@ -109,16 +402,17 @@
 
 .directory-picker-row {
   align-items: center;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   display: grid;
   gap: 4px;
   grid-template-columns: 28px minmax(0, 1fr);
   min-height: 36px;
   padding-inline: calc(4px + var(--directory-picker-depth, 0) * 16px) 8px;
+  transition: background-color 120ms var(--motion-ease);
 }
 
 .directory-picker-row:hover:not([data-disabled="true"]) {
-  background: var(--ui-surface-subtle);
+  background: var(--ui-surface-raised);
 }
 
 .directory-picker-row[data-active="true"] {
@@ -134,7 +428,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: 6px;
   color: var(--ui-text-tertiary);
   display: inline-flex;
   height: 28px;
@@ -152,8 +446,9 @@ button.directory-picker-toggle:hover {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   color: inherit;
+  cursor: pointer;
   display: flex;
   font-size: var(--text-ui-sm);
   font-weight: var(--font-weight-medium);
@@ -166,245 +461,56 @@ button.directory-picker-toggle:hover {
 }
 
 .directory-picker-toggle:focus-visible,
-.directory-picker-button:focus-visible,
-.directory-picker-cancel:focus-visible,
-.directory-picker-confirm:focus-visible {
+.directory-picker-button:focus-visible {
   outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
 }
 
-.directory-picker-actions {
-  border-top: 1px solid var(--dialog-border, var(--border));
+/* =========================================================================
+ * ARCHETYPE B/C: EXTERNAL SHARE AUTH & PREVIEW DIALOGS
+ * ========================================================================= */
+.icedr-external-share-auth-dialog {
+  max-width: 440px;
+  width: 100%;
+}
+
+.icedr-external-share-preview-dialog {
+  max-width: 980px;
+  width: min(980px, calc(100vw - 32px));
+}
+
+.icedr-dialog-stack {
   display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  padding-top: 14px;
-}
-
-.directory-picker-cancel {
-  align-items: center;
-  background: transparent;
-  border: 1px solid var(--dialog-border, var(--border));
-  border-radius: var(--radius-md);
-  color: inherit;
-  display: inline-flex;
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  gap: 7px;
-  min-height: 38px;
-  padding: 0 14px;
-}
-
-.directory-picker-cancel:hover {
-  background: var(--ui-surface-subtle);
-}
-
-.directory-picker-confirm {
-  align-items: center;
-  background: var(--ui-accent);
-  border: 1px solid var(--ui-accent-hover);
-  border-radius: var(--radius-md);
-  box-shadow: var(--ui-shadow-xs);
-  color: var(--ui-on-accent);
-  display: inline-flex;
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 16px;
-}
-
-.directory-picker-confirm:hover {
-  background: var(--ui-accent-hover);
-}
-.icedr-confirmation-frame {
-  --confirmation-accent: var(--ui-danger);
-  --confirmation-foreground: var(--ui-on-danger);
-
-  display: grid;
-  gap: 18px;
-  padding: 20px;
-}
-
-.icedr-confirmation-frame[data-tone="warning"] {
-  --confirmation-accent: var(--ui-warning);
-  --confirmation-foreground: var(--ui-on-warning);
-}
-
-.icedr-confirmation-header {
-  align-items: flex-start;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-
-.icedr-confirmation-icon {
-  align-items: center;
-  background: color-mix(in srgb, var(--confirmation-accent) 10%, var(--dialog-bg, var(--surface)));
-  border: 1px solid color-mix(in srgb, var(--confirmation-accent) 28%, var(--dialog-border, var(--border)));
-  border-radius: var(--radius-md);
-  color: var(--confirmation-accent);
-  display: inline-flex;
-  height: 38px;
-  justify-content: center;
-  width: 38px;
-}
-
-.icedr-confirmation-header h2 {
-  color: inherit;
-  font-size: var(--text-ui-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.35;
-  margin: 0;
-}
-
-.icedr-confirmation-header p {
-  color: var(--app-subtle, var(--ui-text-secondary));
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-regular);
-  line-height: 1.5;
-  margin: 5px 0 0;
-}
-
-.icedr-confirmation-supporting-content {
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
-}
-
-.drive-delete-confirmation-preview {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.drive-delete-confirmation-list {
-  display: grid;
-  gap: 0;
-  list-style: none;
-  margin: 0;
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 0;
-}
-
-.drive-delete-confirmation-item {
-  align-items: center;
-  border-bottom: 1px solid var(--dialog-border);
-  display: grid;
-  gap: 9px;
-  grid-template-columns: auto minmax(0, 1fr);
-  min-height: 36px;
-  padding: 5px 2px;
-}
-
-.drive-delete-confirmation-item > span:last-child {
-  color: inherit;
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.5;
-}
-
-.drive-delete-confirmation-more {
-  color: var(--app-subtle, var(--ui-text-tertiary));
-  font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
-}
-
-.drive-delete-confirmation-more > summary {
-  cursor: pointer;
-  padding: 4px 2px;
-}
-
-.drive-delete-confirmation-more[open] > summary {
-  margin-bottom: 4px;
-}
-
-.drive-delete-confirmation-more-label {
-  color: var(--app-subtle, var(--ui-text-tertiary));
-  font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
-  margin: 0;
-  padding: 4px 2px;
-  line-height: 1.5;
-}
-
-.icedr-confirmation-field {
-  display: grid;
-  gap: 7px;
-}
-
-.icedr-confirmation-field > span {
-  color: var(--app-subtle, var(--ui-text-tertiary));
-  font-size: var(--text-ui-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
-}
-
-.icedr-confirmation-actions {
-  border-top: 1px solid var(--dialog-border);
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  padding-top: 14px;
-}
-
-.icedr-confirmation-actions button {
-  align-items: center;
-  background: transparent;
-  border: 1px solid var(--dialog-border);
-  border-radius: var(--radius-md);
-  color: inherit;
-  display: inline-flex;
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-semibold);
-  gap: 7px;
-  min-height: 38px;
-  padding: 0 14px;
-  line-height: 1.5;
-}
-
-.icedr-confirmation-actions button:focus-visible {
-  outline: 2px solid var(--ui-focus-outline);
-  outline-offset: 2px;
-}
-
-.icedr-confirmation-actions button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ui-text-tertiary) 8%, transparent);
-}
-
-.icedr-confirmation-actions button[data-tone="danger"] {
-  background: var(--ui-danger-solid, #dc2626);
-  border-color: var(--ui-danger-solid, #dc2626);
-  color: var(--ui-on-danger, #ffffff);
-}
-
-.icedr-confirmation-actions button[data-tone="warning"] {
-  background: var(--confirmation-accent);
-  border-color: var(--confirmation-accent);
-  color: var(--confirmation-foreground);
-}
-
-.icedr-confirmation-actions button[data-tone="danger"]:hover:not(:disabled) {
-  background: var(--ui-danger-solid-hover, #b91c1c);
-  border-color: var(--ui-danger-solid-hover, #b91c1c);
-}
-
-.icedr-confirmation-actions button[data-tone="warning"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--confirmation-accent) 88%, #000000);
-}
-
-.icedr-confirmation-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 @media (max-width: 520px) {
-  .icedr-confirmation-frame {
-    padding: 17px;
+  .icedr-dialog-container {
+    padding: 12px;
+  }
+
+  .icedr-dialog-header {
+    padding: 16px 18px 14px;
+  }
+
+  .icedr-dialog-body {
+    padding: 16px 18px;
+  }
+
+  .icedr-dialog-footer,
+  .icedr-confirmation-actions {
+    padding: 12px 18px;
+  }
+
+  .icedr-confirmation-main {
+    padding: 18px;
+  }
+
+  .icedr-confirmation-supporting-content,
+  .icedr-confirmation-field {
+    padding-left: 0;
   }
 
   .icedr-confirmation-actions {
@@ -412,7 +518,7 @@ button.directory-picker-toggle:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .icedr-confirmation-actions button {
-    justify-content: center;
+  .icedr-confirmation-actions > * {
+    width: 100%;
   }
 }

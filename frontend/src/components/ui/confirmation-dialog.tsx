@@ -72,55 +72,73 @@ export function ConfirmationDialog({
       size="sm"
     >
       <div className="icedr-confirmation-frame" data-tone={tone}>
-        <header className="icedr-confirmation-header">
-          <span className="icedr-confirmation-icon" aria-hidden="true">
-            <LocalIcon name="exclamation" size={18} />
-          </span>
-          <div>
-            <h2 id={titleId}>{title}</h2>
-            <p id={descriptionId}>{description}</p>
-          </div>
-          <ToolButton
-            disabled={isPending}
-            label={t("actions.close")}
-            palette={palette}
-            onClick={closeDialog}
-          >
-            <LocalIcon name="cross" size={16} />
-          </ToolButton>
-        </header>
-
-        {supportingContent ? (
-          <div className="icedr-confirmation-supporting-content">
-            {supportingContent}
-          </div>
-        ) : null}
-
-        {confirmationValue ? (
-          <label className="icedr-confirmation-field">
-            <span>{t("admin.confirmName", { name: confirmationValue })}</span>
-            <AppInput
-              autoComplete="off"
-              autoFocus
+        <div className="icedr-confirmation-main">
+          <header className="icedr-confirmation-header">
+            <span className="icedr-confirmation-icon" aria-hidden="true">
+              <LocalIcon name="exclamation" size={18} />
+            </span>
+            <div className="icedr-confirmation-copy">
+              <h2 id={titleId}>{title}</h2>
+              <p id={descriptionId}>{description}</p>
+            </div>
+            <ToolButton
+              disabled={isPending}
+              label={t("actions.close")}
               palette={palette}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </label>
-        ) : null}
+              size="sm"
+              visual="quiet"
+              onClick={closeDialog}
+            >
+              <LocalIcon name="cross" size={16} />
+            </ToolButton>
+          </header>
+
+          {supportingContent ? (
+            <div className="icedr-confirmation-supporting-content">
+              {supportingContent}
+            </div>
+          ) : null}
+
+          {confirmationValue ? (
+            <label className="icedr-confirmation-field">
+              <span>{t("admin.confirmName", { name: confirmationValue })}</span>
+              <AppInput
+                autoComplete="off"
+                autoFocus
+                palette={palette}
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+              />
+            </label>
+          ) : null}
+        </div>
 
         <footer className="icedr-confirmation-actions">
-          <button disabled={isPending} onClick={closeDialog} type="button">
-            <span>{t("actions.cancel")}</span>
+          <button
+            autoFocus={!requiresConfirmation}
+            className="icedr-btn"
+            data-labeled="true"
+            data-size="md"
+            data-tone="neutral"
+            data-visual="surface"
+            disabled={isPending}
+            onClick={closeDialog}
+            type="button"
+          >
+            <span className="icedr-btn-label">{t("actions.cancel")}</span>
           </button>
           <button
+            className="icedr-btn"
+            data-labeled="true"
+            data-size="md"
             data-tone={tone}
+            data-visual="solid"
             disabled={!confirmed || isPending}
             onClick={confirmAction}
             type="button"
           >
             <LocalIcon name={icon ?? (tone === "danger" ? "trash" : "exclamation")} size={15} />
-            <span>{confirmLabel}</span>
+            <span className="icedr-btn-label">{confirmLabel}</span>
           </button>
         </footer>
       </div>

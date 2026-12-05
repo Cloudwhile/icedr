@@ -11,6 +11,10 @@ vi.mock("@/i18n/react", () => ({
 }));
 
 vi.mock("./app-dialog-shell", () => ({
+  AppDialogBody: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AppDialogFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
+  AppDialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
+  AppDialogHeaderBadge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   AppDialogShell: ({
     children,
     open,
@@ -18,6 +22,7 @@ vi.mock("./app-dialog-shell", () => ({
     children: ReactNode;
     open: boolean;
   }) => (open ? <div>{children}</div> : null),
+  AppDialogTitle: ({ children, id }: { children: ReactNode; id?: string }) => <h2 id={id}>{children}</h2>,
 }));
 
 vi.mock("./app-icon", () => ({

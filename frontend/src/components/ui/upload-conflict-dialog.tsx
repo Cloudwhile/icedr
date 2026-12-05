@@ -1,7 +1,14 @@
 "use client";
 
 import { useId, type CSSProperties } from "react";
-import { AppDialogShell } from "./app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogFooter,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
 import { useTranslations } from "@/i18n/react";
@@ -55,7 +62,7 @@ export function UploadConflictDialog({
     <AppDialogShell
       aria-describedby={discardConfirmation ? descriptionId : undefined}
       aria-labelledby={titleId}
-      className="icedr-upload-conflict-dialog"
+      className={discardConfirmation ? "icedr-confirmation-dialog" : "icedr-upload-conflict-dialog"}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           if (discardConfirmation) discardConfirmation.onCancel();
@@ -65,7 +72,7 @@ export function UploadConflictDialog({
       open={open}
       palette={palette}
       role={discardConfirmation ? "alertdialog" : "dialog"}
-      size="md"
+      size={discardConfirmation ? "sm" : "md"}
       style={{
         "--upload-conflict-border": palette.hairline,
         "--upload-conflict-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
@@ -75,66 +82,116 @@ export function UploadConflictDialog({
     >
       {discardConfirmation ? (
         <div className="icedr-confirmation-frame" data-tone="warning">
-          <header className="icedr-confirmation-header">
-            <span className="icedr-confirmation-icon" aria-hidden="true">
-              <LocalIcon name="exclamation" size={18} />
-            </span>
-            <div>
-              <h2 id={titleId}>{discardConfirmation.title}</h2>
-              <p id={descriptionId}>{discardConfirmation.description}</p>
-            </div>
-            <ToolButton
-              label={t("actions.close")}
-              palette={palette}
-              onClick={discardConfirmation.onCancel}
-            >
-              <LocalIcon name="cross" size={16} />
-            </ToolButton>
-          </header>
+          <div className="icedr-confirmation-main">
+            <header className="icedr-confirmation-header">
+              <span className="icedr-confirmation-icon" aria-hidden="true">
+                <LocalIcon name="exclamation" size={18} />
+              </span>
+              <div className="icedr-confirmation-copy">
+                <h2 id={titleId}>{discardConfirmation.title}</h2>
+                <p id={descriptionId}>{discardConfirmation.description}</p>
+              </div>
+              <ToolButton
+                label={t("actions.close")}
+                palette={palette}
+                size="sm"
+                visual="quiet"
+                onClick={discardConfirmation.onCancel}
+              >
+                <LocalIcon name="cross" size={16} />
+              </ToolButton>
+            </header>
+          </div>
           <footer className="icedr-confirmation-actions">
-            <button onClick={discardConfirmation.onCancel} type="button">
-              <span>{t("actions.cancel")}</span>
+            <button
+              autoFocus
+              className="icedr-btn"
+              data-labeled="true"
+              data-size="md"
+              data-tone="neutral"
+              data-visual="surface"
+              onClick={discardConfirmation.onCancel}
+              type="button"
+            >
+              <span className="icedr-btn-label">{t("actions.cancel")}</span>
             </button>
-            <button data-tone="warning" onClick={discardConfirmation.onConfirm} type="button">
+            <button
+              className="icedr-btn"
+              data-labeled="true"
+              data-size="md"
+              data-tone="warning"
+              data-visual="solid"
+              onClick={discardConfirmation.onConfirm}
+              type="button"
+            >
               <LocalIcon name="exclamation" size={15} />
-              <span>{discardConfirmation.confirmLabel}</span>
+              <span className="icedr-btn-label">{discardConfirmation.confirmLabel}</span>
             </button>
           </footer>
         </div>
-      ) : <div className="icedr-upload-conflict-frame">
-        <header className="icedr-upload-conflict-header">
-          <div className="icedr-upload-conflict-title">
-            <LocalIcon name="upload" size={18} color={palette.primaryText ?? palette.primaryHover} />
-            <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("upload.conflictTitle", { count: conflictCount })}</h2>
-          </div>
-          <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
-        </header>
+      ) : (
+        <>
+          <AppDialogHeader>
+            <div className="icedr-dialog-heading">
+              <AppDialogHeaderBadge tone="warning">
+                <LocalIcon name="upload" size={17} />
+              </AppDialogHeaderBadge>
+              <div className="icedr-dialog-heading-copy">
+                <AppDialogTitle id={titleId}>
+                  {t("upload.conflictTitle", { count: conflictCount })}
+                </AppDialogTitle>
+                <span className="icedr-dialog-subtitle">{t("upload.conflictFiles")}</span>
+              </div>
+            </div>
+            <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+              <LocalIcon name="cross" size={16} />
+            </ToolButton>
+          </AppDialogHeader>
 
-        <div className="icedr-upload-conflict-files" role="group" aria-label={t("upload.conflictFiles")}>
-          {visibleNames.map((name) => (
-            <span className="icedr-truncate" key={name}>{name}</span>
-          ))}
-          {hiddenCount > 0 ? <span>{t("upload.conflictMore", { count: hiddenCount })}</span> : null}
-        </div>
+          <AppDialogBody>
+            <div className="icedr-upload-conflict-files" role="group" aria-label={t("upload.conflictFiles")}>
+              {visibleNames.map((name) => (
+                <div className="icedr-upload-conflict-file-row" key={name}>
+                  <LocalIcon name="file" size={14} />
+                  <span className="icedr-truncate">{name}</span>
+                </div>
+              ))}
+              {hiddenCount > 0 ? (
+                <span className="icedr-upload-conflict-more">
+                  {t("upload.conflictMore", { count: hiddenCount })}
+                </span>
+              ) : null}
+            </div>
 
-        <div className="icedr-upload-conflict-options">
-          {conflictOptions.map((option) => (
-            <button
-              className="icedr-upload-conflict-option"
-              data-recommended={option.recommended ? "true" : undefined}
-              data-tone={option.tone}
-              key={option.key}
-              onClick={() => onSelect(option.key)}
-              type="button"
-            >
-              <LocalIcon name={option.icon} size={17} />
-              <span>{t(`upload.conflict.${option.key}`)}</span>
-            </button>
-          ))}
-        </div>
-      </div>}
+            <div className="icedr-upload-conflict-options">
+              {conflictOptions.map((option) => (
+                <button
+                  className="icedr-upload-conflict-option"
+                  data-recommended={option.recommended ? "true" : undefined}
+                  data-tone={option.tone}
+                  key={option.key}
+                  onClick={() => onSelect(option.key)}
+                  type="button"
+                >
+                  <LocalIcon name={option.icon} size={16} />
+                  <span>{t(`upload.conflict.${option.key}`)}</span>
+                </button>
+              ))}
+            </div>
+          </AppDialogBody>
+
+          <AppDialogFooter>
+            <ToolButton
+              label={t("actions.cancel")}
+              onClick={onClose}
+              palette={palette}
+              showLabel
+              size="md"
+              visual="surface"
+            />
+          </AppDialogFooter>
+        </>
+      )}
     </AppDialogShell>
   );
 }

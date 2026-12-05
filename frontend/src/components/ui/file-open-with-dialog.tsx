@@ -1,7 +1,14 @@
 "use client";
 
 import { useId, useState, type CSSProperties } from "react";
-import { AppDialogShell } from "./app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogFooter,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "./app-dialog-shell";
 import { LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
 import { useTranslations } from "@/i18n/react";
@@ -62,21 +69,22 @@ export function FileOpenWithDialog({
         "--open-with-text": palette.ink,
       } as CSSProperties}
     >
-      <div className="icedr-open-with-frame">
-        <header className="icedr-open-with-header">
-          <div className="icedr-open-with-title">
-            <LocalIcon name="visible" size={18} color={palette.primaryText ?? palette.primaryHover} />
-            <h2 id={titleId} style={{ fontSize: "inherit", fontWeight: "inherit", margin: 0 }}>{t("preview.openWith")}</h2>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="visible" size={17} />
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
+            <AppDialogTitle id={titleId}>{t("preview.openWith")}</AppDialogTitle>
+            <span className="icedr-dialog-subtitle icedr-truncate">{item?.name ?? "--"}</span>
           </div>
-          <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
-            <LocalIcon name="cross" size={17} />
-          </ToolButton>
-        </header>
-
-        <div className="icedr-open-with-file">
-          <span className="icedr-truncate">{item?.name ?? "--"}</span>
         </div>
+        <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+          <LocalIcon name="cross" size={16} />
+        </ToolButton>
+      </AppDialogHeader>
 
+      <AppDialogBody>
         <div
           className="icedr-open-with-list"
           role="radiogroup"
@@ -117,24 +125,49 @@ export function FileOpenWithDialog({
               aria-checked={selectedValue === option.value}
               tabIndex={selectedValue === option.value ? 0 : -1}
             >
-              <LocalIcon name={option.icon} size={18} />
-              <span>{t(option.labelKey)}</span>
-              {selectedValue === option.value ? <LocalIcon name="tick" size={16} /> : null}
+              <span className="icedr-open-with-choice-icon" aria-hidden="true">
+                <LocalIcon name={option.icon} size={17} />
+              </span>
+              <span className="icedr-truncate">{t(option.labelKey)}</span>
+              {selectedValue === option.value ? (
+                <span className="icedr-open-with-choice-check" aria-hidden="true">
+                  <LocalIcon name="tick" size={14} />
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
+      </AppDialogBody>
 
-        <div className="icedr-open-with-actions">
-          <button type="button" className="icedr-open-with-action" onClick={() => confirmSelection(false)} disabled={!selectedOption}>
-            <LocalIcon name="visible" size={16} />
-            <span>{t("preview.openOnce")}</span>
-          </button>
-          <button type="button" className="icedr-open-with-action" data-primary="true" onClick={() => confirmSelection(true)} disabled={!selectedOption}>
-            <LocalIcon name="tick" size={16} />
-            <span>{t("preview.openAlways")}</span>
-          </button>
-        </div>
-      </div>
+      <AppDialogFooter>
+        <button
+          type="button"
+          className="icedr-btn"
+          data-labeled="true"
+          data-size="md"
+          data-tone="neutral"
+          data-visual="surface"
+          onClick={() => confirmSelection(false)}
+          disabled={!selectedOption}
+        >
+          <LocalIcon name="visible" size={15} />
+          <span className="icedr-btn-label">{t("preview.openOnce")}</span>
+        </button>
+        <button
+          type="button"
+          className="icedr-btn"
+          data-labeled="true"
+          data-primary="true"
+          data-size="md"
+          data-tone="accent"
+          data-visual="solid"
+          onClick={() => confirmSelection(true)}
+          disabled={!selectedOption}
+        >
+          <LocalIcon name="tick" size={15} />
+          <span className="icedr-btn-label">{t("preview.openAlways")}</span>
+        </button>
+      </AppDialogFooter>
     </AppDialogShell>
   );
 }

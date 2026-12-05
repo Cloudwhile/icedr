@@ -315,42 +315,28 @@
   padding: 10px 15px;
 }
 
-.drive-passkey-dialog [data-slot="modal-header"],
-.drive-passkey-dialog-heading {
-  align-items: center;
-  display: flex;
-}
-
-.drive-passkey-dialog [data-slot="modal-header"] {
-  flex-direction: row;
-  gap: 12px;
-  justify-content: space-between;
-}
-
-.drive-passkey-dialog-heading {
-  gap: 9px;
-  min-width: 0;
-}
-
-.drive-passkey-dialog-heading svg {
-  color: var(--ui-accent);
-  flex: 0 0 auto;
+.drive-passkey-dialog {
+  max-width: 440px;
+  width: 100%;
 }
 
 .drive-passkey-name-field {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .drive-passkey-name-field > span {
   color: var(--ui-text-secondary);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
-.drive-passkey-dialog [data-slot="modal-footer"] {
-  justify-content: flex-end;
+.drive-passkey-dialog-copy {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-sm);
+  line-height: 1.55;
+  margin: 0;
 }
 
 @keyframes drive-passkey-loading {
