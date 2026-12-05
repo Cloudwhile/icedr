@@ -77,8 +77,8 @@ export function AuthPrimaryButton({
   const buttonDisabled = disabled || isDisabled || busy;
   const secondary = variant === "secondary";
   return <button type={type} disabled={buttonDisabled} aria-busy={busy} data-busy={busy ? "true" : undefined} data-disabled={buttonDisabled ? "true" : undefined} data-variant={variant} className="icedr-auth-primary-button" onClick={onClick ?? onPress} style={{
-    "--auth-primary-bg": secondary ? palette.surface1 : `linear-gradient(180deg, ${palette.primary} 0%, ${palette.primaryHover} 100%)`,
-    "--auth-primary-border": secondary ? palette.hairlineStrong : palette.primaryHover,
+    "--auth-primary-bg": secondary ? palette.surface1 : palette.primary,
+    "--auth-primary-border": secondary ? palette.hairlineStrong : "transparent",
     "--auth-primary-focus": palette.focusOutline ?? palette.primary,
     "--auth-primary-hover": secondary ? palette.surface2 : palette.primaryHover,
     "--auth-primary-text": secondary ? palette.ink : palette.onPrimary

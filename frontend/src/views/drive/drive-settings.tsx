@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "@/compat/navigation";
 import { AppInput } from "@/components/ui/app-input";
 import { AppSelect } from "@/components/ui/app-select";
 import { AvatarCropDialog } from "@/components/ui/avatar-crop-dialog";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { AppUserAvatar } from "@/components/ui/app-user-avatar";
 import { showAppToast } from "@/components/ui/app-toast-store";
 import { PasskeyManager } from "@/components/security/passkey-manager";
@@ -51,8 +52,8 @@ export type DriveSettingsWorkspaceProps = {
 
 const settingsTabs: UserSettingsNavigationItem[] = [
   { icon: <LocalIcon name="user_avatar" size={15} />, id: "profile", labelKey: "settings.accountSettings" },
-  { icon: <LocalIcon name="lock_keyhole" size={15} />, id: "security", labelKey: "settings.securitySettings" },
-  { icon: <LocalIcon name="settings" size={15} />, id: "preferences", labelKey: "settings.preferences" },
+  { icon: <LocalIcon name="shield" size={15} />, id: "security", labelKey: "settings.securitySettings" },
+  { icon: <LocalIcon name="slider" size={15} />, id: "preferences", labelKey: "settings.preferences" },
   { icon: <LocalIcon name="storage" size={15} />, id: "storage", labelKey: "settings.storageSpace" },
 ];
 
@@ -224,6 +225,7 @@ function UserProfileSettings({
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [cropSource, setCropSource] = useState<string | null>(null);
   const [avatarSaving, setAvatarSaving] = useState(false);
+  const [confirmClearAvatarOpen, setConfirmClearAvatarOpen] = useState(false);
   const [displayNameDraft, setDisplayNameDraft] = useState(currentUser?.displayName ?? "");
   const [profileSaving, setProfileSaving] = useState(false);
   const [emailVerificationAvailable, setEmailVerificationAvailable] = useState(false);
@@ -478,7 +480,7 @@ function UserProfileSettings({
                 <ToolButton showLabel disabled={!currentUser} isPending={avatarSaving} label={t("settings.avatarChoose")} palette={palette} onClick={() => avatarInputRef.current?.click()} visual="surface">
                   <LocalIcon name="upload" size={17} />
                 </ToolButton>
-                <ToolButton showLabel disabled={!currentUser?.avatarUrl || avatarSaving} label={t("settings.avatarRemove")} palette={palette} onClick={clearAvatar} tone="neutral" visual="surface">
+                <ToolButton showLabel disabled={!currentUser?.avatarUrl || avatarSaving} label={t("settings.avatarRemove")} palette={palette} onClick={() => setConfirmClearAvatarOpen(true)} tone="danger" visual="surface">
                   <LocalIcon name="trash" size={16} />
                 </ToolButton>
               </div>
@@ -489,7 +491,7 @@ function UserProfileSettings({
           <section className="drive-settings-side-panel drive-settings-account-panel">
             <SettingsPanelHeader icon="logout" title={t("settings.accountOperations")} />
             <div className="drive-settings-account-actions">
-              <ToolButton showLabel label={t("auth.logout")} palette={palette} onClick={onLogout} tone="neutral" visual="surface">
+              <ToolButton showLabel label={t("auth.logout")} palette={palette} onClick={onLogout} tone="danger" visual="surface">
                 <LocalIcon name="logout" size={17} />
               </ToolButton>
               <span>{t("settings.accountActionHint")}</span>
@@ -498,6 +500,21 @@ function UserProfileSettings({
         </aside>
       </div>
       <AvatarCropDialog key={cropSource ?? "avatar-crop"} imageSrc={cropSource} onClose={() => setCropSource(null)} onConfirm={saveAvatar} open={Boolean(cropSource)} palette={palette} />
+      <ConfirmationDialog
+        confirmLabel={t("settings.avatarRemove")}
+        description={t("settings.avatarRemoveConfirmDescription")}
+        icon="trash"
+        isPending={avatarSaving}
+        onClose={() => setConfirmClearAvatarOpen(false)}
+        onConfirm={() => {
+          setConfirmClearAvatarOpen(false);
+          clearAvatar();
+        }}
+        open={confirmClearAvatarOpen}
+        palette={palette}
+        title={t("settings.avatarRemoveConfirmTitle")}
+        tone="danger"
+      />
     </>
   );
 }
@@ -542,7 +559,7 @@ function PreferenceSettings({
 
   return (
     <section className="drive-settings-section" aria-label={t("settings.languageRegion")}>
-      <SettingsSectionHeader icon="settings" title={t("settings.languageRegion")} />
+      <SettingsSectionHeader icon="slider" title={t("settings.languageRegion")} />
       <div className="drive-settings-preference-grid">
         <SettingsSelectRow
           disabled={preferencePending}
@@ -636,11 +653,14 @@ function StorageSettingsPanel({
 
   return (
     <section className="drive-settings-section" aria-label={t("settings.storageSpace")}>
-      <div className="drive-settings-storage-row">
-        <div>
-          <span className="drive-settings-label">{t("settings.storageSpace")}</span>
+      <SettingsSectionHeader
+        icon="storage"
+        title={t("app.storageUsage")}
+        trailing={
           <span className="drive-settings-value">{usageLabel}</span>
-        </div>
+        }
+      />
+      <div className="drive-settings-storage-row">
         <div className="drive-settings-storage-track" aria-hidden="true">
           <span
             style={{
@@ -713,7 +733,7 @@ function SettingsSectionHeader({
   title,
   trailing,
 }: {
-  icon: "file" | "lock" | "lock_keyhole" | "logout" | "settings" | "storage" | "user_avatar";
+  icon: "file" | "lock" | "lock_keyhole" | "logout" | "settings" | "slider" | "storage" | "user_avatar";
   title: string;
   trailing?: ReactNode;
 }) {

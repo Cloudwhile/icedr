@@ -16,6 +16,7 @@ vi.mock("@/i18n/react", () => ({
 }));
 
 vi.mock("@/components/ui/app-dialog-shell", () => ({
+  AppDialogHeaderBadge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   AppDialogShell: ({ children, className }: { children: ReactNode; className?: string }) => (
     <div className={className} role="dialog">
       {children}

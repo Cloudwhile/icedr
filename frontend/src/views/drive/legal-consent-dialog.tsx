@@ -1,7 +1,13 @@
 "use client";
 
-import { Modal } from "@heroui/react";
-import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogFooter,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "@/components/ui/app-dialog-shell";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Locale, Palette } from "@/features/file/model";
 import {
@@ -13,7 +19,8 @@ import { useTranslations } from "@/i18n/react";
 import { ProgressMeter } from "@/components/ui/progress-meter";
 import { AuthPrimaryButton } from "./auth-form-primitives";
 import { LocalIcon, ToolButton } from "./drive-primitives";
-import { LegalDocumentColumns } from "./legal-page";
+import { persistLocale } from "./drive-shell";
+import { LegalDocumentArticle } from "./legal-page";
 import "./styles/legal-consent.css";
 
 const legalPages: LegalDocumentKey[] = ["terms", "privacy"];
@@ -47,7 +54,7 @@ export function LegalConsentDialog({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activePage = legalPages[pageIndex];
   const allRead = readState.terms && readState.privacy;
-  const completedPages = legalPages.filter(page => readState[page]).length;
+  const completedPages = legalPages.filter((page) => readState[page]).length;
   const completionValue = (completedPages / legalPages.length) * 100;
   const legalLanguage = getLegalTextLocale(locale);
   const activePageLabel = t(getLegalDocumentLabelKey(activePage, legalLanguage));
@@ -56,11 +63,10 @@ export function LegalConsentDialog({
   const markReadIfAtBottom = useCallback(() => {
     const node = scrollRef.current;
     if (!node) return;
-    if (node.scrollTop + node.clientHeight >= node.scrollHeight - 16) {
-      setReadState(current => ({
-        ...current,
-        [activePage]: true,
-      }));
+    if (node.scrollTop + node.clientHeight >= node.scrollHeight - 20) {
+      setReadState((current) =>
+        current[activePage] ? current : { ...current, [activePage]: true },
+      );
     }
   }, [activePage]);
 
@@ -71,6 +77,13 @@ export function LegalConsentDialog({
       markReadIfAtBottom();
     });
   }, [activePage, markReadIfAtBottom, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.requestAnimationFrame(() => {
+      markReadIfAtBottom();
+    });
+  }, [legalLanguage, markReadIfAtBottom, open]);
 
   const canDismiss = dismissable && !busy;
 
@@ -84,10 +97,9 @@ export function LegalConsentDialog({
     onClose();
   };
 
-  const movePage = (direction: -1 | 1) => {
-    setPageIndex(
-      value => (value + direction + legalPages.length) % legalPages.length,
-    );
+  const selectLanguage = (nextLanguage: "zh" | "en") => {
+    if (legalLanguage === nextLanguage) return;
+    persistLocale(nextLanguage);
   };
 
   return (
@@ -97,51 +109,88 @@ export function LegalConsentDialog({
       isDismissable={canDismiss}
       isKeyboardDismissDisabled={!canDismiss}
       open={open}
-      onOpenChange={nextOpen => !nextOpen && canDismiss && closeDialog()}
+      onOpenChange={(nextOpen) => !nextOpen && canDismiss && closeDialog()}
       palette={palette}
       size="lg"
     >
-      <Modal.Header>
-        <div className="icedr-legal-consent-heading">
-          <LocalIcon
-            name="document"
-            size={18}
-            color={palette.primaryText ?? palette.primaryHover}
-          />
-          <div>
-            <Modal.Heading id={headingId}>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="shield" size={17} />
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
+            <AppDialogTitle id={headingId}>
               {t("legal.consent.title")}
-            </Modal.Heading>
-            <p>{t("legal.consent.subtitle")}</p>
+            </AppDialogTitle>
+            <p className="icedr-dialog-subtitle">{t("legal.consent.subtitle")}</p>
           </div>
         </div>
-        {canDismiss ? (
-          <ToolButton
-            label={t("app.close")}
-            palette={palette}
-            onClick={closeDialog}
-            size="sm"
+        <div className="icedr-legal-consent-header-actions">
+          <div
+            aria-label={t("app.language")}
+            className="icedr-legal-lang-switch"
+            role="group"
           >
-            <LocalIcon name="cross" size={16} />
-          </ToolButton>
-        ) : null}
-      </Modal.Header>
-      <Modal.Body>
+            <button
+              aria-pressed={legalLanguage === "zh"}
+              className="icedr-legal-lang-btn"
+              data-active={legalLanguage === "zh" ? "true" : undefined}
+              onClick={() => selectLanguage("zh")}
+              type="button"
+            >
+              中文
+            </button>
+            <button
+              aria-pressed={legalLanguage === "en"}
+              className="icedr-legal-lang-btn"
+              data-active={legalLanguage === "en" ? "true" : undefined}
+              onClick={() => selectLanguage("en")}
+              type="button"
+            >
+              English
+            </button>
+          </div>
+          {canDismiss ? (
+            <ToolButton
+              label={t("app.close")}
+              palette={palette}
+              onClick={closeDialog}
+              size="sm"
+              visual="quiet"
+            >
+              <LocalIcon name="cross" size={16} />
+            </ToolButton>
+          ) : null}
+        </div>
+      </AppDialogHeader>
+      <AppDialogBody className="icedr-legal-consent-body">
         <div className="icedr-legal-consent-navigation">
-          <ToolButton
-            className="icedr-legal-consent-prev"
-            label={t("legal.consent.previous")}
-            palette={palette}
-            onClick={() => movePage(-1)}
-            showLabel
-            size="sm"
-            visual="surface"
-          >
-            <LocalIcon name="arrow_left" size={15} />
-          </ToolButton>
+          <div className="icedr-legal-step-tabs" role="tablist">
+            {legalPages.map((docKey, idx) => {
+              const label = t(getLegalDocumentLabelKey(docKey, legalLanguage));
+              const isCurrent = idx === pageIndex;
+              const isDone = readState[docKey];
+              return (
+                <button
+                  aria-selected={isCurrent}
+                  className="icedr-legal-step-tab"
+                  data-active={isCurrent ? "true" : undefined}
+                  data-done={isDone ? "true" : undefined}
+                  key={docKey}
+                  onClick={() => setPageIndex(idx)}
+                  role="tab"
+                  type="button"
+                >
+                  <span className="icedr-legal-step-badge">
+                    {isDone ? <LocalIcon name="tick" size={12} /> : idx + 1}
+                  </span>
+                  <span className="icedr-truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="icedr-legal-consent-progress">
             <div className="icedr-legal-consent-progress-meta">
-              <strong>{activePageLabel}</strong>
               <span
                 style={{
                   color: readState[activePage]
@@ -156,24 +205,11 @@ export function LegalConsentDialog({
             </div>
             <ProgressMeter
               ariaLabel={activePageLabel}
-              color={
-                readState[activePage] ? palette.success : palette.primaryHover
-              }
+              color={readState[activePage] ? palette.success : palette.primary}
               palette={palette}
               value={completionValue}
             />
           </div>
-          <ToolButton
-            className="icedr-legal-consent-next"
-            label={t("legal.consent.next")}
-            palette={palette}
-            onClick={() => movePage(1)}
-            showLabel
-            size="sm"
-            visual="surface"
-          >
-            <LocalIcon name="arrow_right" size={15} />
-          </ToolButton>
         </div>
         <div
           aria-label={activePageLabel}
@@ -183,10 +219,14 @@ export function LegalConsentDialog({
           role="region"
           tabIndex={0}
         >
-          <LegalDocumentColumns documentKey={activePage} palette={palette} />
+          <LegalDocumentArticle
+            documentKey={activePage}
+            language={legalLanguage}
+            palette={palette}
+          />
         </div>
-      </Modal.Body>
-      <Modal.Footer>
+      </AppDialogBody>
+      <AppDialogFooter className="icedr-legal-consent-footer">
         <div
           className="icedr-legal-consent-status"
           style={{ color: allRead ? successTextColor : palette.subtle }}
@@ -194,16 +234,31 @@ export function LegalConsentDialog({
           <LocalIcon name={allRead ? "tick" : "info"} size={15} />
           <p>{allRead ? t("legal.consent.ready") : t("legal.consent.pending")}</p>
         </div>
-        <AuthPrimaryButton
-          busy={busy}
-          disabled={!allRead || busy}
-          icon="tick"
-          palette={palette}
-          onClick={onAccept}
-        >
-          {t("legal.consent.accept")}
-        </AuthPrimaryButton>
-      </Modal.Footer>
+        <div className="icedr-legal-consent-footer-actions">
+          {pageIndex === 0 && !readState.privacy ? (
+            <ToolButton
+              className="icedr-legal-consent-next"
+              label={t("legal.consent.next")}
+              onClick={() => setPageIndex(1)}
+              palette={palette}
+              showLabel
+              size="md"
+              visual="surface"
+            >
+              <LocalIcon name="arrow_right" size={15} />
+            </ToolButton>
+          ) : null}
+          <AuthPrimaryButton
+            busy={busy}
+            disabled={!allRead || busy}
+            icon="tick"
+            palette={palette}
+            onClick={onAccept}
+          >
+            {t("legal.consent.accept")}
+          </AuthPrimaryButton>
+        </div>
+      </AppDialogFooter>
     </AppDialogShell>
   );
 }

@@ -50,6 +50,7 @@ import {
   useSetupAccess,
 } from "@/features/setup/use-setup-access";
 import { ActionButton } from "@/components/ui/action-button";
+import { LocaleToggle } from "@/components/ui/locale-toggle";
 import { AuthField, AuthInput, AuthStatusNotice, type AuthNoticeStatus } from "./auth-form-primitives";
 import { LocalizedDriveShell, ThemeActions } from "./drive-shell";
 import { LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
@@ -620,6 +621,7 @@ function SetupPage({
           {setupAccess.phase === "authorized" ? <ToolButton showLabel label={t("setup.accessLock")} onClick={() => setupAccess.clearAccess()} palette={palette} visual="surface">
               <LocalIcon name="lock" size={17} />
             </ToolButton> : null}
+          <LocaleToggle palette={palette} />
           <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
         </div>
       </header>
@@ -787,7 +789,7 @@ function SetupPage({
               }))} palette={palette} />
                     <SelectButton active={oauth.providerProfile === "icetowne-blog"} label={t("setup.providerIcetowneBlog")} onClick={applyIcetowneBlogOAuthPreset} palette={palette} />
                   </div>
-                  <StatusPill palette={palette} tone={oauth.providerMode === "compatibility" ? "risk" : "secure"} style={{
+                  <StatusPill palette={palette} tone={oauth.providerMode === "compatibility" ? "warning" : "secure"} style={{
               alignSelf: "flex-start"
                 }}>
                     {oauth.providerMode === "compatibility" ? t("setup.oauthCompatibilityMode") : t("setup.oauthStandardMode")}

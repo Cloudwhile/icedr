@@ -33,6 +33,7 @@ export function VisitorShareBrowser({
   goUp,
   locale,
   locked = false,
+  lockedHint,
   onDownloadItem,
   onOpenFolder,
   onPreviewItem,
@@ -53,6 +54,7 @@ export function VisitorShareBrowser({
   goUp: () => void;
   locale: Locale;
   locked?: boolean;
+  lockedHint?: string;
   onDownloadItem: (item: DriveItem) => void;
   onOpenFolder: (id: string | null) => void;
   onPreviewItem: (item: DriveItem) => void;
@@ -187,7 +189,11 @@ export function VisitorShareBrowser({
             )}
           </div>
         </div>
-        <StatusPill palette={palette}>{t("share.itemCountValue", { count: totalItems })}</StatusPill>
+        <StatusPill palette={palette} tone={locked && totalItems === 0 ? "neutral" : undefined}>
+          {locked && totalItems === 0
+            ? t("share.lockedContentSummary")
+            : t("share.itemCountValue", { count: totalItems })}
+        </StatusPill>
       </div>
 
       {locked ? (
@@ -196,7 +202,11 @@ export function VisitorShareBrowser({
             <LocalIcon name="lock" size={22} />
           </span>
           <h2>{t("share.lockedTitle")}</h2>
-          <p>{t("share.lockedHint", { count: totalItems })}</p>
+          <p>
+            {totalItems > 0
+              ? t("share.lockedHint", { count: totalItems })
+              : lockedHint ?? t("share.verificationHint")}
+          </p>
           {onUnlock ? (
             <ActionButton
               icon={<LocalIcon name="lock_keyhole" size={16} />}

@@ -4,6 +4,7 @@ import { I18nProvider, useTranslations } from "@/i18n/react";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { getIntlLocale, palettes, type LanguageOption, type Locale, type Palette, type ThemeMode, type ThemePreference } from "@/features/file/model";
 import { createUiThemeVariables } from "@/features/file/theme-tokens";
+import { SITE_SETTINGS_CHANGE_EVENT, syncSiteFavicon } from "@/features/brand/sync-site-favicon";
 import { getLocaleDocument, getMessagesWithOverrides, parseTslnLocale } from "@/i18n/messages";
 import { defaultPublicSiteSettings, fetchPublicSiteSettings, fetchPublicTranslationSettings, type PublicSiteSettings } from "@/lib/drive-api";
 import { safeGetLocalStorage, safeRemoveLocalStorage, safeSetLocalStorage } from "@/lib/safe-storage";
@@ -194,8 +195,26 @@ export function LocalizedDriveShell({
     if (typeof window === "undefined") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const handleSystemThemeChange = () => setSystemThemeMode(resolveSystemThemeMode());
+    const handleExternalLocaleChange = (event: Event) => {
+      const next = (event as CustomEvent<Locale>).detail;
+      if (isLocale(next)) {
+        setLocaleState((prev) => (prev === next ? prev : next));
+      }
+    };
+    const handleSiteSettingsChange = (event: Event) => {
+      const next = (event as CustomEvent<PublicSiteSettings>).detail;
+      if (next && typeof next === "object") {
+        setSiteSettings(next);
+      }
+    };
     media.addEventListener("change", handleSystemThemeChange);
-    return () => media.removeEventListener("change", handleSystemThemeChange);
+    window.addEventListener("icedr:locale-change", handleExternalLocaleChange);
+    window.addEventListener(SITE_SETTINGS_CHANGE_EVENT, handleSiteSettingsChange);
+    return () => {
+      media.removeEventListener("change", handleSystemThemeChange);
+      window.removeEventListener("icedr:locale-change", handleExternalLocaleChange);
+      window.removeEventListener(SITE_SETTINGS_CHANGE_EVENT, handleSiteSettingsChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -245,6 +264,10 @@ export function LocalizedDriveShell({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    syncSiteFavicon(siteSettings);
+  }, [siteSettings]);
 
   useEffect(() => {
     const root = document.documentElement;

@@ -70,7 +70,7 @@ export function buildFileActionItems({
     },
     item.archivedAt
       ? { icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => onRestore(item), value: "restore" }
-      : { icon: <LocalIcon name="archive" size={15} />, label: t("actions.archive"), onClick: () => onArchive(item), disabled: destructivePending?.archive, separatorBefore: true, value: "archive" },
+      : { icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => onArchive(item), disabled: destructivePending?.archive, separatorBefore: true, tone: "danger" as const, value: "archive" },
   ].filter(Boolean) as AppMenuItem[];
 
   return actionItems;

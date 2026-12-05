@@ -17,6 +17,7 @@ import { LegalConsentDialog } from "./legal-consent-dialog";
 import { LegalFooter } from "./legal-footer";
 import { Surface } from "./drive-primitives";
 import { AuthBrand } from "@/components/auth/auth-brand";
+import { LocaleToggle } from "@/components/ui/locale-toggle";
 import { OAuthProviderMark } from "@/components/ui/oauth-provider-mark";
 import {
   type AuthFieldErrors,
@@ -659,7 +660,10 @@ function AuthPage({
           <section className="icedr-auth-panel">
             <div className="icedr-auth-panel-top">
               <AuthBrand brandLogo={brandLogo} siteName={siteName} />
-              <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
+              <div style={{ alignItems: "center", display: "inline-flex", gap: "8px" }}>
+                <LocaleToggle palette={palette} />
+                <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
+              </div>
             </div>
             <div ref={formRef} className="icedr-auth-form-slot">
               <AuthFormCard authCopy={authCopy} authSettings={authSettings} busy={busy} currentUser={currentUser} confirmPassword={confirmPassword} displayName={displayName} email={email} fieldErrors={fieldErrors} mode={mode} next={next} oauthProviders={oauthProviders} onContinue={continueCurrentSession} onFieldBlur={handleFieldBlur} onOAuthLogin={loginWithOAuth} onDisplayNameChange={value => {
@@ -864,7 +868,7 @@ function AuthFormCard({
               </form>
             </MotionPresence>
 
-            {mode === "login" ? <div data-auth-form-row className="icedr-auth-provider-stack">
+            {mode === "login" && ((authSettings?.oauthEnabled && authSettings.oauthConfigured) || (authSettings?.passkeyEnabled && authSettings.passkeyConfigured)) ? <div data-auth-form-row className="icedr-auth-provider-stack">
                 {authSettings?.oauthEnabled && authSettings.oauthConfigured ? (
                   oauthProviders.length > 0 ? oauthProviders.map((provider) => (
                     <AuthPrimaryButton icon={null} key={provider.id} palette={palette} disabled={busy} busy={busy} onClick={() => onOAuthLogin(provider.id)} variant="secondary">

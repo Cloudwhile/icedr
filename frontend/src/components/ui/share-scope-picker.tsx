@@ -55,6 +55,7 @@ export type ShareScopePickerProps = {
   onModeChange: (mode: FolderShareVisibility) => void;
   onSelectedIdsChange: (ids: string[]) => void;
   palette: Palette;
+  hideEntireFolderRootCard?: boolean;
   labels?: Partial<ShareScopePickerLabels>;
   treeAriaDescribedBy?: string;
   treeAriaInvalid?: boolean;
@@ -73,6 +74,7 @@ export function ShareScopePicker({
   onModeChange,
   onSelectedIdsChange,
   palette,
+  hideEntireFolderRootCard = false,
   labels,
   treeAriaDescribedBy,
   treeAriaInvalid = false,
@@ -332,7 +334,7 @@ export function ShareScopePicker({
             )}
           </div>
         </div>
-      ) : (
+      ) : hideEntireFolderRootCard ? null : (
         <div className="share-scope-picker-root-context">
           <ItemIcon item={rootFolder} palette={palette} size={17} />
           <strong className="icedr-truncate" title={rootFolder.name}>

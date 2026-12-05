@@ -13,7 +13,7 @@ import { AppMenu, type AppMenuItem } from "@/components/ui/app-menu";
 import { AppImage } from "@/components/ui/app-image";
 import { DriveDirectoryTree } from "@/components/drive/drive-directory-tree";
 import { ResponsiveBreadcrumbs } from "@/components/drive/responsive-breadcrumbs";
-import { formatFileSize, navItems, type DriveItem, type DriveUserNav, type Locale, type LocalIconName, type Palette } from "@/features/file/model";
+import { formatFileSize, navItems, type DriveItem, type DriveUserNav, type Locale, type LocalIconName, type Palette, type ThemeMode } from "@/features/file/model";
 import type { AuthUser, StorageUsage } from "@/lib/drive-api";
 import { LocalIcon, Tip, ToolButton } from "./drive-primitives";
 
@@ -38,6 +38,7 @@ export type DriveHeaderProps = {
   onLogout: () => void;
   onOpenSettings: () => void;
   onRefresh: () => void;
+  onToggleTheme?: () => void;
   openSidebar: () => void;
   palette: Palette;
   query: string;
@@ -46,6 +47,7 @@ export type DriveHeaderProps = {
   showSearch?: boolean;
   sidebarOpen?: boolean;
   siteName: string;
+  themeMode?: ThemeMode;
 };
 
 export function AppHeader({
@@ -57,6 +59,7 @@ export function AppHeader({
   onLogout,
   onOpenSettings,
   onRefresh,
+  onToggleTheme,
   openSidebar,
   palette,
   query,
@@ -68,6 +71,7 @@ export function AppHeader({
   showSearch = true,
   sidebarOpen = false,
   siteName,
+  themeMode,
 }: DriveHeaderProps) {
   const t = useTranslations();
 
@@ -109,6 +113,11 @@ export function AppHeader({
           <ToolButton disabled={refreshing} isPending={refreshing} label={t("app.refresh")} palette={palette} tooltipPlacement="bottom" onClick={onRefresh}>
             <LocalIcon name="refresh" size={17} />
           </ToolButton>
+          {onToggleTheme ? (
+            <ToolButton label={t("app.theme")} palette={palette} tooltipPlacement="bottom" onClick={onToggleTheme}>
+              <LocalIcon name={themeMode === "dark" ? "sun" : "dark_mode"} size={17} />
+            </ToolButton>
+          ) : null}
         </div>
 
         <UserAccountMenu
@@ -173,7 +182,7 @@ export function Sidebar({
   const navById = new Map(navItems.map((item) => [item.id, item]));
   const activeSpaceLabel = spaceScope === "workspace" ? t("app.workspaceSpace") : t("app.personalSpace");
   const activeSpaceMeta = storageLabel;
-  const activeSpaceIcon: LocalIconName = spaceScope === "workspace" ? "user_group" : "user_avatar";
+  const activeSpaceIcon: LocalIconName = spaceScope === "workspace" ? "folder_open" : "user_avatar";
 
   const renderSection = (label: string | null, ids: readonly string[], secondary = false) => (
     <div className={`drive-sidebar-section${secondary ? " drive-sidebar-secondary-section" : ""}`}>
@@ -240,7 +249,7 @@ export function Sidebar({
             />
           );
         })}
-        <SidebarNavButton active={activeNav === "settings"} icon="settings" label={t("app.settings")} onClick={() => setActiveNav("settings")} />
+        <SidebarNavButton active={activeNav === "settings"} icon="slider" label={t("app.settings")} onClick={() => setActiveNav("settings")} />
       </div>
     </nav>
   );
@@ -390,7 +399,7 @@ function SpaceScopeSelector({
             role="menuitemradio"
             aria-checked={spaceScope === "workspace"}
           >
-            <LocalIcon name="user_group" size={15} />
+            <LocalIcon name="folder_open" size={15} />
             <span className="drive-space-menu-text">
               <span className="icedr-truncate">{t("app.workspaceSpace")}</span>
               <span className="icedr-truncate">{workspaceLabel}</span>

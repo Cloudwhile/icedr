@@ -234,19 +234,3 @@
   pointer-events: none;
   user-select: none;
 }
-
-.drive-shell .icedr-tool-button {
-  border-radius: var(--drive-ui-radius);
-  transition: background-color 150ms var(--drive-ui-ease), border-color 150ms var(--drive-ui-ease), box-shadow 180ms var(--drive-ui-ease), color 150ms var(--drive-ui-ease), transform 160ms var(--drive-ui-ease);
-}
-
-.drive-shell .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
-.drive-shell .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-hovered="true"] {
-  box-shadow: var(--drive-ui-shadow-hover);
-}
-
-.drive-shell .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):active,
-.drive-shell .icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-pressed="true"] {
-  box-shadow: var(--drive-ui-shadow-tight);
-  transform: scale(var(--motion-press-scale, 0.98));
-}

@@ -845,7 +845,7 @@ export function DriveWorkbench({
     ...toolbarPasteMenuItems,
     activeNavForView === "trash"
       ? { icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => restoreItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || restorePending, value: "restore" }
-      : { icon: <LocalIcon name="archive" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, value: "archive" },
+      : { icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, separatorBefore: true, tone: "danger", value: "archive" },
     activeNavForView === "trash"
       ? { icon: <LocalIcon name="trash" size={15} />, label: t("actions.deletePermanently"), onClick: () => deletePermanentlyItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || permanentDeletePending, separatorBefore: true, tone: "danger", value: "delete" }
       : { icon: <LocalIcon name="info" size={15} />, label: t("app.details"), onClick: () => openDetailsPanel(toolbarActionTargets[0]?.id), disabled: !toolbarHasActionTarget, value: "details" },
@@ -893,7 +893,7 @@ export function DriveWorkbench({
         </div>
       ) : null}
       <a className="drive-skip-link" href="#drive-main-content">{t("app.skipToMain")}</a>
-      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} showSearch={activeModule === "drive"} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} openSidebar={() => setSidebarOpen(true)} />
+      <AppHeader currentUser={activeUser} activeScopeLabel={searchScopeLabel} searchLoading={searchLoading} searchResultCount={serverSearchActive ? searchTotal : filteredFiles.length} searchResults={filteredFiles} brandLogo={brandLogo} onOpenSearchResult={openSearchResult} onOpenAdmin={openAdmin} onLogout={logout} onOpenSettings={openSettings} onRefresh={refreshWorkspace} onToggleTheme={() => setThemePreference(themeMode === "dark" ? "light" : "dark")} palette={palette} query={query} refreshing={workspaceRefreshing} setQuery={setQuery} showSearch={activeModule === "drive"} sidebarOpen={sidebarOpen} siteName={resolvePublicSiteName(siteSettings.siteName)} themeMode={themeMode} openSidebar={() => setSidebarOpen(true)} />
 
       <div className="drive-main-grid" style={{
       "--drive-grid-columns": "var(--drive-ui-sidebar-width) minmax(0, 1fr)"
@@ -989,7 +989,7 @@ export function DriveWorkbench({
               {showDetailsPanel && workspaceLoading ? <div className="drive-details-panel">
                   <LdrsLoadingState compact label={t("app.syncing")} palette={palette} minHeight="100%" size={24} />
                 </div> : null}
-              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onDownloadItems={downloadItems} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} /> : null}
+              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} isAdmin={isAdminUser(activeUser)} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onDownloadItems={downloadItems} onFolderMountUpdated={() => void refreshDriveItems()} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} workspaceId={workspaceId} /> : null}
             </div>
           </div>
           <WorkspaceNotificationStack closeLabel={t("app.close")} palette={palette} />

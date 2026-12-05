@@ -666,7 +666,7 @@ function FileTable({
           </span>
         </td>
         <td>
-          <span className="icedr-truncate">{item.owner}</span>
+          <span className="icedr-truncate">{item.owner?.trim() || "--"}</span>
         </td>
         <td className="drive-cell-size">{itemSize}</td>
         <td>{createdLabel}</td>

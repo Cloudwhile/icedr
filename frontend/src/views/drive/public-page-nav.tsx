@@ -2,9 +2,12 @@
 
 import type { CSSProperties } from "react";
 import Link from "@/compat/link";
+import { useRouter } from "@/compat/navigation";
 import { AppImage } from "@/components/ui/app-image";
+import { LocaleToggle } from "@/components/ui/locale-toggle";
 import { useTranslations } from "@/i18n/react";
 import { resolvePublicSiteName } from "@/lib/drive-api";
+import { getStoredAuthToken } from "@/lib/drive-api-client";
 import { LocalIcon } from "./drive-primitives";
 import { ThemeActions, type DriveShellState } from "./drive-shell";
 
@@ -20,9 +23,11 @@ export function PublicPageNav({
   themeMode,
 }: PublicPageNavProps) {
   const t = useTranslations();
+  const router = useRouter();
   const siteName = resolvePublicSiteName(siteSettings.siteName);
   const hasCustomLogo = Boolean(siteSettings.authLogoDataUrl);
   const logoSrc = siteSettings.authLogoDataUrl || "/logo.png";
+  const hasSession = Boolean(getStoredAuthToken());
 
   return (
     <header
@@ -138,6 +143,12 @@ export function PublicPageNav({
         >
           <Link
             href="/"
+            onClick={(event) => {
+              if (!hasSession && typeof window !== "undefined" && window.history.length > 1) {
+                event.preventDefault();
+                router.back();
+              }
+            }}
             className="icedr-has-hover icedr-has-active"
             style={
               {
@@ -164,8 +175,9 @@ export function PublicPageNav({
             }
           >
             <LocalIcon name="arrow_left" size={15} />
-            <span>{t("app.backToWorkspace")}</span>
+            <span>{hasSession ? t("app.backToWorkspace") : t("notFound.goBack")}</span>
           </Link>
+          <LocaleToggle palette={palette} />
           <ThemeActions
             palette={palette}
             setThemeMode={setThemeMode}

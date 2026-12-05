@@ -12,10 +12,6 @@
 }
 
 .icedr-dialog.drive-share-dialog {
-  background: var(--share-dialog-bg);
-  border: 1px solid var(--share-dialog-border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--share-dialog-shadow);
   color: var(--share-dialog-text);
   display: flex;
   flex-direction: column;
@@ -23,18 +19,18 @@
   min-height: 0;
   overflow: hidden;
   position: relative;
-  width: min(492px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 32px));
 }
 
 .drive-share-dialog-header {
   align-items: center;
-  background: var(--share-dialog-bg);
-  border-bottom: 1px solid var(--share-dialog-border);
+  background: transparent;
+  border-bottom: 1px solid var(--ui-border-subtle);
   display: grid;
-  gap: 11px;
+  gap: 12px;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  min-height: 58px;
-  padding: 0 15px 0 17px;
+  min-height: 64px;
+  padding: 18px 24px 16px;
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
@@ -109,19 +105,19 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 16px 17px;
+  padding: 18px 24px;
 }
 
 .drive-share-target-file {
   align-items: center;
-  background: linear-gradient(180deg, var(--share-dialog-surface) 0%, var(--share-dialog-bg) 100%);
-  border: 1px solid var(--share-dialog-border);
-  border-radius: var(--radius-md);
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 10px;
   display: grid;
   gap: 12px;
   grid-template-columns: auto minmax(0, 1fr);
-  min-height: 62px;
-  padding: 11px 13px;
+  min-height: 60px;
+  padding: 12px 14px;
 }
 
 .drive-share-target-copy {
@@ -147,23 +143,23 @@
 
 .drive-share-dialog-notice,
 .drive-share-dialog-feedback {
-  border-top: 1px solid var(--share-dialog-border);
-  padding: 10px 17px;
+  border-top: 1px solid var(--ui-border-subtle);
+  padding: 12px 24px;
 }
 
 .drive-share-options {
-  border-top: 1px solid var(--share-dialog-border);
+  border-top: 1px solid var(--ui-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 15px 17px 16px;
+  padding: 16px 24px 18px;
 }
 
 .drive-share-scope {
-  border-top: 1px solid var(--share-dialog-border);
+  border-top: 1px solid var(--ui-border-subtle);
   display: grid;
   gap: 10px;
-  padding: 15px 17px 16px;
+  padding: 16px 24px 18px;
 }
 
 .drive-share-scope-error {
@@ -232,28 +228,81 @@
   justify-content: center;
 }
 
-.drive-share-form-grid {
-  display: grid;
+.drive-share-form-stack {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
 }
 
 .drive-share-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
-.drive-share-field > span:first-child {
+.drive-share-field-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.drive-share-field > span:first-child,
+.drive-share-field-head > label {
   color: var(--share-dialog-subtle);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-medium);
   line-height: max(1.5em, 16px);
 }
 
+.drive-share-permanent-chip {
+  align-items: center;
+  appearance: none;
+  background: var(--share-dialog-surface);
+  border: 1px solid var(--share-dialog-border);
+  border-radius: var(--radius-full);
+  color: var(--share-dialog-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 10px;
+  transition: background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease), color 150ms var(--motion-ease);
+}
+
+.drive-share-permanent-chip:hover {
+  background: var(--share-dialog-surface-2);
+  border-color: var(--share-dialog-border-strong);
+}
+
+.drive-share-permanent-chip[data-checked="true"] {
+  background: var(--share-dialog-selected);
+  border-color: color-mix(in srgb, var(--share-dialog-accent) 42%, var(--share-dialog-border));
+  color: var(--share-dialog-accent-hover);
+  font-weight: var(--font-weight-semibold);
+}
+
+.drive-share-permanent-banner {
+  align-items: center;
+  background: var(--share-dialog-surface);
+  border: 1px solid var(--share-dialog-border);
+  border-radius: var(--radius-md);
+  color: var(--share-dialog-accent-hover);
+  display: flex;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+}
+
 .drive-share-expiry-control {
   align-items: center;
+  background: var(--share-dialog-bg);
   border: 1px solid var(--share-dialog-control-border, var(--ui-control-border));
   border-radius: var(--radius-md);
   display: grid;
@@ -269,7 +318,7 @@
 }
 
 .drive-share-input,
-.drive-share-textarea {
+.drive-share-note-input {
   appearance: none;
   background: transparent;
   border: 0;
@@ -315,21 +364,22 @@
   font-weight: var(--font-weight-medium);
 }
 
-.drive-share-textarea {
+.drive-share-note-input {
+  background: var(--share-dialog-bg);
   border: 1px solid var(--share-dialog-control-border, var(--ui-control-border));
   border-radius: var(--radius-md);
-  min-height: 65px;
-  padding: 10px 12px;
-  resize: none;
+  font-weight: var(--font-weight-regular);
+  height: 38px;
+  padding: 0 12px;
 }
 
-.drive-share-textarea:focus-visible {
+.drive-share-note-input:focus-visible {
   border-color: var(--share-dialog-focus);
   outline: 2px solid var(--share-dialog-focus);
   outline-offset: 1px;
 }
 
-.drive-share-textarea::placeholder {
+.drive-share-note-input::placeholder {
   color: color-mix(in srgb, var(--share-dialog-subtle) 72%, transparent);
 }
 
@@ -345,11 +395,11 @@
   display: flex;
   justify-content: space-between;
   min-height: 44px;
-  padding: 0 17px;
+  padding: 0 24px;
 }
 
 .drive-share-collection-list {
-  border-top: 1px solid var(--share-dialog-border);
+  border-top: 1px solid var(--ui-border-subtle);
   display: flex;
   flex-direction: column;
 }
@@ -360,7 +410,7 @@
   gap: 10px;
   grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: 46px;
-  padding: 0 17px;
+  padding: 0 24px;
 }
 
 .drive-share-collection-row + .drive-share-collection-row,
@@ -399,14 +449,14 @@
 
 .drive-share-collection-more {
   min-height: 36px;
-  padding: 10px 17px;
+  padding: 10px 24px;
 }
 
 .drive-share-dialog-created {
   align-items: center;
   gap: 14px;
   overflow: visible;
-  padding: 24px 18px 19px;
+  padding: 28px 24px 22px;
   text-align: center;
 }
 
@@ -469,16 +519,19 @@
 
 .drive-share-dialog-footer {
   align-items: center;
-  background: var(--share-dialog-bg);
-  border-top: 1px solid var(--share-dialog-border);
+  background: var(--ui-surface-subtle);
+  border-top: 1px solid var(--ui-border-subtle);
   bottom: 0;
   display: flex;
-  gap: 8px;
+  gap: 10px;
   justify-content: flex-end;
-  min-height: 58px;
-  padding: 10px 15px;
+  padding: 14px 24px;
   position: sticky;
   z-index: var(--z-sticky);
+}
+
+[data-theme="dark"] .drive-share-dialog-footer {
+  background: color-mix(in srgb, var(--ui-canvas) 45%, var(--ui-surface));
 }
 
 @media (max-width: 560px) {

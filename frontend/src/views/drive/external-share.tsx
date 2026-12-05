@@ -1,7 +1,12 @@
 ﻿"use client";
 
-import { Modal } from "@heroui/react";
-import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "@/components/ui/app-dialog-shell";
 import { useRouter } from "@/compat/navigation";
 import { useTimeZone, useTranslations } from "@/i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +29,7 @@ import { collectShareDescendants, fetchRegisteredShare, getRegisteredShareParent
 import type { ExternalSharePolicy } from "@/features/share/policy";
 import { ActionButton } from "@/components/ui/action-button";
 import { AppImage } from "@/components/ui/app-image";
+import { LocaleToggle } from "@/components/ui/locale-toggle";
 import { ApiErrorState } from "@/components/ui/app-error-boundary";
 import { ReadOnlyFilePreview } from "@/components/ui/read-only-file-preview";
 import { PreviewLifecycleBoundary } from "@/components/ui/preview-lifecycle-boundary";
@@ -342,7 +348,6 @@ function ExternalSharePreview({
   const shareContentCount = registeredShare.contentSummary
     ? registeredShare.contentSummary.fileCount + registeredShare.contentSummary.folderCount
     : Math.max(0, collection.allowedIds.size - (collection.dynamicRootId && collection.allowedIds.has(collection.dynamicRootId) ? 1 : 0));
-  const experience = getSharePolicyExperience(registeredShare, visitorLevel, accessSession, t);
   const identityVerified = Boolean(accessSessionId) || stage === "verified" || stage === "waiting" || stage === "download";
   const accessReady = identityVerified && remaining <= 0;
   const sendCooldownSeconds = emailCooldowns.send?.remainingSeconds ?? 0;
@@ -364,6 +369,14 @@ function ExternalSharePreview({
     !requiresAuthenticatedAccount &&
     (registeredShare.downloadPolicy?.requiresEmailVerification ??
       Boolean(registeredShare.policy.allowedDomain));
+  const effectiveVisitorLevel: VisitorLevel = identityVerified
+    ? visitorLevel
+    : requiresAuthenticatedAccount
+      ? "ica"
+      : requiresEmailVerification
+        ? "email"
+        : "anonymous";
+  const experience = getSharePolicyExperience(registeredShare, effectiveVisitorLevel, accessSession, t);
   const contentLocked = isShareContentLocked(registeredShare);
   const primaryAccessItem = getPrimaryShareAccessItem(visibleItems, sourceItems, registeredShare);
   const primaryAccessAction: VisitorAccessAction | null = registeredShare.allowDownload ? "download" : registeredShare.allowPreview ? "preview" : null;
@@ -819,9 +832,16 @@ function ExternalSharePreview({
         : requiresAuthenticatedAccount
           ? t("share.accountRequired")
           : t("share.verificationHint");
-  const accessBannerButtonLabel = registeredShare.allowDownload
-    ? accessReady || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
-    : accessReady || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
+  const accessBannerButtonLabel = contentLocked
+    ? t("share.authenticate")
+    : registeredShare.allowDownload
+      ? accessReady || !accessSessionRequired ? t("share.openDownload") : t("share.downloadAndVerify")
+      : accessReady || !accessSessionRequired ? t("share.openPreview") : t("share.authenticate");
+  const accessBannerIcon = contentLocked
+    ? "lock_keyhole"
+    : registeredShare.allowDownload
+      ? "download"
+      : "visible";
 
   return <div className="external-share-preview" style={{
     minHeight: "100dvh"
@@ -856,6 +876,7 @@ function ExternalSharePreview({
             <LocalIcon name="house" size={16} />
             <span>{t("share.returnHome")}</span>
           </button>
+          <LocaleToggle palette={palette} />
           <ThemeActions palette={palette} setThemeMode={setThemeMode} themeMode={themeMode} />
         </div>
       </header>
@@ -882,7 +903,7 @@ function ExternalSharePreview({
               <p>{accessBannerMessage}</p>
               <ActionButton
                 disabled={!canStartPrimaryAccess}
-                icon={<LocalIcon name={registeredShare.allowDownload ? "download" : "visible"} size={17} />}
+                icon={<LocalIcon name={accessBannerIcon} size={17} />}
                 onClick={onStartPrimaryAccess}
                 palette={palette}
                 tone="primary"
@@ -891,7 +912,7 @@ function ExternalSharePreview({
               </ActionButton>
             </section>
 
-            <VisitorShareBrowser activeItemId={accessItem?.id ?? null} allowDownload={registeredShare.allowDownload} allowPreview={registeredShare.allowPreview} collectionTitle={collection.title} currentFolder={currentFolder} folderId={folderId} goUp={goUp} locale={locale} locked={contentLocked} onDownloadItem={item => requestVisitorAction(item, "download")} onOpenFolder={setFolderId} onPreviewItem={item => requestVisitorAction(item, "preview")} onUnlock={onStartPrimaryAccess} palette={palette} registeredShare={registeredShare} sourceItems={sourceItems} totalItems={shareContentCount} visibleItems={visibleItems} visibleListRef={visibleListRef} />
+            <VisitorShareBrowser activeItemId={accessItem?.id ?? null} allowDownload={registeredShare.allowDownload} allowPreview={registeredShare.allowPreview} collectionTitle={collection.title} currentFolder={currentFolder} folderId={folderId} goUp={goUp} locale={locale} locked={contentLocked} lockedHint={requiresAuthenticatedAccount ? t("share.accountRequired") : undefined} onDownloadItem={item => requestVisitorAction(item, "download")} onOpenFolder={setFolderId} onPreviewItem={item => requestVisitorAction(item, "preview")} onUnlock={onStartPrimaryAccess} palette={palette} registeredShare={registeredShare} sourceItems={sourceItems} totalItems={shareContentCount} visibleItems={visibleItems} visibleListRef={visibleListRef} />
           </div>
         </main>
 
@@ -992,54 +1013,27 @@ function SharePreviewDialog({
     ? t("preview.lifecycleStatus.completed")
     : t("preview.notConfigured");
   const loadBlobUrl = useCallback((targetItem: DriveItem) => createSharedDriveItemBlobUrl(shareToken, targetItem, accessSessionId ?? undefined), [accessSessionId, shareToken]);
-  return <AppDialogShell open={open} onOpenChange={nextOpen => !nextOpen && onClose()} palette={palette} size="lg" style={{ maxWidth: "980px", width: "min(980px, calc(100vw - 32px))", overflow: "hidden" }}>
-            <Modal.Header style={{
-            borderBottomWidth: "1px",
-            borderColor: palette.hairline,
-            paddingInline: "16px",
-            paddingBlock: "12px"
-          }}>
-              <div style={{
-              alignItems: "center",
-              display: "flex",
-              justifyContent: "space-between",
-              gap: "12px",
-              width: "100%"
-            }}>
-                <div style={{
-                alignItems: "center",
-                display: "flex",
-                gap: "12px",
-                minWidth: "0px"
-              }}>
-                  {item ? <ItemIcon item={item} palette={palette} size={18} /> : <LocalIcon name="visible" size={18} color={palette.primaryHover} />}
-                  <div style={{
-                  minWidth: "0px"
-                }}>
-                    <Modal.Heading className="icedr-truncate" style={{
-                      fontWeight: "var(--font-weight-semibold)"
-                    }}>
-                        {item?.name ?? t("preview.title")}
-                    </Modal.Heading>
-                    <span className="icedr-truncate" style={{
-                    color: palette.subtle,
-                    fontSize: "var(--text-ui-xs)",
-                    marginTop: "4px"
-                  }}>
-                      {item ? `${formatDriveItemModified(item, locale, timeZone)} / ${size}` : statusLabel}
-                    </span>
-                  </div>
+  return <AppDialogShell className="icedr-external-share-preview-dialog" open={open} onOpenChange={nextOpen => !nextOpen && onClose()} palette={palette} size="lg">
+            <AppDialogHeader>
+              <div className="icedr-dialog-heading">
+                <AppDialogHeaderBadge tone="accent">
+                  {item ? <ItemIcon item={item} palette={palette} size={18} /> : <LocalIcon name="visible" size={17} />}
+                </AppDialogHeaderBadge>
+                <div className="icedr-dialog-heading-copy">
+                  <AppDialogTitle className="icedr-truncate">
+                    {item?.name ?? t("preview.title")}
+                  </AppDialogTitle>
+                  <span className="icedr-dialog-subtitle icedr-truncate">
+                    {item ? `${formatDriveItemModified(item, locale, timeZone)} · ${size}` : statusLabel}
+                  </span>
                 </div>
-                <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
-                  <LocalIcon name="cross" size={17} />
-                </ToolButton>
               </div>
-            </Modal.Header>
+              <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+                <LocalIcon name="cross" size={16} />
+              </ToolButton>
+            </AppDialogHeader>
 
-            <Modal.Body className="icedr-r-padding" style={{
-            "--r-padding-base": "16px",
-            "--r-padding-md": "24px"
-          } as React.CSSProperties}>
+            <AppDialogBody>
               <PreviewLifecycleBoundary
                 error={previewLifecycle.error}
                 intent={previewLifecycle.intent}
@@ -1049,6 +1043,6 @@ function SharePreviewDialog({
               >
                 <ReadOnlyFilePreview key={item?.id ?? "empty"} item={item} loadBlobUrl={loadBlobUrl} locale={locale} palette={palette} statusLabel={statusLabel} t={t} />
               </PreviewLifecycleBoundary>
-            </Modal.Body>
+            </AppDialogBody>
           </AppDialogShell>;
 }

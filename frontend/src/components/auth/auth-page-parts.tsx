@@ -95,12 +95,16 @@ export function AuthCodePanel({
       } as CSSProperties}
     >
       <div className="icedr-auth-code-recipient">
+        <span className="icedr-truncate">
+          {onBack && email.trim()
+            ? maskEmail(email)
+            : t("auth.verificationCode")}
+        </span>
         {onBack ? (
           <button className="icedr-auth-code-change" type="button" disabled={busy} onClick={onBack}>
             {t("auth.changeResetEmail")}
           </button>
         ) : null}
-        <span className="icedr-truncate">{maskEmail(email) || t("auth.email")}</span>
       </div>
 
       <AuthCodeInput

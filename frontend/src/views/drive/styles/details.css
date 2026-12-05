@@ -315,6 +315,27 @@
   line-height: 1.5;
 }
 
+.drive-details-mount-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.drive-details-mount-label {
+  color: var(--drive-ui-muted);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
+}
+
+.drive-details-mount-controls {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .drive-details-share-card {
   background: var(--drive-ui-surface-soft);
   border: 1px solid var(--drive-ui-line);

@@ -188,9 +188,10 @@
   background: var(--auth-primary-bg);
   border: 1px solid var(--auth-primary-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--auth-shadow-card);
+  box-shadow: none;
   box-sizing: border-box;
   color: var(--auth-primary-text);
+  cursor: pointer;
   display: inline-flex;
   font: inherit;
   justify-content: center;
@@ -203,8 +204,8 @@
   position: relative;
   transition:
     background-color var(--motion-fast) var(--motion-ease),
-    box-shadow var(--motion-fast) var(--motion-ease),
-    transform var(--motion-fast) var(--motion-ease);
+    border-color var(--motion-fast) var(--motion-ease),
+    scale 120ms var(--motion-ease);
   width: 100%;
   z-index: 0;
 }
@@ -217,44 +218,44 @@
 .icedr-auth-primary-button[data-variant="secondary"] {
   background: var(--auth-surface);
   border-color: var(--auth-border-strong);
-  box-shadow: var(--auth-shadow-card);
+  box-shadow: none;
 }
 
 .icedr-auth-page .icedr-auth-primary-button[data-variant="primary"] {
   background: var(--auth-primary-bg);
-  border-color: var(--auth-primary-border);
-  box-shadow: var(--auth-shadow-card);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .icedr-auth-primary-button:hover:not([data-disabled="true"]) {
   background: var(--auth-primary-hover);
-  box-shadow: var(--auth-shadow-popover);
+  box-shadow: none;
 }
 
 .icedr-auth-primary-button:focus-visible {
-  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+  box-shadow: none;
   outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
 }
 
 .icedr-auth-page .icedr-auth-primary-button[data-variant="primary"]:hover:not([data-disabled="true"]) {
   background: var(--auth-primary-hover);
-  box-shadow: var(--auth-shadow-card);
+  box-shadow: none;
 }
 
 .icedr-auth-page .icedr-auth-primary-button[data-variant="primary"]:focus-visible {
-  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+  box-shadow: none;
   outline: 2px solid var(--ui-focus-outline);
   outline-offset: 2px;
 }
 
 .icedr-auth-primary-button[data-variant="secondary"]:hover:not([data-disabled="true"]) {
   border-color: color-mix(in srgb, var(--auth-accent) 28%, var(--auth-border));
-  box-shadow: var(--auth-shadow-card);
+  box-shadow: none;
 }
 
 .icedr-auth-primary-button:active:not([data-disabled="true"]) {
-  transform: translateY(0) scale(var(--motion-press-scale, 0.995));
+  scale: 0.99;
 }
 
 .icedr-auth-primary-button[data-disabled="true"] {

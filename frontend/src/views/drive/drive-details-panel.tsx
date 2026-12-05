@@ -15,11 +15,23 @@ import {
   getItemExtension,
 } from "@/features/file/model";
 import { downloadWorkspaceFileVersion } from "@/features/file/actions";
-import { fetchFileVersions, restoreFileVersion, type FileVersionResponse } from "@/lib/drive-api";
+import {
+  fetchEffectiveStorageMount,
+  fetchFileVersions,
+  fetchStoragePolicies,
+  getDriveApiErrorMessage,
+  restoreFileVersion,
+  updateFolderStorageMount,
+  type FileVersionResponse,
+  type ResolvedStoragePolicySummary,
+  type StoragePolicyItem,
+} from "@/lib/drive-api";
 import { ActionButton } from "@/components/ui/action-button";
 import { AppMenu, type AppMenuItem } from "@/components/ui/app-menu";
+import { AppSelect } from "@/components/ui/app-select";
 import { AppTabs } from "@/components/ui/app-tabs";
 import { showAppToast } from "@/components/ui/app-toast-store";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { createDownloadPreparationKey, prepareDownload } from "@/components/ui/download-preparation-store";
 import { DriveItemPreview } from "@/components/ui/drive-item-preview";
 import { MotionList, MotionSurface } from "@/components/ui/motion";
@@ -33,7 +45,9 @@ export type DriveDetailsPanelProps = {
   currentFolderId: string | null;
   focusedItem?: DriveItem;
   folderPath: DriveItem[];
+  isAdmin?: boolean;
   onDownloadItems?: (items: DriveItem[]) => void;
+  onFolderMountUpdated?: () => void;
   onOpenLinks?: () => void;
   onPreviewItem?: (item: DriveItem) => void;
   onShareItems?: (items: DriveItem[]) => void;
@@ -42,6 +56,7 @@ export type DriveDetailsPanelProps = {
   onVersionRestored?: () => void;
   selectedItems: DriveItem[];
   sourceItems: DriveItem[];
+  workspaceId?: string | null;
 };
 
 export function DetailsPanel({
@@ -50,7 +65,9 @@ export function DetailsPanel({
   currentFolderId,
   focusedItem,
   folderPath,
+  isAdmin = false,
   onDownloadItems,
+  onFolderMountUpdated,
   onOpenLinks,
   onPreviewItem,
   onShareItems,
@@ -59,6 +76,7 @@ export function DetailsPanel({
   quickActionMenuItems = [],
   selectedItems,
   sourceItems,
+  workspaceId = null,
 }: DriveDetailsPanelProps) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
@@ -88,7 +106,7 @@ export function DetailsPanel({
         ? t(`files.kind.${getItemKind(displayItem)}`)
         : `${t("settings.fileCount")} ${directoryFileCount} / ${t("settings.folderCount")} ${directoryFolderCount}`;
   const selectedSize = formatFileSize(sumDriveItemSizes(detailItems, sourceItems), locale);
-  const owner = displayItem?.owner ?? currentFolder?.owner ?? "--";
+  const owner = displayItem?.owner?.trim() || currentFolder?.owner?.trim() || "--";
   const shared = displayItem?.shared ?? currentFolder?.shared;
   const sharedSelectedCount = selectedItems.filter((item) => item.shared).length;
   const hasSharedTarget = multiSelect ? sharedSelectedCount > 0 : Boolean(shared);
@@ -110,10 +128,109 @@ export function DetailsPanel({
   });
   const [versionError, setVersionError] = useState<string | null>(null);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [pendingRestoreVersion, setPendingRestoreVersion] = useState<FileVersionResponse | null>(null);
   const [activeTab, setActiveTab] = useState<DetailsPanelTab>("details");
   const effectiveTab: DetailsPanelTab = !showVersionsTab && activeTab === "versions" ? "details" : activeTab;
   const headingId = useId();
+  const mountSelectId = useId();
   const versions = versionState.itemId === versionItem?.id ? versionState.versions : [];
+  const mountFolderTarget = !multiSelect
+    ? displayItem && getItemKind(displayItem) === "folder"
+      ? displayItem
+      : showingDirectorySummary && currentFolder
+        ? currentFolder
+        : null
+    : null;
+  const canManageFolderMount = Boolean(
+    isAdmin &&
+      workspaceId &&
+      mountFolderTarget &&
+      mountFolderTarget.spaceScope !== "personal" &&
+      !mountFolderTarget.archivedAt,
+  );
+  const mountTargetFolderId = canManageFolderMount
+    ? mountFolderTarget?.id ?? null
+    : null;
+  const [mountPolicies, setMountPolicies] = useState<StoragePolicyItem[]>([]);
+  const [mountRecord, setMountRecord] = useState<{
+    draftPolicyId: string;
+    effective: ResolvedStoragePolicySummary;
+    folderId: string;
+  } | null>(null);
+  const [mountSaving, setMountSaving] = useState(false);
+  const effectiveMount =
+    mountRecord?.folderId === mountTargetFolderId
+      ? mountRecord.effective
+      : null;
+  const mountDraftPolicyId =
+    mountRecord?.folderId === mountTargetFolderId
+      ? mountRecord.draftPolicyId
+      : mountFolderTarget?.mountedStoragePolicyId ?? "";
+
+  useEffect(() => {
+    if (!mountTargetFolderId || !workspaceId) {
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      fetchStoragePolicies(),
+      fetchEffectiveStorageMount(workspaceId, mountTargetFolderId),
+    ])
+      .then(([policiesRes, effective]) => {
+        if (cancelled) return;
+        setMountPolicies(policiesRes.policies);
+        setMountRecord({
+          draftPolicyId:
+            mountFolderTarget?.mountedStoragePolicyId ??
+            effective.explicitPolicyId ??
+            "",
+          effective,
+          folderId: mountTargetFolderId,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMountRecord(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mountFolderTarget?.mountedStoragePolicyId,
+    mountTargetFolderId,
+    workspaceId,
+  ]);
+
+  const handleSaveFolderMount = async () => {
+    if (!mountTargetFolderId || !workspaceId || mountSaving) return;
+    setMountSaving(true);
+    try {
+      await updateFolderStorageMount(
+        mountTargetFolderId,
+        mountDraftPolicyId || null,
+      );
+      const nextEffective = await fetchEffectiveStorageMount(
+        workspaceId,
+        mountTargetFolderId,
+      );
+      setMountRecord({
+        draftPolicyId: mountDraftPolicyId,
+        effective: nextEffective,
+        folderId: mountTargetFolderId,
+      });
+      onFolderMountUpdated?.();
+      showAppToast({ title: t("admin.saved"), tone: "success" });
+    } catch (error) {
+      showAppToast({
+        title: getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.saveFailed",
+          scope: "form",
+        }),
+        tone: "error",
+      });
+    } finally {
+      setMountSaving(false);
+    }
+  };
   const extension = displayItem ? getItemExtension(displayItem) : "";
   const availableTabs: ReadonlyArray<{ value: DetailsPanelTab; label: string }> = [
     { value: "details", label: t("app.details") },
@@ -139,7 +256,7 @@ export function DetailsPanel({
         ],
         ...(displayItem?.createdAt ? [[t("preview.createdAt"), formatDriveItemModified({ ...displayItem, modifiedAt: displayItem.createdAt }, locale, timeZone)]] : []),
         [t("files.size"), selectedSize],
-        ...(displayItem?.mimeType ? [[t("preview.mimeType"), displayItem.mimeType]] : []),
+        ...(!isFolderTarget && displayItem?.mimeType && displayItem.mimeType !== "inode/directory" ? [[t("preview.mimeType"), displayItem.mimeType]] : []),
         ...(extension ? [[t("preview.extension"), extension.toUpperCase()]] : []),
         ...(typeof displayItem?.sizeBytes === "number" ? [[t("preview.sizeBytes"), new Intl.NumberFormat(locale === "zh" ? "zh-CN" : locale.replace(/_/g, "-")).format(displayItem.sizeBytes)]] : []),
         [
@@ -324,6 +441,80 @@ export function DetailsPanel({
                   </div>
                 </section>
 
+                {canManageFolderMount ? (
+                  <section className="drive-details-section" data-motion-row>
+                    <div className="drive-details-section-title">
+                      <span>{t("storagePolicies.folderMountSection")}</span>
+                    </div>
+                    <div className="drive-details-mount-box">
+                      {effectiveMount ? (
+                        <div className="drive-details-list">
+                          <div>
+                            <span>{t("storagePolicies.mounts.effectiveNow")}</span>
+                            <span>{effectiveMount.policyName}</span>
+                          </div>
+                          <div>
+                            <span>{t("storagePolicies.mountSourceLabel")}</span>
+                            <span>
+                              {t(`storagePolicies.mountSource.${effectiveMount.source}`)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : null}
+                      <label
+                        className="drive-details-mount-label"
+                        htmlFor={mountSelectId}
+                      >
+                        {t("storagePolicies.mounts.boundPolicy")}
+                      </label>
+                      <div className="drive-details-mount-controls">
+                        <AppSelect
+                          id={mountSelectId}
+                          onChange={(event) => {
+                            const nextVal = event.target.value;
+                            setMountRecord((current) =>
+                              current && current.folderId === mountTargetFolderId
+                                ? { ...current, draftPolicyId: nextVal }
+                                : current,
+                            );
+                          }}
+                          options={[
+                            {
+                              label: t("storagePolicies.inheritParentMount"),
+                              value: "",
+                            },
+                            ...mountPolicies
+                              .filter(
+                                (policy) =>
+                                  policy.status === "active" ||
+                                  policy.id === mountDraftPolicyId,
+                              )
+                              .map((policy) => ({
+                                label: policy.name,
+                                value: policy.id,
+                              })),
+                          ]}
+                          palette={palette}
+                          value={mountDraftPolicyId}
+                        />
+                        <ToolButton
+                          disabled={mountSaving}
+                          isPending={mountSaving}
+                          label={t("admin.save")}
+                          onClick={() => void handleSaveFolderMount()}
+                          palette={palette}
+                          showLabel
+                          size="sm"
+                          tone="accent"
+                          visual="solid"
+                        >
+                          <LocalIcon name="tick" size={15} />
+                        </ToolButton>
+                      </div>
+                    </div>
+                  </section>
+                ) : null}
+
                 <section className="drive-details-section" data-motion-row>
                   <div className="drive-details-section-title">
                     <span>{t("settings.quickActions")}</span>
@@ -441,7 +632,8 @@ export function DetailsPanel({
                         label={t("actions.restore")}
                         palette={palette}
                         size="sm"
-                        onClick={() => restoreVersion(version)}
+                        visual="surface"
+                        onClick={() => setPendingRestoreVersion(version)}
                       >
                         <LocalIcon name="restore" size={15} />
                       </ToolButton>
@@ -461,6 +653,26 @@ export function DetailsPanel({
           </div>
         </MotionList>
       </div>
+      <ConfirmationDialog
+        confirmLabel={t("actions.restore")}
+        description={t("files.restoreVersionConfirmDescription", {
+          name: versionItem?.name ?? displayName,
+          number: pendingRestoreVersion?.versionNumber ?? 1,
+        })}
+        icon="restore"
+        isPending={Boolean(restoringVersionId)}
+        onClose={() => setPendingRestoreVersion(null)}
+        onConfirm={() => {
+          if (!pendingRestoreVersion) return;
+          const target = pendingRestoreVersion;
+          setPendingRestoreVersion(null);
+          restoreVersion(target);
+        }}
+        open={Boolean(pendingRestoreVersion)}
+        palette={palette}
+        title={t("files.restoreVersionConfirmTitle")}
+        tone="warning"
+      />
     </MotionSurface>
   );
 }

@@ -2,8 +2,13 @@
 
 import { useId } from "react";
 import { AuthCodeInput } from "@/components/auth/auth-code-input";
-import { Modal } from "@heroui/react";
-import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import {
+  AppDialogBody,
+  AppDialogHeader,
+  AppDialogHeaderBadge,
+  AppDialogShell,
+  AppDialogTitle,
+} from "@/components/ui/app-dialog-shell";
 import { MotionPresence } from "@/components/ui/motion";
 import { SegmentedToolGroup } from "@/components/ui/segmented-tool-group";
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
@@ -101,61 +106,39 @@ export function ShareAuthDialog({
   return (
     <AppDialogShell
       aria-labelledby={headingId}
+      className="icedr-external-share-auth-dialog"
       isDismissable={!busy}
       isKeyboardDismissDisabled={busy}
       open={open}
       onOpenChange={(nextOpen) => !nextOpen && !busy && onClose()}
       palette={palette}
       size="sm"
-      style={{ maxWidth: "420px", overflow: "hidden" }}
     >
-          <Modal.Header
-            style={{
-              borderBottomWidth: "1px",
-              borderColor: palette.hairline,
-              paddingInline: "16px",
-              paddingBlock: "12px",
-            }}
-          >
-            <div
-              style={{
-                alignItems: "center",
-                display: "flex",
-                justifyContent: "space-between",
-                gap: "12px",
-                width: "100%",
-              }}
-            >
-              <div
-                style={{
-                  alignItems: "center",
-                  display: "flex",
-                  gap: "12px",
-                  minWidth: "0px",
-                }}
-              >
-                {accessItem ? (
-                  <ItemIcon item={accessItem} palette={palette} size={18} />
-                ) : (
-                  <LocalIcon name={action === "download" ? "download" : "visible"} size={18} color={palette.primaryText ?? palette.primaryHover} />
-                )}
-                <div style={{ minWidth: "0px" }}>
-                  <Modal.Heading id={headingId} className="icedr-truncate" style={{ fontWeight: "var(--font-weight-semibold)" }}>
-                    {accessItem?.name ?? actionLabel}
-                  </Modal.Heading>
-                  <span style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)", marginTop: "4px" }}>
-                    {accessItem ? formatFileSize(sumDriveItemSizes([accessItem], sourceItems), locale) : actionLabel}
-                  </span>
-                </div>
-              </div>
-              <ToolButton label={t("app.close")} palette={palette} onClick={onClose}>
-                <LocalIcon name="cross" size={17} />
-              </ToolButton>
-            </div>
-          </Modal.Header>
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            {accessItem ? (
+              <ItemIcon item={accessItem} palette={palette} size={18} />
+            ) : (
+              <LocalIcon name={action === "download" ? "download" : "visible"} size={17} />
+            )}
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
+            <AppDialogTitle id={headingId} className="icedr-truncate">
+              {accessItem?.name ?? actionLabel}
+            </AppDialogTitle>
+            <span className="icedr-dialog-subtitle icedr-truncate">
+              {accessItem ? formatFileSize(sumDriveItemSizes([accessItem], sourceItems), locale) : actionLabel}
+            </span>
+          </div>
+        </div>
+        <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+          <LocalIcon name="cross" size={16} />
+        </ToolButton>
+      </AppDialogHeader>
 
-          <Modal.Body style={{ padding: "16px" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <AppDialogBody>
+        <div className="icedr-dialog-stack">
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <span style={{ color: palette.ink, fontWeight: "var(--font-weight-semibold)" }}>{t("share.visitorAccessTitle")}</span>
                 <AuthStatusNotice
@@ -382,8 +365,8 @@ export function ShareAuthDialog({
                   </AuthPrimaryButton>
                 </div>
               </MotionPresence>
-            </div>
-          </Modal.Body>
-        </AppDialogShell>
+        </div>
+      </AppDialogBody>
+    </AppDialogShell>
   );
 }

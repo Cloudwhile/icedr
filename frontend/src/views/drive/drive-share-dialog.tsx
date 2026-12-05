@@ -4,7 +4,8 @@ import type { CSSProperties } from "react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "@/compat/navigation";
 import { ActionButton } from "@/components/ui/action-button";
-import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { AppAlert } from "@/components/ui/app-alert";
+import { AppDialogHeaderBadge, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
 import { useMotionStagger } from "@/components/ui/motion";
 import { ShareScopePicker } from "@/components/ui/share-scope-picker";
@@ -217,9 +218,9 @@ function DriveShareDialogContent({
       themeMode={themeMode}
     >
       <header className="drive-share-dialog-header">
-        <span className="drive-share-dialog-heading-icon" aria-hidden="true">
-          <LocalIcon name="share2" size={18} />
-        </span>
+        <AppDialogHeaderBadge tone={created ? "success" : "accent"}>
+          <LocalIcon name={created ? "tick" : "share2"} size={17} />
+        </AppDialogHeaderBadge>
         <span className="drive-share-dialog-heading-copy">
           <h2 id={titleId} className="drive-share-dialog-title icedr-truncate" style={{ margin: 0 }}>
             {created ? t("share.createdTitle") : t("share.createTitle")}
@@ -228,17 +229,18 @@ function DriveShareDialogContent({
             {created ? shareUrl : t("share.policyApplied")}
           </span>
         </span>
-        <button
-          {...buttonTypeAttr}
-          aria-label={t("app.close")}
-          className="drive-share-dialog-close"
+        <ToolButton
           disabled={creating}
+          label={t("app.close")}
           onClick={() => {
             if (!creating) closeShareDialog();
           }}
+          palette={palette}
+          size="sm"
+          visual="quiet"
         >
           <LocalIcon name="cross" size={16} />
-        </button>
+        </ToolButton>
       </header>
 
       {created ? (
@@ -253,9 +255,9 @@ function DriveShareDialogContent({
           />
           {policyLoadError ? (
             <div className="drive-share-dialog-notice">
-              <StatusPill palette={palette} tone="risk">
+              <AppAlert compact tone="danger">
                 {policyLoadError}
-              </StatusPill>
+              </AppAlert>
             </div>
           ) : null}
           <ShareOptions
@@ -279,6 +281,7 @@ function DriveShareDialogContent({
             <section className="drive-share-scope">
               <span className="drive-share-section-label">{t("share.visibleScope")}</span>
               <ShareScopePicker
+                hideEntireFolderRootCard
                 mode={folderVisibility}
                 onModeChange={(nextMode) => {
                   setFolderVisibility(nextMode);
@@ -348,6 +351,7 @@ function DriveShareDialogContent({
                 if (!creating) closeShareDialog();
               }}
               palette={palette}
+              visual="surface"
             />
             <ActionButton
               disabled={creating || !collection.isValid || expiryValidation.value === null}
@@ -450,26 +454,35 @@ function ShareOptions({
           onToggle={onToggleDownload}
           palette={palette}
         />
-        {allowPermanent ? (
-          <ShareOptionToggle
-            checked={permanent}
-            icon="clock"
-            label={t("share.permanentLink")}
-            onToggle={onTogglePermanent}
-            palette={palette}
-          />
-        ) : null}
       </div>
 
-      <div className="drive-share-form-grid">
-        <label className="drive-share-field">
-          <span>{t("share.expiry")}</span>
+      <div className="drive-share-form-stack">
+        <div className="drive-share-field">
+          <div className="drive-share-field-head">
+            <label htmlFor={`${expiryErrorId}-input`}>{t("share.expiry")}</label>
+            {allowPermanent ? (
+              <button
+                {...buttonTypeAttr}
+                aria-pressed={permanent}
+                className="drive-share-permanent-chip"
+                data-checked={permanent ? "true" : undefined}
+                onClick={onTogglePermanent}
+              >
+                <LocalIcon name="clock" size={14} />
+                <span>{t("share.permanentLink")}</span>
+              </button>
+            ) : null}
+          </div>
           {permanent ? (
-            <span className="drive-share-field-note">{t("share.permanent")}</span>
+            <div className="drive-share-permanent-banner">
+              <LocalIcon name="tick" size={15} />
+              <span>{t("share.permanent")}</span>
+            </div>
           ) : (
             <>
               <span className="drive-share-expiry-control">
                 <input
+                  id={`${expiryErrorId}-input`}
                   aria-describedby={expiryErrorId}
                   aria-invalid={Boolean(expiryError)}
                   className="drive-share-input"
@@ -493,13 +506,15 @@ function ShareOptions({
               </span>
             </>
           )}
-        </label>
+        </div>
         <label className="drive-share-field">
           <span>{t("share.remark")}</span>
-          <textarea
-            className="drive-share-textarea"
+          <input
+            className="drive-share-note-input"
+            maxLength={200}
             onChange={(event) => setRemark(event.target.value)}
             placeholder={t("share.optional")}
+            type="text"
             value={remark}
           />
         </label>
@@ -784,7 +799,14 @@ function resolveCreatedShareUrl(token: string, apiUrl?: string) {
   if (apiUrl) {
     try {
       const url = new URL(apiUrl);
-      if (url.pathname.includes("/share/s/")) return apiUrl;
+      const isDefaultLoopbackFallback =
+        url.hostname === "localhost" &&
+        url.port === "13000" &&
+        typeof window !== "undefined" &&
+        window.location.origin !== "http://localhost:13000";
+      if (!isDefaultLoopbackFallback && url.pathname.includes("/share/s/")) {
+        return apiUrl;
+      }
     } catch {
       return createShareUrl(token);
     }
