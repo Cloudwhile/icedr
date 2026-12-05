@@ -641,33 +641,60 @@ export class StorageSettingsUsageService {
       spaceScope: 'workspace',
       workspaceId,
     };
-    const [userRows, typeRows, directoryRows, trendRows] = await Promise.all([
-      this.prisma.fileNode.groupBy({
-        by: ['ownerUserId', 'ownerName'],
-        where: activeFileWhere,
-        _count: { _all: true },
-        _sum: { sizeBytes: true },
-      }),
-      this.prisma.fileNode.groupBy({
-        by: ['kind'],
-        where: activeFileWhere,
-        _count: { _all: true },
-        _sum: { sizeBytes: true },
-      }),
-      this.prisma.fileNode.groupBy({
-        by: ['parentNodeId'],
-        where: activeFileWhere,
-        _count: { _all: true },
-        _sum: { sizeBytes: true },
-      }),
-      this.getUsageTrendRows(workspaceId, since),
-    ]);
+    const [userRows, typeRows, directoryRows, policyRows, policies, trendRows] =
+      await Promise.all([
+        this.prisma.fileNode.groupBy({
+          by: ['ownerUserId', 'ownerName'],
+          where: activeFileWhere,
+          _count: { _all: true },
+          _sum: { sizeBytes: true },
+        }),
+        this.prisma.fileNode.groupBy({
+          by: ['kind'],
+          where: activeFileWhere,
+          _count: { _all: true },
+          _sum: { sizeBytes: true },
+        }),
+        this.prisma.fileNode.groupBy({
+          by: ['parentNodeId'],
+          where: activeFileWhere,
+          _count: { _all: true },
+          _sum: { sizeBytes: true },
+        }),
+        typeof this.prisma.storagePolicy?.findMany === 'function'
+          ? this.prisma.fileNode.groupBy({
+              by: ['storagePolicyId'],
+              where: activeFileWhere,
+              _count: { _all: true },
+              _sum: { sizeBytes: true },
+            })
+          : Promise.resolve(
+              [] as Array<{
+                _count: { _all: number };
+                _sum: { sizeBytes: bigint | null };
+                storagePolicyId: string | null;
+              }>,
+            ),
+        typeof this.prisma.storagePolicy?.findMany === 'function'
+          ? this.prisma.storagePolicy.findMany({
+              select: { id: true, name: true },
+            })
+          : Promise.resolve([] as Array<{ id: string; name: string }>),
+        this.getUsageTrendRows(workspaceId, since),
+      ]);
+    const policyNameById = new Map(
+      policies.map((policy) => [policy.id, policy.name]),
+    );
     const folderPathById = await this.fetchFolderPathMap(
       directoryRows
         .map((row) => row.parentNodeId)
         .filter((id): id is string => Boolean(id)),
     );
     const byUser = new Map<
+      string,
+      { bytes: number; count: number; label: string }
+    >();
+    const byPolicy = new Map<
       string,
       { bytes: number; count: number; label: string }
     >();
@@ -686,11 +713,36 @@ export class StorageSettingsUsageService {
       trend.set(date.toISOString().slice(0, 10), { bytes: 0, count: 0 });
     }
 
+    const userIdByNormalizedName = new Map<string, string>();
     userRows.forEach((row) => {
+      if (row.ownerUserId && row.ownerName?.trim()) {
+        userIdByNormalizedName.set(
+          row.ownerName.trim().toLowerCase(),
+          row.ownerUserId,
+        );
+      }
+    });
+
+    userRows.forEach((row) => {
+      const normalizedName = row.ownerName?.trim().toLowerCase() ?? '';
+      const resolvedKey =
+        row.ownerUserId ??
+        (normalizedName ? userIdByNormalizedName.get(normalizedName) : null) ??
+        (row.ownerName?.trim() || 'unknown');
       addStorageBucket(
         byUser,
-        (row.ownerUserId ?? row.ownerName) || 'unknown',
+        resolvedKey,
         row.ownerName || 'Unknown',
+        Number(row._sum.sizeBytes ?? 0),
+        row._count._all,
+      );
+    });
+    policyRows.forEach((row) => {
+      const policyId = row.storagePolicyId ?? 'sp_default_local';
+      addStorageBucket(
+        byPolicy,
+        policyId,
+        policyNameById.get(policyId) ?? policyId,
         Number(row._sum.sizeBytes ?? 0),
         row._count._all,
       );
@@ -724,6 +776,7 @@ export class StorageSettingsUsageService {
 
     return {
       byDirectory: toStorageBuckets(byDirectory),
+      ...(byPolicy.size > 0 ? { byPolicy: toStorageBuckets(byPolicy) } : {}),
       byType: toStorageBuckets(byType),
       byUser: toStorageBuckets(byUser),
       trend: Array.from(trend.entries()).map(([date, point]) => ({

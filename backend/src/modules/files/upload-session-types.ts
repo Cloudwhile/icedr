@@ -32,6 +32,7 @@ export type UploadSession = {
   spaceScope: 'workspace' | 'personal';
   conflictStrategy: 'overwrite' | 'rename' | 'skip' | 'version';
   objectKey: string;
+  storagePolicyId?: string | null;
   multipartUploadId: string | null;
   resumeKey: string | null;
   requestedFileName: string;
@@ -97,6 +98,7 @@ export function mapUploadSession(row: PrismaUploadSession): UploadSession {
     spaceScope: row.spaceScope as 'workspace' | 'personal',
     conflictStrategy: row.conflictStrategy as UploadSession['conflictStrategy'],
     objectKey: row.objectKey,
+    ...(row.storagePolicyId ? { storagePolicyId: row.storagePolicyId } : {}),
     multipartUploadId: row.multipartUploadId,
     resumeKey: row.resumeKey,
     requestedFileName: row.requestedFileName ?? row.fileName,

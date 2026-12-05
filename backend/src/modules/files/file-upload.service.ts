@@ -88,10 +88,25 @@ export class FileUploadService {
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
       throw new BadRequestException('Upload file size is invalid');
     }
-    const distributedStorage =
-      typeof this.storageService.shouldUseObjectStorageForSize === 'function'
-        ? await this.storageService.shouldUseObjectStorageForSize(sizeBytes)
-        : await this.storageService.distributedStorageEnabled();
+    const resolvedWritePolicy =
+      typeof this.storageService.resolveWritePolicyForUpload === 'function'
+        ? await this.storageService.resolveWritePolicyForUpload({
+            workspaceId: dto.workspaceId,
+            parentNodeId: dto.parentNodeId ?? null,
+            fileSizeBytes: sizeBytes,
+          })
+        : {
+            policyId: null,
+            distributedStorage:
+              typeof this.storageService.shouldUseObjectStorageForSize ===
+              'function'
+                ? await this.storageService.shouldUseObjectStorageForSize(
+                    sizeBytes,
+                  )
+                : await this.storageService.distributedStorageEnabled(),
+          };
+    const { distributedStorage, policyId: storagePolicyId } =
+      resolvedWritePolicy;
     const spaceScope = this.uploadPolicy.normalizeSpaceScope(dto.spaceScope);
     await this.uploadPolicy.assertValidParent(
       dto.workspaceId,
@@ -146,7 +161,12 @@ export class FileUploadService {
           await this.cancelUploadSession(reusable.id, {
             auditMetadata: options.auditMetadata,
           });
-        } else if (!canReuseUploadSession(reusable, distributedStorage)) {
+        } else if (
+          !canReuseUploadSession(reusable, distributedStorage) ||
+          (storagePolicyId &&
+            reusable.storagePolicyId &&
+            reusable.storagePolicyId !== storagePolicyId)
+        ) {
           await this.cancelUploadSession(reusable.id, {
             auditMetadata: options.auditMetadata,
           });
@@ -183,7 +203,13 @@ export class FileUploadService {
     let session: UploadSession | null = null;
     try {
       multipartUpload = distributedStorage
-        ? await this.storageService.createMultipartUpload(objectKey, mimeType)
+        ? storagePolicyId
+          ? await this.storageService.createMultipartUpload(
+              objectKey,
+              mimeType,
+              storagePolicyId,
+            )
+          : await this.storageService.createMultipartUpload(objectKey, mimeType)
         : null;
       transfer = await this.transfersService.createUploadTransfer({
         auditMetadata: options.auditMetadata,
@@ -200,6 +226,7 @@ export class FileUploadService {
         conflictStrategy: resolvedConflict.strategy,
         transferId: transfer.id,
         objectKey,
+        ...(storagePolicyId ? { storagePolicyId } : {}),
         multipartUploadId: multipartUpload?.uploadId ?? null,
         resumeKey: resumeKey ?? null,
         requestedFileName: fileName,
@@ -231,6 +258,7 @@ export class FileUploadService {
         await this.storageService
           .abortMultipartUpload({
             objectKey,
+            ...(storagePolicyId ? { policyId: storagePolicyId } : {}),
             uploadId: multipartUpload.uploadId,
           })
           .catch(() => undefined);
@@ -280,6 +308,7 @@ export class FileUploadService {
       expectedSize: expected.sizeBytes,
       objectKey: session.objectKey,
       partIndex: normalizedPartIndex,
+      ...(session.storagePolicyId ? { policyId: session.storagePolicyId } : {}),
       uploadId: session.multipartUploadId,
     });
     return {
@@ -329,6 +358,9 @@ export class FileUploadService {
       const storedPart = await this.storageService.findMultipartUploadPart({
         objectKey: session.objectKey,
         partIndex: normalizedPartIndex,
+        ...(session.storagePolicyId
+          ? { policyId: session.storagePolicyId }
+          : {}),
         uploadId: session.multipartUploadId,
       });
       const eTag = storedPart.eTag;
@@ -467,6 +499,9 @@ export class FileUploadService {
     } else if (session.multipartUploadId) {
       await this.storageService.abortMultipartUpload({
         objectKey: session.objectKey,
+        ...(session.storagePolicyId
+          ? { policyId: session.storagePolicyId }
+          : {}),
         uploadId: session.multipartUploadId,
       });
     } else {
@@ -585,10 +620,16 @@ export class FileUploadService {
           normalizedDto.objectKey,
         );
       } else {
-        const objectAlreadyFinalized = await this.storageService.objectExists(
-          normalizedDto.objectKey,
-          claimedSession.sizeBytes,
-        );
+        const objectAlreadyFinalized = claimedSession.storagePolicyId
+          ? await this.storageService.objectExists(
+              normalizedDto.objectKey,
+              claimedSession.sizeBytes,
+              claimedSession.storagePolicyId,
+            )
+          : await this.storageService.objectExists(
+              normalizedDto.objectKey,
+              claimedSession.sizeBytes,
+            );
         if (!objectAlreadyFinalized) {
           await this.finalizeUploadObject(claimedSession, parts, normalizedDto);
         }
@@ -623,6 +664,9 @@ export class FileUploadService {
             owner: dto.owner?.trim() || undefined,
             ownerUserId: options.ownerUserId,
             spaceScope,
+            ...(claimedSession.storagePolicyId
+              ? { storagePolicyId: claimedSession.storagePolicyId }
+              : {}),
             verifiedChecksumSha256,
           },
           {
@@ -788,6 +832,9 @@ export class FileUploadService {
       if (session.multipartUploadId) {
         await this.storageService.completeMultipartUpload({
           objectKey: dto.objectKey,
+          ...(session.storagePolicyId
+            ? { policyId: session.storagePolicyId }
+            : {}),
           uploadId: session.multipartUploadId,
           parts: parts.map((part) => ({
             eTag: part.eTag ?? '',
@@ -800,6 +847,9 @@ export class FileUploadService {
           operationId: session.completionToken,
           partIndexes: parts.map((part) => part.partIndex),
           objectKey: dto.objectKey,
+          ...(session.storagePolicyId
+            ? { policyId: session.storagePolicyId }
+            : {}),
           contentType: dto.mimeType ?? session.mimeType,
           expectedSize: session.sizeBytes,
           refreshOperationLease: refreshCompletionLease,
@@ -820,7 +870,18 @@ export class FileUploadService {
     session: UploadSession,
     objectKey: string,
   ) {
-    await this.storageService.assertObjectExists(objectKey, session.sizeBytes);
+    if (session.storagePolicyId) {
+      await this.storageService.assertObjectExists(
+        objectKey,
+        session.sizeBytes,
+        session.storagePolicyId,
+      );
+    } else {
+      await this.storageService.assertObjectExists(
+        objectKey,
+        session.sizeBytes,
+      );
+    }
   }
 
   private async verifyUploadedObjectChecksum(

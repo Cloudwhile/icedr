@@ -32,6 +32,7 @@ type CompleteUploadWriteDto = CompleteUploadDto & {
   conflictTargetObjectKey?: string;
   ownerUserId?: string;
   requestedFileName?: string;
+  storagePolicyId?: string | null;
   verifiedChecksumSha256?: string;
 };
 
@@ -167,6 +168,9 @@ export async function completeFileNodeUploadWrite(
                   mimeType: dto.mimeType ?? 'application/octet-stream',
                   name: requestedFileName,
                   objectKey: dto.objectKey,
+                  ...(dto.storagePolicyId !== undefined
+                    ? { storagePolicyId: dto.storagePolicyId }
+                    : {}),
                   checksumAlgorithm: dto.verifiedChecksumSha256
                     ? 'sha256'
                     : null,
@@ -218,6 +222,9 @@ export async function completeFileNodeUploadWrite(
                   mimeType: dto.mimeType ?? 'application/octet-stream',
                   sizeBytes: BigInt(dto.sizeBytes),
                   objectKey: dto.objectKey,
+                  ...(dto.storagePolicyId
+                    ? { storagePolicyId: dto.storagePolicyId }
+                    : {}),
                   checksumAlgorithm: dto.verifiedChecksumSha256
                     ? 'sha256'
                     : null,

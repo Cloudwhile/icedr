@@ -39,6 +39,7 @@ export class UploadSessionsRepository {
     mimeType: string;
     multipartUploadId?: string | null;
     objectKey: string;
+    storagePolicyId?: string | null;
     ownerUserId?: string | null;
     parentNodeId?: string | null;
     resumeKey?: string | null;
@@ -63,6 +64,9 @@ export class UploadSessionsRepository {
         spaceScope: input.spaceScope ?? 'workspace',
         conflictStrategy: input.conflictStrategy,
         objectKey: input.objectKey,
+        ...(input.storagePolicyId
+          ? { storagePolicyId: input.storagePolicyId }
+          : {}),
         multipartUploadId: input.multipartUploadId ?? null,
         resumeKey: input.resumeKey ?? null,
         requestedFileName: input.requestedFileName,

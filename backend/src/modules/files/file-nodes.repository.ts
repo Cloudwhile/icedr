@@ -281,6 +281,7 @@ export class FileNodesRepository {
   async replaceContentObject(input: {
     id: string;
     objectKey: string;
+    storagePolicyId?: string | null;
     sizeBytes: number;
     mimeType: string;
     uploadedBy?: string;
@@ -336,6 +337,9 @@ export class FileNodesRepository {
               where: { id: input.id },
               data: {
                 objectKey: input.objectKey,
+                ...(input.storagePolicyId !== undefined
+                  ? { storagePolicyId: input.storagePolicyId }
+                  : {}),
                 sizeBytes: BigInt(input.sizeBytes),
                 mimeType: input.mimeType,
                 checksumAlgorithm: null,
@@ -450,6 +454,9 @@ export class FileNodesRepository {
                   mimeType: row.mimeType,
                   sizeBytes: row.sizeBytes,
                   objectKey: row.objectKey,
+                  ...(row.storagePolicyId
+                    ? { storagePolicyId: row.storagePolicyId }
+                    : {}),
                   checksumAlgorithm: row.checksumAlgorithm,
                   checksumValue: row.checksumValue,
                   integrityStatus: row.integrityStatus,
@@ -633,6 +640,7 @@ export class FileNodesRepository {
       conflictTargetObjectKey?: string;
       ownerUserId?: string;
       requestedFileName?: string;
+      storagePolicyId?: string | null;
       verifiedChecksumSha256?: string;
     },
     completionClaim?: { sessionId: string; completionToken: string },
@@ -1188,6 +1196,10 @@ export class FileNodesRepository {
           ? null
           : Number(row.sizeBytes),
       objectKey: row.objectKey,
+      ...(row.storagePolicyId ? { storagePolicyId: row.storagePolicyId } : {}),
+      ...(row.mountedStoragePolicyId
+        ? { mountedStoragePolicyId: row.mountedStoragePolicyId }
+        : {}),
       checksumAlgorithm: row.checksumAlgorithm,
       checksumValue: row.checksumValue,
       integrityStatus: normalizeFileIntegrityStatus(row.integrityStatus),

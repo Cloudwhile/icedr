@@ -433,6 +433,8 @@ export type FileNodeResponse = {
   mimeType: string;
   sizeBytes: number | null;
   objectKey: string | null;
+  storagePolicyId?: string | null;
+  mountedStoragePolicyId?: string | null;
   checksumAlgorithm: string | null;
   checksumValue: string | null;
   integrityStatus: FileIntegrityStatus;

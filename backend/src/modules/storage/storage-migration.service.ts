@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -11,6 +12,7 @@ import {
 } from './storage-migration.dto';
 import { StorageMigrationRepository } from './storage-migration.repository';
 import { StorageMigrationRunner } from './storage-migration-runner.service';
+import { StoragePoliciesService } from './storage-policies.service';
 import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 @Injectable()
@@ -19,6 +21,7 @@ export class StorageMigrationService {
     private readonly repository: StorageMigrationRepository,
     private readonly runner: StorageMigrationRunner,
     private readonly settingsUsage: StorageSettingsUsageService,
+    @Optional() private readonly policiesService?: StoragePoliciesService,
   ) {}
 
   async createTask(
@@ -31,11 +34,62 @@ export class StorageMigrationService {
       throw new NotFoundException('Workspace was not found');
     }
 
-    const settings = await this.settingsUsage.getResolvedSettings();
-    if (!this.settingsUsage.isConfigured(settings)) {
-      throw new ServiceUnavailableException(
-        'Object storage must be configured before starting a storage migration task',
-      );
+    let sourcePolicyId: string | null = null;
+    let targetPolicyId: string | null = null;
+    let thresholdBytes: number | null = null;
+
+    if (dto.mode === 'policy-to-policy') {
+      sourcePolicyId = dto.sourcePolicyId?.trim() || null;
+      targetPolicyId = dto.targetPolicyId?.trim() || null;
+      if (!sourcePolicyId || !targetPolicyId) {
+        throw new BadRequestException(
+          'sourcePolicyId and targetPolicyId are required for policy-to-policy migration',
+        );
+      }
+      if (sourcePolicyId === targetPolicyId) {
+        throw new BadRequestException(
+          'sourcePolicyId and targetPolicyId must be different policies',
+        );
+      }
+      if (!this.policiesService) {
+        throw new ServiceUnavailableException(
+          'Storage policies service is unavailable',
+        );
+      }
+      const [sourcePolicy, targetPolicy] = await Promise.all([
+        this.policiesService.findPolicyRecord(sourcePolicyId),
+        this.policiesService.findPolicyRecord(targetPolicyId),
+      ]);
+      if (!sourcePolicy) {
+        throw new NotFoundException('Source storage policy was not found');
+      }
+      if (!targetPolicy) {
+        throw new NotFoundException('Target storage policy was not found');
+      }
+      if (
+        !targetPolicy.enabled ||
+        !this.policiesService.isPolicyConfigured(targetPolicy)
+      ) {
+        throw new BadRequestException(
+          'Target storage policy must be enabled and fully configured before migrating files',
+        );
+      }
+      if (!this.policiesService.isPolicyConfigured(sourcePolicy)) {
+        throw new BadRequestException(
+          'Source storage policy credentials are incomplete',
+        );
+      }
+    } else {
+      const settings = await this.settingsUsage.getResolvedSettings();
+      if (!this.settingsUsage.isConfigured(settings)) {
+        throw new ServiceUnavailableException(
+          'Object storage must be configured before starting a storage migration task',
+        );
+      }
+      thresholdBytes =
+        dto.mode === 'rebalance-hybrid'
+          ? settings.hybridObjectThresholdBytes
+          : null;
     }
 
     const task = await this.repository.createTask(
@@ -46,10 +100,9 @@ export class StorageMigrationService {
         deleteSource: Boolean(dto.deleteSource),
         dryRun: Boolean(dto.dryRun),
         mode: dto.mode,
-        thresholdBytes:
-          dto.mode === 'rebalance-hybrid'
-            ? settings.hybridObjectThresholdBytes
-            : null,
+        sourcePolicyId,
+        targetPolicyId,
+        thresholdBytes,
         workspaceId,
       },
       auditMetadata,
@@ -136,11 +189,13 @@ export class StorageMigrationService {
       });
     }
 
-    const settings = await this.settingsUsage.getResolvedSettings();
-    if (!this.settingsUsage.isConfigured(settings)) {
-      throw new ServiceUnavailableException(
-        'Object storage must be configured before retrying a storage migration task',
-      );
+    if (sourceTask.mode !== 'policy-to-policy') {
+      const settings = await this.settingsUsage.getResolvedSettings();
+      if (!this.settingsUsage.isConfigured(settings)) {
+        throw new ServiceUnavailableException(
+          'Object storage must be configured before retrying a storage migration task',
+        );
+      }
     }
 
     const retryable = await this.repository.getRetryableResults(
@@ -164,6 +219,8 @@ export class StorageMigrationService {
         mode: sourceTask.mode,
         retryOfTaskId: sourceTask.id,
         retryResultIds: retryable.map((item) => item.id),
+        sourcePolicyId: sourceTask.sourcePolicyId ?? null,
+        targetPolicyId: sourceTask.targetPolicyId ?? null,
         thresholdBytes: sourceTask.thresholdBytes,
         workspaceId: sourceTask.workspaceId,
       },

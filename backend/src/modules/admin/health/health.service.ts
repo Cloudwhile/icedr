@@ -66,7 +66,7 @@ export class HealthService {
       ),
       this.runCheck(
         'storage',
-        '/admin/system/platform#storage',
+        '/admin/system/storage',
         () => this.checkStorage(),
         'Storage profile check failed',
         'STORAGE_PROFILE_CHECK_FAILED',
@@ -110,6 +110,36 @@ export class HealthService {
   }
 
   private async checkStorage(): Promise<CheckOutcome> {
+    if (typeof this.storage.listPolicies === 'function') {
+      try {
+        const list = await this.storage.listPolicies();
+        const activePolicies = list.policies.filter(
+          (item) => item.enabled && item.configured,
+        );
+        if (activePolicies.length === 0) {
+          return {
+            status: 'error',
+            reason: 'No active storage policy is configured',
+            reasonCode: 'STORAGE_NOT_CONFIGURED',
+          };
+        }
+        const defaultPolicy =
+          activePolicies.find((item) => item.isDefault) ?? activePolicies[0];
+        if (defaultPolicy && typeof this.storage.testPolicy === 'function') {
+          await this.storage.testPolicy({ policyId: defaultPolicy.id });
+        }
+        return { status: 'ok', reason: null, reasonCode: null };
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.includes('Storage policies service is unavailable')
+        ) {
+          // Fall through to legacy check in isolated unit tests
+        } else {
+          throw error;
+        }
+      }
+    }
     const [configured, settings] = await Promise.all([
       this.storage.configured(),
       this.storage.getSettings(),

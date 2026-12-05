@@ -44,6 +44,7 @@ import {
   ObjectStorageConnectionSettings,
   StorageSettingsUsageService,
 } from './storage-settings-usage.service';
+import { StoragePoliciesService } from './storage-policies.service';
 
 export const STORAGE_SIGNER = 'STORAGE_SIGNER';
 
@@ -81,6 +82,8 @@ export class StorageObjectService {
     @Optional()
     @Inject(STORAGE_SIGNER)
     signer: Signer = getSignedUrl,
+    @Optional()
+    private readonly policiesService?: StoragePoliciesService,
   ) {
     this.signer = signer;
   }
@@ -88,9 +91,10 @@ export class StorageObjectService {
   async createPresignedUpload(
     key: string,
     contentType = 'application/octet-stream',
+    policyId?: string | null,
   ) {
     const expiresInSeconds = 900;
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(key, policyId);
     const bucket = this.getBucket(settings);
     const command = new PutObjectCommand({
       Bucket: bucket,
@@ -121,8 +125,9 @@ export class StorageObjectService {
   async createMultipartUpload(
     key: string,
     contentType = 'application/octet-stream',
+    policyId?: string | null,
   ) {
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(key, policyId);
     const result = await this.createClient(settings).send(
       new CreateMultipartUploadCommand({
         Bucket: this.getBucket(settings),
@@ -145,13 +150,17 @@ export class StorageObjectService {
     expectedSize: number;
     objectKey: string;
     partIndex: number;
+    policyId?: string | null;
     uploadId: string;
   }) {
     if (!Number.isSafeInteger(input.expectedSize) || input.expectedSize < 0) {
       throw new BadRequestException('Expected upload chunk size is invalid');
     }
     const expiresInSeconds = 900;
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     const command = new UploadPartCommand({
       Bucket: this.getBucket(settings),
       ContentLength: input.expectedSize,
@@ -181,9 +190,13 @@ export class StorageObjectService {
   async findMultipartUploadPart(input: {
     objectKey: string;
     partIndex: number;
+    policyId?: string | null;
     uploadId: string;
   }) {
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     const response = await this.createClient(settings).send(
       new ListPartsCommand({
         Bucket: this.getBucket(settings),
@@ -209,9 +222,13 @@ export class StorageObjectService {
     contentType?: string;
     objectKey: string;
     parts: { eTag: string; partIndex: number }[];
+    policyId?: string | null;
     uploadId: string;
   }) {
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     if (input.parts.length === 0) {
       await this.abortMultipartUpload({
         objectKey: input.objectKey,
@@ -247,8 +264,15 @@ export class StorageObjectService {
     return { objectKey: input.objectKey, stored: true };
   }
 
-  async abortMultipartUpload(input: { objectKey: string; uploadId: string }) {
-    const settings = await this.getResolvedSettings();
+  async abortMultipartUpload(input: {
+    objectKey: string;
+    policyId?: string | null;
+    uploadId: string;
+  }) {
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     try {
       await this.createClient(settings).send(
         new AbortMultipartUploadCommand({
@@ -266,6 +290,7 @@ export class StorageObjectService {
   async openObjectStream(input: {
     ifRange?: string;
     objectKey: string;
+    policyId?: string | null;
     range?: string;
     signal?: AbortSignal;
   }): Promise<ObjectStreamResult> {
@@ -280,7 +305,10 @@ export class StorageObjectService {
       return this.openDistributedObjectStream(input);
     }
 
-    const filePath = this.resolveLocalObjectPath(input.objectKey);
+    const filePath = await this.resolveExistingLocalObjectPath(
+      input.objectKey,
+      input.policyId,
+    );
     let fileHandle;
     let fileStat;
     try {
@@ -330,6 +358,7 @@ export class StorageObjectService {
   async headObject(input: {
     ifRange?: string;
     objectKey: string;
+    policyId?: string | null;
     range?: string;
     signal?: AbortSignal;
   }): Promise<ObjectHeadResult> {
@@ -344,7 +373,10 @@ export class StorageObjectService {
       return this.headDistributedObject(input);
     }
 
-    const filePath = this.resolveLocalObjectPath(input.objectKey);
+    const filePath = await this.resolveExistingLocalObjectPath(
+      input.objectKey,
+      input.policyId,
+    );
     let fileStat;
     try {
       fileStat = await stat(filePath);
@@ -369,7 +401,11 @@ export class StorageObjectService {
     };
   }
 
-  async assertObjectExists(key: string, expectedSize?: number) {
+  async assertObjectExists(
+    key: string,
+    expectedSize?: number,
+    policyId?: string | null,
+  ) {
     if (
       expectedSize !== undefined &&
       (!Number.isSafeInteger(expectedSize) || expectedSize < 0)
@@ -378,11 +414,11 @@ export class StorageObjectService {
     }
 
     if (this.isLocalObjectKey(key)) {
-      await this.assertLocalObjectExists(key, expectedSize);
+      await this.assertLocalObjectExists(key, expectedSize, policyId);
       return;
     }
 
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(key, policyId);
     const bucket = this.getBucket(settings);
     try {
       const response = await this.createClient(settings).send(
@@ -408,9 +444,13 @@ export class StorageObjectService {
     }
   }
 
-  async objectExists(key: string, expectedSize?: number) {
+  async objectExists(
+    key: string,
+    expectedSize?: number,
+    policyId?: string | null,
+  ) {
     try {
-      await this.assertObjectExists(key, expectedSize);
+      await this.assertObjectExists(key, expectedSize, policyId);
       return true;
     } catch (error) {
       if (error instanceof BadRequestException) return false;
@@ -418,12 +458,19 @@ export class StorageObjectService {
     }
   }
 
-  async writeLocalUpload(objectKey: string, stream: Readable) {
+  async writeLocalUpload(
+    objectKey: string,
+    stream: Readable,
+    policyId?: string | null,
+  ) {
     if (!this.isLocalObjectKey(objectKey)) {
       throw new BadRequestException('Local object key is invalid');
     }
 
-    const filePath = this.resolveLocalObjectPath(objectKey);
+    const filePath = await this.resolveWriteLocalObjectPath(
+      objectKey,
+      policyId,
+    );
     const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
     await mkdir(dirname(filePath), { recursive: true });
     try {
@@ -440,6 +487,7 @@ export class StorageObjectService {
     contentType?: string;
     expectedSizeBytes?: number;
     objectKey: string;
+    policyId?: string | null;
     signal?: AbortSignal;
     stream: Readable;
   }): Promise<{ checksumSha256: string; sizeBytes: number }> {
@@ -460,10 +508,14 @@ export class StorageObjectService {
   private async writeLocalObjectStream(input: {
     expectedSizeBytes?: number;
     objectKey: string;
+    policyId?: string | null;
     signal?: AbortSignal;
     stream: Readable;
   }): Promise<{ checksumSha256: string; sizeBytes: number }> {
-    const filePath = this.resolveLocalObjectPath(input.objectKey);
+    const filePath = await this.resolveWriteLocalObjectPath(
+      input.objectKey,
+      input.policyId,
+    );
     const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
     await mkdir(dirname(filePath), { recursive: true });
     const hash = createHash('sha256');
@@ -506,13 +558,17 @@ export class StorageObjectService {
     contentType?: string;
     expectedSizeBytes?: number;
     objectKey: string;
+    policyId?: string | null;
     signal?: AbortSignal;
     stream: Readable;
   }): Promise<{ checksumSha256: string; sizeBytes: number }> {
     if (!input.objectKey.trim() || hasControlCharacter(input.objectKey)) {
       throw new BadRequestException('Object key is invalid');
     }
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
     const contentType = input.contentType || 'application/octet-stream';
@@ -707,6 +763,7 @@ export class StorageObjectService {
     objectKey: string;
     operationId: string;
     partIndexes: number[];
+    policyId?: string | null;
     refreshOperationLease?: () => Promise<void>;
     sessionId: string;
   }) {
@@ -754,7 +811,10 @@ export class StorageObjectService {
       }
 
       if (localObject) {
-        const finalObjectPath = this.resolveLocalObjectPath(input.objectKey);
+        const finalObjectPath = await this.resolveWriteLocalObjectPath(
+          input.objectKey,
+          input.policyId,
+        );
         await mkdir(dirname(finalObjectPath), { recursive: true });
         let existingStat: Stats | null = null;
         try {
@@ -783,7 +843,10 @@ export class StorageObjectService {
         await fileSystem.rename(stagedObjectPath, finalObjectPath);
       } else {
         await input.refreshOperationLease?.();
-        const settings = await this.getResolvedSettings();
+        const settings = await this.getConnectionSettings(
+          input.objectKey,
+          input.policyId,
+        );
         await this.createClient(settings).send(
           new PutObjectCommand({
             Body: createReadStream(stagedObjectPath),
@@ -813,13 +876,17 @@ export class StorageObjectService {
     ]);
   }
 
-  async deleteObject(objectKey: string) {
+  async deleteObject(objectKey: string, policyId?: string | null) {
     if (this.isLocalObjectKey(objectKey)) {
-      await rm(this.resolveLocalObjectPath(objectKey), { force: true });
+      const targetPath = await this.resolveExistingLocalObjectPath(
+        objectKey,
+        policyId,
+      );
+      await rm(targetPath, { force: true });
       return;
     }
 
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(objectKey, policyId);
     await this.createClient(settings).send(
       new DeleteObjectCommand({
         Bucket: this.getBucket(settings),
@@ -894,9 +961,16 @@ export class StorageObjectService {
     return (await this.listObjects(prefix)).map((item) => item.key);
   }
 
-  async readObjectText(objectKey: string, maxBytes = 1024 * 1024) {
+  async readObjectText(
+    objectKey: string,
+    maxBytes = 1024 * 1024,
+    policyId?: string | null,
+  ) {
     if (this.isLocalObjectKey(objectKey)) {
-      const filePath = this.resolveLocalObjectPath(objectKey);
+      const filePath = await this.resolveExistingLocalObjectPath(
+        objectKey,
+        policyId,
+      );
       let fileStat: Stats;
       try {
         fileStat = await stat(filePath);
@@ -919,7 +993,7 @@ export class StorageObjectService {
       }
     }
 
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(objectKey, policyId);
     let response;
     try {
       response = await this.createClient(settings).send(
@@ -981,9 +1055,13 @@ export class StorageObjectService {
     objectKey: string,
     content: string,
     contentType = 'text/plain; charset=utf-8',
+    policyId?: string | null,
   ) {
     if (this.isLocalObjectKey(objectKey)) {
-      const filePath = this.resolveLocalObjectPath(objectKey);
+      const filePath = await this.resolveWriteLocalObjectPath(
+        objectKey,
+        policyId,
+      );
       const stagedPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
       await mkdir(dirname(filePath), { recursive: true });
       try {
@@ -996,7 +1074,7 @@ export class StorageObjectService {
       return;
     }
 
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(objectKey, policyId);
     await this.createClient(settings).send(
       new PutObjectCommand({
         Body: content,
@@ -1024,13 +1102,17 @@ export class StorageObjectService {
   private async openDistributedObjectStream(input: {
     ifRange?: string;
     objectKey: string;
+    policyId?: string | null;
     range?: string;
     signal?: AbortSignal;
   }): Promise<ObjectStreamResult> {
     if (!input.objectKey.trim() || hasControlCharacter(input.objectKey)) {
       throw new BadRequestException('Object key is invalid');
     }
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
 
@@ -1110,13 +1192,17 @@ export class StorageObjectService {
   private async headDistributedObject(input: {
     ifRange?: string;
     objectKey: string;
+    policyId?: string | null;
     range?: string;
     signal?: AbortSignal;
   }): Promise<ObjectHeadResult> {
     if (!input.objectKey.trim() || hasControlCharacter(input.objectKey)) {
       throw new BadRequestException('Object key is invalid');
     }
-    const settings = await this.getResolvedSettings();
+    const settings = await this.getConnectionSettings(
+      input.objectKey,
+      input.policyId,
+    );
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
 
@@ -1198,6 +1284,82 @@ export class StorageObjectService {
 
   private getResolvedSettings() {
     return this.settingsUsage.getResolvedSettings();
+  }
+
+  private async getConnectionSettings(
+    objectKey: string,
+    policyId?: string | null,
+  ): Promise<ObjectStorageConnectionSettings> {
+    if (this.policiesService) {
+      const policy = await this.policiesService.resolvePolicyForBlob({
+        objectKey,
+        policyId,
+      });
+      if (policy && policy.providerType !== 'local') {
+        return {
+          accessKeyId: policy.accessKeyId,
+          bucket: policy.bucket,
+          endpoint: policy.endpoint,
+          forcePathStyle: policy.forcePathStyle,
+          region: policy.region,
+          secretAccessKey: policy.secretAccessKey,
+        };
+      }
+    }
+    return this.getResolvedSettings();
+  }
+
+  private resolveLocalPathInRoot(rootPath: string, key: string) {
+    const root = resolve(rootPath);
+    const filePath = resolve(root, key.slice('local/'.length));
+    if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) {
+      throw new BadRequestException('Local object key is outside storage root');
+    }
+    return filePath;
+  }
+
+  private async resolveWriteLocalObjectPath(
+    key: string,
+    policyId?: string | null,
+  ) {
+    if (this.policiesService) {
+      const policy = await this.policiesService.resolvePolicyForBlob({
+        objectKey: key,
+        policyId,
+      });
+      if (policy?.providerType === 'local' && policy.localSubpath) {
+        return this.resolveLocalPathInRoot(
+          this.policiesService.resolveLocalPolicyRoot(policy.localSubpath),
+          key,
+        );
+      }
+    }
+    return this.resolveLocalObjectPath(key);
+  }
+
+  private async resolveExistingLocalObjectPath(
+    key: string,
+    policyId?: string | null,
+  ) {
+    if (this.policiesService) {
+      const policy = await this.policiesService.resolvePolicyForBlob({
+        objectKey: key,
+        policyId,
+      });
+      if (policy?.providerType === 'local' && policy.localSubpath) {
+        const candidate = this.resolveLocalPathInRoot(
+          this.policiesService.resolveLocalPolicyRoot(policy.localSubpath),
+          key,
+        );
+        try {
+          await stat(candidate);
+          return candidate;
+        } catch {
+          // Fall back to base root if legacy file was stored at root
+        }
+      }
+    }
+    return this.resolveLocalObjectPath(key);
   }
 
   private getLocalRoot() {
@@ -1329,10 +1491,16 @@ export class StorageObjectService {
     }
   }
 
-  private async assertLocalObjectExists(key: string, expectedSize?: number) {
+  private async assertLocalObjectExists(
+    key: string,
+    expectedSize?: number,
+    policyId?: string | null,
+  ) {
     let fileStat: Stats;
     try {
-      fileStat = await stat(this.resolveLocalObjectPath(key));
+      fileStat = await stat(
+        await this.resolveExistingLocalObjectPath(key, policyId),
+      );
     } catch (error) {
       if (this.isNotFoundError(error)) {
         throw new BadRequestException('Uploaded local file was not found');

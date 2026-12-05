@@ -53,6 +53,8 @@ type CreateMigrationTaskInput = {
   retryOfTaskId?: string | null;
   retryResultIds?: string[];
   snapshotAt?: Date;
+  sourcePolicyId?: string | null;
+  targetPolicyId?: string | null;
   thresholdBytes: number | null;
   workspaceId: string | null;
 };
@@ -109,7 +111,9 @@ export class StorageMigrationRepository {
             retryOfTaskId: input.retryOfTaskId ?? null,
             retryResultIds: input.retryResultIds ?? [],
             snapshotAt: input.snapshotAt ?? now,
+            sourcePolicyId: input.sourcePolicyId ?? null,
             status: 'queued',
+            targetPolicyId: input.targetPolicyId ?? null,
             thresholdBytes:
               input.thresholdBytes === null
                 ? null
@@ -126,6 +130,8 @@ export class StorageMigrationRepository {
             dryRun: input.dryRun,
             mode: input.mode,
             retryOfTaskId: input.retryOfTaskId ?? null,
+            sourcePolicyId: input.sourcePolicyId ?? null,
+            targetPolicyId: input.targetPolicyId ?? null,
             taskId: created.id,
             thresholdBytes: input.thresholdBytes,
             workspaceId: input.workspaceId,
@@ -439,6 +445,31 @@ export class StorageMigrationRepository {
       createdAt: { lte: new Date(task.snapshotAt) },
     };
 
+    if (task.mode === 'policy-to-policy' && task.sourcePolicyId) {
+      const targetPolicy = task.targetPolicyId
+        ? await this.prisma.storagePolicy.findUnique({
+            where: { id: task.targetPolicyId },
+            select: { providerType: true },
+          })
+        : null;
+      const [nodes, versions] = await Promise.all([
+        this.prisma.fileNode.aggregate({
+          where: { ...baseNodeWhere, storagePolicyId: task.sourcePolicyId },
+          _sum: { sizeBytes: true },
+        }),
+        this.prisma.fileVersion.aggregate({
+          where: { ...baseVersionWhere, storagePolicyId: task.sourcePolicyId },
+          _sum: { sizeBytes: true },
+        }),
+      ]);
+      const sumBytes =
+        Number(nodes._sum.sizeBytes ?? 0) +
+        Number(versions._sum.sizeBytes ?? 0);
+      return targetPolicy?.providerType === 'local'
+        ? { toLocalBytes: sumBytes, toObjectBytes: 0 }
+        : { toLocalBytes: 0, toObjectBytes: sumBytes };
+    }
+
     if (task.mode === 'local-to-object') {
       const [nodes, versions] = await Promise.all([
         this.prisma.fileNode.aggregate({
@@ -536,6 +567,7 @@ export class StorageMigrationRepository {
     if (task.retryOfTaskId && task.retryResultIds.length > 0) {
       return this.listRetryTargetBatch(task, cursor);
     }
+    const targetPolicyIsObject = await this.resolveTargetPolicyIsObject(task);
     const remaining = task.batchSize;
     const results: StorageMigrationTargetReference[] = [];
 
@@ -569,6 +601,7 @@ export class StorageMigrationRepository {
           destinationIsObject: this.destinationIsObjectForSource(
             task,
             row.objectKey,
+            targetPolicyIsObject,
           ),
           fileName: row.name,
           mimeType: row.mimeType || 'application/octet-stream',
@@ -621,6 +654,7 @@ export class StorageMigrationRepository {
         destinationIsObject: this.destinationIsObjectForSource(
           task,
           row.objectKey,
+          targetPolicyIsObject,
         ),
         fileName: row.node.name,
         mimeType: row.mimeType || 'application/octet-stream',
@@ -642,6 +676,7 @@ export class StorageMigrationRepository {
     task: StorageMigrationExecutionTask,
     cursor: StorageMigrationCursor,
   ): Promise<StorageMigrationTargetReference[]> {
+    const targetPolicyIsObject = await this.resolveTargetPolicyIsObject(task);
     const failedRows = await this.prisma.blobMigrationResult.findMany({
       orderBy: { id: 'asc' },
       take: task.batchSize,
@@ -676,6 +711,7 @@ export class StorageMigrationRepository {
           destinationIsObject: this.destinationIsObjectForSource(
             task,
             version?.objectKey ?? row.sourceObjectKey,
+            targetPolicyIsObject,
           ),
           fileName: version?.node.name ?? 'file.bin',
           mimeType: version?.mimeType || 'application/octet-stream',
@@ -710,6 +746,7 @@ export class StorageMigrationRepository {
           destinationIsObject: this.destinationIsObjectForSource(
             task,
             node?.objectKey ?? row.sourceObjectKey,
+            targetPolicyIsObject,
           ),
           fileName: node?.name ?? 'file.bin',
           mimeType: node?.mimeType || 'application/octet-stream',
@@ -737,6 +774,7 @@ export class StorageMigrationRepository {
           checksumValue: true,
           objectKey: true,
           sizeBytes: true,
+          storagePolicyId: true,
         },
       });
       if (!version) return null;
@@ -745,6 +783,7 @@ export class StorageMigrationRepository {
         checksumValue: version.checksumValue,
         objectKey: version.objectKey,
         sizeBytes: Number(version.sizeBytes),
+        storagePolicyId: version.storagePolicyId ?? null,
       };
     }
     if (reference.nodeId) {
@@ -755,6 +794,7 @@ export class StorageMigrationRepository {
           checksumValue: true,
           objectKey: true,
           sizeBytes: true,
+          storagePolicyId: true,
         },
       });
       if (!node?.objectKey || node.sizeBytes === null) return null;
@@ -763,6 +803,7 @@ export class StorageMigrationRepository {
         checksumValue: node.checksumValue,
         objectKey: node.objectKey,
         sizeBytes: Number(node.sizeBytes),
+        storagePolicyId: node.storagePolicyId ?? null,
       };
     }
     return null;
@@ -773,6 +814,7 @@ export class StorageMigrationRepository {
     nodeId: string | null;
     sourceObjectKey: string;
     targetObjectKey: string;
+    targetPolicyId?: string | null;
     verifiedAt: Date;
     versionId: string | null;
   }): Promise<boolean> {
@@ -788,6 +830,9 @@ export class StorageMigrationRepository {
           integrityStatus: 'verified',
           lastVerifiedAt: input.verifiedAt,
           objectKey: input.targetObjectKey,
+          ...(input.targetPolicyId !== undefined
+            ? { storagePolicyId: input.targetPolicyId }
+            : {}),
           verificationFailureCode: null,
         },
       });
@@ -805,6 +850,9 @@ export class StorageMigrationRepository {
           integrityStatus: 'verified',
           lastVerifiedAt: input.verifiedAt,
           objectKey: input.targetObjectKey,
+          ...(input.targetPolicyId !== undefined
+            ? { storagePolicyId: input.targetPolicyId }
+            : {}),
           updatedAt: input.verifiedAt,
           verificationFailureCode: null,
         },
@@ -1037,10 +1085,25 @@ export class StorageMigrationRepository {
     return updated ? this.mapTask(updated) : null;
   }
 
+  private async resolveTargetPolicyIsObject(
+    task: StorageMigrationExecutionTask,
+  ): Promise<boolean | null> {
+    if (task.mode !== 'policy-to-policy' || !task.targetPolicyId) return null;
+    const target = await this.prisma.storagePolicy.findUnique({
+      where: { id: task.targetPolicyId },
+      select: { providerType: true },
+    });
+    return target ? target.providerType !== 'local' : null;
+  }
+
   private destinationIsObjectForSource(
     task: StorageMigrationExecutionTask,
     sourceObjectKey: string,
+    targetPolicyIsObject: boolean | null = null,
   ) {
+    if (task.mode === 'policy-to-policy' && targetPolicyIsObject !== null) {
+      return targetPolicyIsObject;
+    }
     if (task.mode === 'local-to-object') return true;
     if (task.mode === 'object-to-local') return false;
     return sourceObjectKey.startsWith('local/');
@@ -1055,6 +1118,9 @@ export class StorageMigrationRepository {
       objectKey: { not: null },
       sizeBytes: { not: null },
     };
+    if (task.mode === 'policy-to-policy' && task.sourcePolicyId) {
+      return { ...base, storagePolicyId: task.sourcePolicyId };
+    }
     if (task.mode === 'local-to-object') {
       return { ...base, objectKey: { startsWith: 'local/' } };
     }
@@ -1081,6 +1147,9 @@ export class StorageMigrationRepository {
       ...(task.workspaceId ? { node: { workspaceId: task.workspaceId } } : {}),
       createdAt: { lte: new Date(task.snapshotAt) },
     };
+    if (task.mode === 'policy-to-policy' && task.sourcePolicyId) {
+      return { ...base, storagePolicyId: task.sourcePolicyId };
+    }
     if (task.mode === 'local-to-object') {
       return { ...base, objectKey: { startsWith: 'local/' } };
     }
@@ -1117,8 +1186,10 @@ export class StorageMigrationRepository {
       progress: this.parseProgress(row.progress),
       retryOfTaskId: row.retryOfTaskId,
       snapshotAt: row.snapshotAt.toISOString(),
+      ...(row.sourcePolicyId ? { sourcePolicyId: row.sourcePolicyId } : {}),
       startedAt: row.startedAt?.toISOString() ?? null,
       status,
+      ...(row.targetPolicyId ? { targetPolicyId: row.targetPolicyId } : {}),
       thresholdBytes:
         row.thresholdBytes !== null && row.thresholdBytes !== undefined
           ? Number(row.thresholdBytes)
@@ -1169,7 +1240,8 @@ export class StorageMigrationRepository {
     if (
       value === 'local-to-object' ||
       value === 'object-to-local' ||
-      value === 'rebalance-hybrid'
+      value === 'rebalance-hybrid' ||
+      value === 'policy-to-policy'
     ) {
       return value;
     }

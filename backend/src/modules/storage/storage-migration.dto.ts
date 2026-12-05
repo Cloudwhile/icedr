@@ -14,6 +14,7 @@ export const STORAGE_MIGRATION_MODES = [
   'local-to-object',
   'object-to-local',
   'rebalance-hybrid',
+  'policy-to-policy',
 ] as const;
 
 export type StorageMigrationMode = (typeof STORAGE_MIGRATION_MODES)[number];
@@ -42,6 +43,8 @@ export type StorageMigrationTaskResponse = {
   actorUserId: string | null;
   status: StorageMigrationTaskStatus;
   mode: StorageMigrationMode;
+  sourcePolicyId?: string | null;
+  targetPolicyId?: string | null;
   workspaceId: string | null;
   deleteSource: boolean;
   dryRun: boolean;
@@ -94,6 +97,14 @@ export type StorageMigrationResultListResponse = {
 export class CreateStorageMigrationTaskDto {
   @IsIn(STORAGE_MIGRATION_MODES)
   mode!: StorageMigrationMode;
+
+  @IsString()
+  @IsOptional()
+  sourcePolicyId?: string;
+
+  @IsString()
+  @IsOptional()
+  targetPolicyId?: string;
 
   @IsString()
   @IsOptional()

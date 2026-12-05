@@ -396,7 +396,7 @@ export class FileNodesController {
     const node = await this.fileNodesService.createFolder({
       ...dto,
       ...this.getFileAccess(session),
-      owner: dto.owner ?? workspaceActor,
+      owner: dto.owner ?? workspaceActor ?? this.getSessionActor(session),
       auditMetadata: createRequestAuditMetadata(session, request),
       ownerUserId: session.user.id,
     });

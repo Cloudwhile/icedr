@@ -6,6 +6,8 @@ import { StorageReconcileRunner } from './storage-reconcile-runner.service';
 import { StorageReconcileRepository } from './storage-reconcile.repository';
 import { StorageSettingsUsageService } from './storage-settings-usage.service';
 import { StorageSettingsRepository } from './storage-settings.repository';
+import { StoragePoliciesRepository } from './storage-policies.repository';
+import { StoragePoliciesService } from './storage-policies.service';
 import { StorageService } from './storage.service';
 import { StorageIntegrityService } from './storage-integrity.service';
 import { StorageIntegrityTaskRepository } from './storage-integrity-task.repository';
@@ -35,6 +37,8 @@ import { StorageMigrationService } from './storage-migration.service';
     StorageMigrationService,
     StorageSettingsRepository,
     StorageSettingsUsageService,
+    StoragePoliciesRepository,
+    StoragePoliciesService,
     StorageService,
   ],
   exports: [
@@ -42,6 +46,7 @@ import { StorageMigrationService } from './storage-migration.service';
     StorageIntegrityAcknowledgementService,
     StorageIntegrityTaskService,
     StorageMigrationService,
+    StoragePoliciesService,
     StorageService,
   ],
 })

@@ -126,6 +126,7 @@ export type StorageUsageTrendPoint = {
 
 export type StorageUsageBreakdownResponse = {
   byDirectory: StorageUsageBreakdownBucket[];
+  byPolicy?: StorageUsageBreakdownBucket[];
   byType: StorageUsageBreakdownBucket[];
   byUser: StorageUsageBreakdownBucket[];
   trend: StorageUsageTrendPoint[];

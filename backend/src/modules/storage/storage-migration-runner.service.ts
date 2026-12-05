@@ -4,10 +4,12 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { createFileObjectKey } from './storage-object-keys';
 import { StorageObjectService } from './storage-object.service';
+import { StoragePoliciesService } from './storage-policies.service';
 import {
   StorageReconcileRepository,
   uploadCompletionClaimLeaseMs,
@@ -52,6 +54,7 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
     private readonly objectStorage: StorageObjectService,
     private readonly settingsUsage: StorageSettingsUsageService,
     private readonly reconcileRepository: StorageReconcileRepository,
+    @Optional() private readonly policiesService?: StoragePoliciesService,
   ) {}
 
   onModuleInit() {
@@ -259,6 +262,53 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runPreflightChecks(task: StorageMigrationExecutionTask) {
+    if (task.mode === 'policy-to-policy') {
+      if (!task.sourcePolicyId || !task.targetPolicyId) {
+        throw new MigrationPreflightError(
+          'STORAGE_MIGRATION_POLICY_MISSING',
+          'Source and target storage policies are required',
+        );
+      }
+      if (this.policiesService) {
+        try {
+          await this.policiesService.testPolicy({
+            policyId: task.sourcePolicyId,
+          });
+          await this.policiesService.testPolicy({
+            policyId: task.targetPolicyId,
+          });
+        } catch (error) {
+          throw new MigrationPreflightError(
+            'STORAGE_POLICY_UNREACHABLE',
+            error instanceof Error
+              ? error.message
+              : 'Source or target storage policy is unreachable',
+          );
+        }
+        if (!task.dryRun) {
+          const [{ toLocalBytes }, targetRecord] = await Promise.all([
+            this.repository.estimateTargetBytes(task),
+            this.policiesService.findPolicyRecord(task.targetPolicyId),
+          ]);
+          if (targetRecord?.providerType === 'local' && toLocalBytes > 0) {
+            const localCapacity =
+              await this.settingsUsage.getLocalCapacitySnapshot();
+            if (
+              localCapacity.known &&
+              localCapacity.availableBytes !== null &&
+              toLocalBytes > localCapacity.availableBytes
+            ) {
+              throw new MigrationPreflightError(
+                'STORAGE_LOCAL_INSUFFICIENT_SPACE',
+                `Local filesystem does not have enough free space (${localCapacity.availableBytes} bytes available, ${toLocalBytes} bytes required)`,
+              );
+            }
+          }
+        }
+      }
+      return;
+    }
+
     const settings = await this.settingsUsage.getResolvedSettings();
     if (!this.settingsUsage.isConfigured(settings)) {
       throw new MigrationPreflightError(
@@ -375,7 +425,11 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
     }
 
     const alreadyOnDestination =
-      !current.objectKey.startsWith('local/') === reference.destinationIsObject;
+      task.mode === 'policy-to-policy' && task.targetPolicyId
+        ? (current as { storagePolicyId?: string | null }).storagePolicyId ===
+          task.targetPolicyId
+        : !current.objectKey.startsWith('local/') ===
+          reference.destinationIsObject;
     if (alreadyOnDestination) {
       const saved = await this.repository.saveResult({
         checksumValue: current.checksumValue,
@@ -396,10 +450,18 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
 
     if (task.dryRun) {
       try {
-        await this.objectStorage.assertObjectExists(
-          reference.sourceObjectKey,
-          current.sizeBytes,
-        );
+        if (task.sourcePolicyId) {
+          await this.objectStorage.assertObjectExists(
+            reference.sourceObjectKey,
+            current.sizeBytes,
+            task.sourcePolicyId,
+          );
+        } else {
+          await this.objectStorage.assertObjectExists(
+            reference.sourceObjectKey,
+            current.sizeBytes,
+          );
+        }
         const saved = await this.repository.saveResult({
           checksumValue: current.checksumValue,
           errorCode: null,
@@ -445,19 +507,21 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
     try {
       const opened = await this.objectStorage.openObjectStream({
         objectKey: reference.sourceObjectKey,
+        ...(task.sourcePolicyId ? { policyId: task.sourcePolicyId } : {}),
         signal,
       });
       const written = await this.objectStorage.writeObjectStream({
         contentType: reference.mimeType || opened.contentType,
         expectedSizeBytes: current.sizeBytes,
         objectKey: targetObjectKey,
+        ...(task.targetPolicyId ? { policyId: task.targetPolicyId } : {}),
         signal,
         stream: opened.stream,
       });
       writtenToDestination = true;
 
       if (written.sizeBytes !== current.sizeBytes) {
-        await this.safeCleanupTarget(targetObjectKey);
+        await this.safeCleanupTarget(targetObjectKey, task.targetPolicyId);
         const saved = await this.repository.saveResult({
           checksumValue: written.checksumSha256,
           errorCode: 'size-mismatch',
@@ -481,7 +545,7 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
         current.checksumValue.toLowerCase() !==
           written.checksumSha256.toLowerCase()
       ) {
-        await this.safeCleanupTarget(targetObjectKey);
+        await this.safeCleanupTarget(targetObjectKey, task.targetPolicyId);
         const saved = await this.repository.saveResult({
           checksumValue: written.checksumSha256,
           errorCode: 'checksum-mismatch',
@@ -500,10 +564,18 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      await this.objectStorage.assertObjectExists(
-        targetObjectKey,
-        current.sizeBytes,
-      );
+      if (task.targetPolicyId) {
+        await this.objectStorage.assertObjectExists(
+          targetObjectKey,
+          current.sizeBytes,
+          task.targetPolicyId,
+        );
+      } else {
+        await this.objectStorage.assertObjectExists(
+          targetObjectKey,
+          current.sizeBytes,
+        );
+      }
 
       const verifiedAt = new Date();
       const swapped = await this.repository.swapObjectKeyAtomically({
@@ -511,12 +583,13 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
         nodeId: reference.nodeId,
         sourceObjectKey: reference.sourceObjectKey,
         targetObjectKey,
+        ...(task.targetPolicyId ? { targetPolicyId: task.targetPolicyId } : {}),
         verifiedAt,
         versionId: reference.versionId,
       });
 
       if (!swapped) {
-        await this.safeCleanupTarget(targetObjectKey);
+        await this.safeCleanupTarget(targetObjectKey, task.targetPolicyId);
         const saved = await this.repository.saveResult({
           checksumValue: written.checksumSha256,
           errorCode: 'target-changed',
@@ -539,6 +612,7 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
       if (task.deleteSource) {
         sourceDeleted = await this.tryDeleteUnreferencedSource(
           reference.sourceObjectKey,
+          task.sourcePolicyId,
         );
       }
 
@@ -558,7 +632,7 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
       if (!saved) throw new MigrationLeaseLostError();
     } catch (error) {
       if (writtenToDestination) {
-        await this.safeCleanupTarget(targetObjectKey);
+        await this.safeCleanupTarget(targetObjectKey, task.targetPolicyId);
       }
       if (
         signal.aborted ||
@@ -584,7 +658,10 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async tryDeleteUnreferencedSource(sourceObjectKey: string) {
+  private async tryDeleteUnreferencedSource(
+    sourceObjectKey: string,
+    sourcePolicyId?: string | null,
+  ) {
     try {
       const now = new Date();
       const isProtected = await this.reconcileRepository.isObjectKeyProtected({
@@ -598,17 +675,25 @@ export class StorageMigrationRunner implements OnModuleInit, OnModuleDestroy {
         ),
       });
       if (isProtected) return false;
-      await this.objectStorage.deleteObject(sourceObjectKey);
+      if (sourcePolicyId) {
+        await this.objectStorage.deleteObject(sourceObjectKey, sourcePolicyId);
+      } else {
+        await this.objectStorage.deleteObject(sourceObjectKey);
+      }
       return true;
     } catch {
       return false;
     }
   }
 
-  private async safeCleanupTarget(targetObjectKey: string) {
-    await this.objectStorage
-      .deleteObject(targetObjectKey)
-      .catch(() => undefined);
+  private async safeCleanupTarget(
+    targetObjectKey: string,
+    targetPolicyId?: string | null,
+  ) {
+    const deletion = targetPolicyId
+      ? this.objectStorage.deleteObject(targetObjectKey, targetPolicyId)
+      : this.objectStorage.deleteObject(targetObjectKey);
+    await deletion.catch(() => undefined);
   }
 
   private classifyItemErrorCode(error: unknown) {

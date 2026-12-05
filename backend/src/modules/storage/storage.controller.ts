@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -10,6 +11,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   ServiceUnavailableException,
@@ -24,6 +26,13 @@ import {
   type StorageMigrationResultStatus,
 } from './storage-migration.dto';
 import { StorageMigrationService } from './storage-migration.service';
+import {
+  ActivateStoragePolicyDto,
+  CreateStoragePolicyDto,
+  TestStoragePolicyDto,
+  UpdateStorageMountDto,
+  UpdateStoragePolicyDto,
+} from './storage-policies.dto';
 import { RunBlobReconcileDto } from './storage-reconcile.dto';
 import {
   UpdateStorageSettingsDto,
@@ -190,6 +199,164 @@ export class StorageController {
     await this.adminGuard.requirePermission(authorization, 'settings', 'read');
     return this.storageService.getPlacementSummary(
       workspaceId?.trim() || undefined,
+    );
+  }
+
+  @Get('policies')
+  async listPolicies(@Headers('authorization') authorization?: string) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    return this.storageService.listPolicies();
+  }
+
+  @Post('policies')
+  @HttpCode(HttpStatus.CREATED)
+  async createPolicy(
+    @Body() dto: CreateStoragePolicyDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.createPolicy(
+      dto,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Patch('policies/:policyId')
+  async updatePolicy(
+    @Param('policyId') policyId: string,
+    @Body() dto: UpdateStoragePolicyDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.updatePolicy(
+      policyId,
+      dto,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Post('policies/:policyId/activate')
+  @HttpCode(HttpStatus.OK)
+  async activatePolicy(
+    @Param('policyId') policyId: string,
+    @Body() dto: ActivateStoragePolicyDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.activatePolicy(
+      policyId,
+      dto ?? {},
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Delete('policies/:policyId')
+  async deletePolicy(
+    @Param('policyId') policyId: string,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.deletePolicy(
+      policyId,
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Post('policies/test')
+  @HttpCode(HttpStatus.OK)
+  async testPolicy(
+    @Body() dto: TestStoragePolicyDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'storage', 'manage');
+    return this.storageService.testPolicy(dto);
+  }
+
+  @Get('mounts')
+  async listMounts(
+    @Query('workspaceId') workspaceId = 'workspace-default',
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'settings', 'read');
+    return this.storageService.listMounts(
+      workspaceId.trim() || 'workspace-default',
+    );
+  }
+
+  @Get('mounts/effective')
+  async getEffectiveMount(
+    @Query('workspaceId') workspaceId = 'workspace-default',
+    @Query('nodeId') nodeId?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'storage', 'read');
+    return this.storageService.resolveEffectiveSummaryForNode(
+      workspaceId.trim() || 'workspace-default',
+      nodeId?.trim() || null,
+    );
+  }
+
+  @Put('mounts/workspace/:workspaceId')
+  async setWorkspaceMount(
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: UpdateStorageMountDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.setWorkspaceMount(
+      workspaceId,
+      dto ?? {},
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
+    );
+  }
+
+  @Put('mounts/folder/:nodeId')
+  async setFolderMount(
+    @Param('nodeId') nodeId: string,
+    @Body() dto: UpdateStorageMountDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'manage',
+    );
+    return this.storageService.setFolderMount(
+      nodeId,
+      dto ?? {},
+      session?.user?.id,
+      createRequestAuditMetadata(session, request),
     );
   }
 

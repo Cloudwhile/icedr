@@ -557,6 +557,9 @@ export class FileNodeVersionsRepository {
             data: {
               mimeType: version.mimeType,
               objectKey: version.objectKey,
+              ...(version.storagePolicyId !== undefined
+                ? { storagePolicyId: version.storagePolicyId }
+                : {}),
               sizeBytes: version.sizeBytes,
               checksumAlgorithm: version.checksumAlgorithm,
               checksumValue: version.checksumValue,
@@ -598,6 +601,9 @@ export class FileNodeVersionsRepository {
         nodeId: node.id,
         versionNumber,
         objectKey: node.objectKey,
+        ...(node.storagePolicyId
+          ? { storagePolicyId: node.storagePolicyId }
+          : {}),
         sizeBytes: node.sizeBytes,
         mimeType: node.mimeType,
         checksumAlgorithm: node.checksumAlgorithm,

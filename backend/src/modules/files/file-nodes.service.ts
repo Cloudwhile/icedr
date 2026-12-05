@@ -484,28 +484,51 @@ export class FileNodesService {
         options.auditMetadata,
       );
     }
-    const distributedStorage =
-      typeof this.storageService.shouldUseObjectStorageForSize === 'function'
-        ? await this.storageService.shouldUseObjectStorageForSize(
-            contentByteLength,
-          )
-        : await this.storageService.distributedStorageEnabled();
+    const resolvedWritePolicy =
+      typeof this.storageService.resolveWritePolicyForUpload === 'function'
+        ? await this.storageService.resolveWritePolicyForUpload({
+            workspaceId: node.workspaceId,
+            parentNodeId: node.parentNodeId,
+            fileSizeBytes: contentByteLength,
+          })
+        : {
+            policyId: null,
+            distributedStorage:
+              typeof this.storageService.shouldUseObjectStorageForSize ===
+              'function'
+                ? await this.storageService.shouldUseObjectStorageForSize(
+                    contentByteLength,
+                  )
+                : await this.storageService.distributedStorageEnabled(),
+          };
+    const { distributedStorage, policyId: storagePolicyId } =
+      resolvedWritePolicy;
     const objectKey = createFileObjectKey({
       distributedStorage,
       fileName: node.name,
       spaceScope: node.spaceScope,
       workspaceId: node.workspaceId,
     });
-    await this.storageService.writeObjectText(
-      objectKey,
-      dto.content,
-      node.mimeType,
-    );
+    if (storagePolicyId) {
+      await this.storageService.writeObjectText(
+        objectKey,
+        dto.content,
+        node.mimeType,
+        storagePolicyId,
+      );
+    } else {
+      await this.storageService.writeObjectText(
+        objectKey,
+        dto.content,
+        node.mimeType,
+      );
+    }
     let updated: FileNodeResponse | null;
     try {
       updated = await this.fileNodesRepository.replaceContentObject({
         id,
         objectKey,
+        ...(storagePolicyId ? { storagePolicyId } : {}),
         sizeBytes: contentByteLength,
         mimeType: node.mimeType,
         uploadedBy: options.actor?.trim() || node.owner,
