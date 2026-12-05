@@ -83,6 +83,7 @@ const copyModels = [
   'filePolicySetting',
   'workspaceShareSetting',
   'storageSetting',
+  'storagePolicy',
   'fileNode',
   'fileVersion',
   'previewArtifact',
@@ -280,6 +281,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   get storageSetting(): PrismaClient['storageSetting'] {
     return this.activeClient.storageSetting as PrismaClient['storageSetting'];
+  }
+
+  get storagePolicy(): PrismaClient['storagePolicy'] {
+    return this.activeClient.storagePolicy as PrismaClient['storagePolicy'];
   }
 
   get transferTask(): PrismaClient['transferTask'] {

@@ -210,6 +210,7 @@ export async function ensureSqliteRuntimeSchema(client: SqliteRawClient) {
   await client.$executeRawUnsafe(
     `UPDATE "storage_settings" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
   );
+  await ensureSqliteStoragePoliciesSchema(client);
   await client.$executeRawUnsafe(
     `UPDATE "workspaces" SET "quota_bytes" = NULL WHERE "quota_bytes" IS NOT NULL AND "quota_bytes" <= 0`,
   );
@@ -367,6 +368,185 @@ export async function ensureSqliteStorageMigrationSchema(
   for (const statement of statements) {
     await client.$executeRawUnsafe(statement);
   }
+  await ensureSqliteColumn(
+    client,
+    'blob_migration_tasks',
+    'source_policy_id',
+    'TEXT',
+  );
+  await ensureSqliteColumn(
+    client,
+    'blob_migration_tasks',
+    'target_policy_id',
+    'TEXT',
+  );
+}
+
+export async function ensureSqliteStoragePoliciesSchema(
+  client: SqliteRawClient,
+) {
+  await client.$executeRawUnsafe(
+    'CREATE TABLE IF NOT EXISTS "storage_policies" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "provider_type" TEXT NOT NULL, "enabled" INTEGER NOT NULL DEFAULT 0, "is_default" INTEGER NOT NULL DEFAULT 0, "local_subpath" TEXT NOT NULL DEFAULT \'\', "endpoint" TEXT NOT NULL DEFAULT \'\', "region" TEXT NOT NULL DEFAULT \'us-east-1\', "bucket" TEXT NOT NULL DEFAULT \'\', "access_key_id" TEXT NOT NULL DEFAULT \'\', "secret_access_key" TEXT NOT NULL DEFAULT \'\', "force_path_style" INTEGER NOT NULL DEFAULT 1, "quota_bytes" INTEGER, "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "updated_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+  );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "storage_policies_enabled_default_idx" ON "storage_policies"("enabled", "is_default")',
+  );
+  await ensureSqliteColumn(client, 'workspaces', 'storage_policy_id', 'TEXT');
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "workspaces_storage_policy_id_idx" ON "workspaces"("storage_policy_id")',
+  );
+  await ensureSqliteColumn(client, 'file_nodes', 'storage_policy_id', 'TEXT');
+  await ensureSqliteColumn(
+    client,
+    'file_nodes',
+    'mounted_storage_policy_id',
+    'TEXT',
+  );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "file_nodes_storage_policy_id_idx" ON "file_nodes"("storage_policy_id")',
+  );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "file_nodes_mounted_storage_policy_id_idx" ON "file_nodes"("mounted_storage_policy_id")',
+  );
+  await ensureSqliteColumn(
+    client,
+    'file_versions',
+    'storage_policy_id',
+    'TEXT',
+  );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "file_versions_storage_policy_id_idx" ON "file_versions"("storage_policy_id")',
+  );
+  await ensureSqliteColumn(
+    client,
+    'preview_artifacts',
+    'storage_policy_id',
+    'TEXT',
+  );
+  await ensureSqliteColumn(
+    client,
+    'upload_sessions',
+    'storage_policy_id',
+    'TEXT',
+  );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "upload_sessions_storage_policy_id_idx" ON "upload_sessions"("storage_policy_id")',
+  );
+
+  await client.$executeRawUnsafe(
+    `INSERT OR IGNORE INTO "storage_policies" (
+       "id", "name", "provider_type", "enabled", "is_default", "local_subpath", "quota_bytes", "created_at", "updated_at"
+     )
+     SELECT
+       'sp_default_local',
+       'Local Default Storage',
+       'local',
+       1,
+       CASE
+         WHEN "storage_mode" IN ('object', 'hybrid')
+           AND "endpoint" <> ''
+           AND "bucket" <> ''
+           AND "access_key_id" <> ''
+           AND "secret_access_key" <> ''
+         THEN 0
+         ELSE 1
+       END,
+       '',
+       CASE WHEN "storage_mode" = 'local' THEN "quota_bytes" ELSE NULL END,
+       "updated_at",
+       "updated_at"
+     FROM "storage_settings"
+     WHERE "setting_key" = 'global'`,
+  );
+  await client.$executeRawUnsafe(
+    `INSERT OR IGNORE INTO "storage_policies" (
+       "id", "name", "provider_type", "enabled", "is_default", "local_subpath", "created_at", "updated_at"
+     )
+     SELECT
+       'sp_default_local',
+       'Local Default Storage',
+       'local',
+       1,
+       1,
+       '',
+       CURRENT_TIMESTAMP,
+       CURRENT_TIMESTAMP
+     WHERE NOT EXISTS (SELECT 1 FROM "storage_policies")`,
+  );
+  await client.$executeRawUnsafe(
+    `INSERT OR IGNORE INTO "storage_policies" (
+       "id", "name", "provider_type", "enabled", "is_default", "local_subpath",
+       "endpoint", "region", "bucket", "access_key_id", "secret_access_key", "force_path_style",
+       "quota_bytes", "created_at", "updated_at"
+     )
+     SELECT
+       'sp_legacy_object',
+       CASE "storage_preset"
+         WHEN 'aws' THEN 'Amazon S3'
+         WHEN 'tencent-cos' THEN 'Tencent Cloud COS'
+         WHEN 'aliyun-oss' THEN 'Alibaba Cloud OSS'
+         WHEN 'cloudflare-r2' THEN 'Cloudflare R2'
+         ELSE 'Custom S3 / MinIO'
+       END,
+       CASE
+         WHEN "storage_preset" IN ('aws', 'tencent-cos', 'aliyun-oss', 'cloudflare-r2', 'custom')
+         THEN "storage_preset"
+         ELSE 'custom'
+       END,
+       CASE WHEN "endpoint" <> '' AND "bucket" <> '' AND "access_key_id" <> '' AND "secret_access_key" <> '' THEN 1 ELSE 0 END,
+       CASE WHEN "storage_mode" IN ('object', 'hybrid') AND "endpoint" <> '' AND "bucket" <> '' AND "access_key_id" <> '' AND "secret_access_key" <> '' THEN 1 ELSE 0 END,
+       '',
+       "endpoint",
+       "region",
+       "bucket",
+       "access_key_id",
+       "secret_access_key",
+       "force_path_style",
+       "quota_bytes",
+       "updated_at",
+       "updated_at"
+     FROM "storage_settings"
+     WHERE "setting_key" = 'global'
+       AND ("endpoint" <> '' OR "bucket" <> '' OR "access_key_id" <> '' OR "storage_mode" IN ('object', 'hybrid'))`,
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "file_nodes"
+     SET "storage_policy_id" = CASE
+       WHEN "object_key" LIKE 'local/%' THEN 'sp_default_local'
+       WHEN EXISTS (SELECT 1 FROM "storage_policies" WHERE "id" = 'sp_legacy_object') THEN 'sp_legacy_object'
+       ELSE 'sp_default_local'
+     END
+     WHERE "object_key" IS NOT NULL
+       AND "storage_policy_id" IS NULL`,
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "file_versions"
+     SET "storage_policy_id" = CASE
+       WHEN "object_key" LIKE 'local/%' THEN 'sp_default_local'
+       WHEN EXISTS (SELECT 1 FROM "storage_policies" WHERE "id" = 'sp_legacy_object') THEN 'sp_legacy_object'
+       ELSE 'sp_default_local'
+     END
+     WHERE "storage_policy_id" IS NULL`,
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "upload_sessions"
+     SET "storage_policy_id" = CASE
+       WHEN "object_key" LIKE 'local/%' THEN 'sp_default_local'
+       WHEN EXISTS (SELECT 1 FROM "storage_policies" WHERE "id" = 'sp_legacy_object') THEN 'sp_legacy_object'
+       ELSE 'sp_default_local'
+     END
+     WHERE "storage_policy_id" IS NULL`,
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "preview_artifacts"
+     SET "storage_policy_id" = CASE
+       WHEN COALESCE("preview_object_key", "source_object_key", '') LIKE 'local/%' THEN 'sp_default_local'
+       WHEN EXISTS (SELECT 1 FROM "storage_policies" WHERE "id" = 'sp_legacy_object') THEN 'sp_legacy_object'
+       ELSE 'sp_default_local'
+     END
+     WHERE ("preview_object_key" IS NOT NULL OR "source_object_key" IS NOT NULL)
+       AND "storage_policy_id" IS NULL`,
+  );
 }
 
 async function backfillSqliteStoragePresets(client: SqliteRawClient) {

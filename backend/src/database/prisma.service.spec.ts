@@ -330,6 +330,8 @@ describe('PrismaService', () => {
             'verification_failure_code',
             'integrity_acknowledged_at',
             'integrity_acknowledged_by',
+            'storage_policy_id',
+            'mounted_storage_policy_id',
           ],
           file_versions: [
             'checksum_algorithm',
@@ -339,6 +341,7 @@ describe('PrismaService', () => {
             'verification_failure_code',
             'integrity_acknowledged_at',
             'integrity_acknowledged_by',
+            'storage_policy_id',
           ],
           blob_integrity_results: ['acknowledged_at', 'acknowledged_by'],
           upload_sessions: [
@@ -347,7 +350,11 @@ describe('PrismaService', () => {
             'conflict_target_node_id',
             'conflict_target_object_key',
             'multipart_cleaned_at',
+            'storage_policy_id',
           ],
+          preview_artifacts: ['storage_policy_id'],
+          workspaces: ['storage_policy_id'],
+          blob_migration_tasks: ['source_policy_id', 'target_policy_id'],
           storage_settings: ['storage_profile_explicit'],
         };
         return Promise.resolve(
