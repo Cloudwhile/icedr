@@ -104,6 +104,7 @@ vi.mock("@/components/ui/app-dialog-shell", () => ({
   AppDialogBody: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   AppDialogFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
   AppDialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
+  AppDialogHeaderBadge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
   AppDialogShell: ({ children, open }: { children: ReactNode; open: boolean }) =>
     open ? <div role="dialog">{children}</div> : null,
   AppDialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,

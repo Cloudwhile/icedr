@@ -122,6 +122,114 @@ export type StorageProviderPreset =
   | "cloudflare-r2"
   | "custom";
 
+export type StoragePolicyProviderType = "local" | StorageProviderPreset;
+
+export type StoragePolicyStatus = "default" | "active" | "disabled" | "draft";
+
+export type StoragePolicyItem = {
+  id: string;
+  name: string;
+  providerType: StoragePolicyProviderType;
+  enabled: boolean;
+  isDefault: boolean;
+  localSubpath: string;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  forcePathStyle: boolean;
+  quotaBytes: number | null;
+  configured: boolean;
+  secretAccessKeyConfigured: boolean;
+  status: StoragePolicyStatus;
+  fileCount: number;
+  usedBytes: number;
+  mountCount: number;
+  localResolvedPath: string | null;
+  physicalAvailableBytes: number | null;
+  physicalCapacityBytes: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StoragePolicyListResponse = {
+  policies: StoragePolicyItem[];
+  summary: {
+    total: number;
+    active: number;
+    draft: number;
+    mounted: number;
+    defaultPolicyId: string | null;
+  };
+};
+
+export type CreateStoragePolicyInput = {
+  name: string;
+  providerType: StoragePolicyProviderType;
+  enabled?: boolean;
+  isDefault?: boolean;
+  localSubpath?: string;
+  endpoint?: string;
+  region?: string;
+  bucket?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle?: boolean;
+  quotaBytes?: number | null;
+};
+
+export type UpdateStoragePolicyInput = Partial<CreateStoragePolicyInput> & {
+  clearSecretAccessKey?: boolean;
+};
+
+export type TestStoragePolicyInput = UpdateStoragePolicyInput & {
+  policyId?: string;
+};
+
+export type StoragePolicyTestResponse = {
+  ok: true;
+  providerType: StoragePolicyProviderType;
+  target: string;
+  checkedAt: string;
+};
+
+export type StorageMountSource = "folder" | "ancestor" | "workspace" | "global";
+
+export type StorageFolderMountItem = {
+  nodeId: string;
+  name: string;
+  path: string;
+  workspaceId: string;
+  policyId: string;
+  policyName: string;
+  providerType: StoragePolicyProviderType;
+  policyEnabled: boolean;
+  updatedAt: string;
+};
+
+export type StorageMountListResponse = {
+  workspaceId: string;
+  globalDefaultPolicy: Pick<
+    StoragePolicyItem,
+    "id" | "name" | "providerType" | "status"
+  > | null;
+  workspacePolicyId: string | null;
+  effectiveWorkspacePolicy: Pick<
+    StoragePolicyItem,
+    "id" | "name" | "providerType" | "status"
+  > | null;
+  folderMounts: StorageFolderMountItem[];
+};
+
+export type ResolvedStoragePolicySummary = {
+  policyId: string;
+  policyName: string;
+  providerType: StoragePolicyProviderType;
+  source: StorageMountSource;
+  mountedNodeId: string | null;
+  explicitPolicyId: string | null;
+};
+
 export type StorageSettings = {
   distributedStorageEnabled: boolean;
   storageMode?: StorageMode;
@@ -205,7 +313,8 @@ export type StoragePlacementSummary = {
 export type StorageMigrationMode =
   | "local-to-object"
   | "object-to-local"
-  | "rebalance-hybrid";
+  | "rebalance-hybrid"
+  | "policy-to-policy";
 
 export type StorageMigrationTaskStatus =
   | "queued"
@@ -231,6 +340,8 @@ export type StorageMigrationTask = {
   actorUserId: string | null;
   status: StorageMigrationTaskStatus;
   mode: StorageMigrationMode;
+  sourcePolicyId?: string | null;
+  targetPolicyId?: string | null;
   workspaceId: string | null;
   deleteSource: boolean;
   dryRun: boolean;
@@ -282,6 +393,8 @@ export type StorageMigrationResultList = {
 
 export type CreateStorageMigrationTaskInput = {
   mode: StorageMigrationMode;
+  sourcePolicyId?: string;
+  targetPolicyId?: string;
   workspaceId?: string;
   deleteSource?: boolean;
   dryRun?: boolean;
@@ -367,6 +480,7 @@ export type StorageUsageTrendPoint = {
 
 export type StorageUsageBreakdown = {
   byDirectory: StorageUsageBreakdownBucket[];
+  byPolicy?: StorageUsageBreakdownBucket[];
   byType: StorageUsageBreakdownBucket[];
   byUser: StorageUsageBreakdownBucket[];
   trend: StorageUsageTrendPoint[];
@@ -749,6 +863,8 @@ export type FileNodeResponse = {
   mimeType: string;
   sizeBytes: number | null;
   hasContent: boolean;
+  storagePolicyId?: string | null;
+  mountedStoragePolicyId?: string | null;
   owner: string;
   ownerUserId: string | null;
   spaceScope: DriveSpaceScope;

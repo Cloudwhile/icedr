@@ -1,13 +1,19 @@
 import { requestDriveApi } from "./drive-api-client";
 import type {
   CreateStorageMigrationTaskInput,
+  CreateStoragePolicyInput,
   DriveSpaceScope,
   FilePolicySettings,
+  ResolvedStoragePolicySummary,
   StorageMigrationResultList,
   StorageMigrationResultStatus,
   StorageMigrationTask,
   StorageMigrationTaskList,
+  StorageMountListResponse,
   StoragePlacementSummary,
+  StoragePolicyItem,
+  StoragePolicyListResponse,
+  StoragePolicyTestResponse,
   StorageSettings,
   StorageSettingsInput,
   StorageTestResponse,
@@ -15,9 +21,11 @@ import type {
   StorageUsageBreakdown,
   SystemOverview,
   SystemUpdateStatus,
+  TestStoragePolicyInput,
   TransferResponse,
   TransferTaskFailureCode,
   TransferTaskStatus,
+  UpdateStoragePolicyInput,
   UserStorageQuota,
   WorkspaceShareSettings,
 } from "./drive-api-types";
@@ -96,6 +104,102 @@ export function testStorageSettings(settings: StorageSettingsInput) {
     method: "POST",
     body: JSON.stringify(settings),
   });
+}
+
+export function fetchStoragePolicies() {
+  return requestDriveApi<StoragePolicyListResponse>("/storage/policies");
+}
+
+export function createStoragePolicy(input: CreateStoragePolicyInput) {
+  return requestDriveApi<StoragePolicyItem>("/storage/policies", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateStoragePolicy(
+  policyId: string,
+  input: UpdateStoragePolicyInput,
+) {
+  return requestDriveApi<StoragePolicyItem>(
+    `/storage/policies/${encodeURIComponent(policyId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function activateStoragePolicy(
+  policyId: string,
+  setAsDefault = false,
+) {
+  return requestDriveApi<StoragePolicyItem>(
+    `/storage/policies/${encodeURIComponent(policyId)}/activate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ setAsDefault }),
+    },
+  );
+}
+
+export function deleteStoragePolicy(policyId: string) {
+  return requestDriveApi<{ deleted: boolean; id: string }>(
+    `/storage/policies/${encodeURIComponent(policyId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function testStoragePolicy(input: TestStoragePolicyInput) {
+  return requestDriveApi<StoragePolicyTestResponse>("/storage/policies/test", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchStorageMounts(workspaceId = "workspace-default") {
+  return requestDriveApi<StorageMountListResponse>(
+    `/storage/mounts?workspaceId=${encodeURIComponent(workspaceId)}`,
+  );
+}
+
+export function fetchEffectiveStorageMount(
+  workspaceId = "workspace-default",
+  nodeId?: string | null,
+) {
+  const query = new URLSearchParams({ workspaceId });
+  if (nodeId) query.set("nodeId", nodeId);
+  return requestDriveApi<ResolvedStoragePolicySummary>(
+    `/storage/mounts/effective?${query.toString()}`,
+  );
+}
+
+export function updateWorkspaceStorageMount(
+  workspaceId: string,
+  policyId: string | null,
+) {
+  return requestDriveApi<StorageMountListResponse>(
+    `/storage/mounts/workspace/${encodeURIComponent(workspaceId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ policyId }),
+    },
+  );
+}
+
+export function updateFolderStorageMount(
+  nodeId: string,
+  policyId: string | null,
+) {
+  return requestDriveApi<ResolvedStoragePolicySummary>(
+    `/storage/mounts/folder/${encodeURIComponent(nodeId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ policyId }),
+    },
+  );
 }
 
 export function fetchStoragePlacement(workspaceId?: string) {

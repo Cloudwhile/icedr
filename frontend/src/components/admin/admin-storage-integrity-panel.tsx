@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { AppAlert } from "@/components/ui/app-alert";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { AppInput } from "@/components/ui/app-input";
 import { LocalIcon } from "@/components/ui/app-icon";
@@ -147,9 +148,6 @@ export function AdminStorageIntegrityPanel({
       >
         <header className="admin-integrity-commandbar">
           <div>
-            <span className="admin-integrity-kicker">
-              {t("storageIntegrity.kicker")}
-            </span>
             <h1>{t("storageIntegrity.title")}</h1>
             <p>{t("storageIntegrity.subtitle")}</p>
           </div>
@@ -220,10 +218,9 @@ export function AdminStorageIntegrityPanel({
         </div>
 
         {controller.error ? (
-          <div className="admin-integrity-alert" role="alert">
-            <LocalIcon name="exclamation" size={16} />
-            <span>{translateControllerError(controller.error, t)}</span>
-          </div>
+          <AppAlert compact tone="danger">
+            {translateControllerError(controller.error, t)}
+          </AppAlert>
         ) : null}
 
         <section
@@ -321,9 +318,12 @@ export function AdminStorageIntegrityPanel({
               data-scope={globalRun ? "global" : "workspace"}
             >
               <span className="admin-integrity-scope-note">
-                {globalRun
-                  ? t("storageIntegrity.confirmAll")
-                  : t("storageIntegrity.workspaceRun")}
+                <LocalIcon name="info" size={15} />
+                <span>
+                  {globalRun
+                    ? t("storageIntegrity.confirmAll")
+                    : t("storageIntegrity.workspaceRun")}
+                </span>
               </span>
               <ToolButton
                 showLabel

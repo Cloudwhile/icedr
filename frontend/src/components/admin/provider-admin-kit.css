@@ -1,0 +1,572 @@
+/*
+ * ICEDR Shared Provider Administration Kit
+ * Used identically by OAuth Providers & Storage Policies (and any future provider modules).
+ */
+
+.icedr-provider-toolbar-card {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.icedr-provider-overview {
+  align-items: center;
+  display: grid;
+  gap: 16px 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  padding: 16px 20px;
+}
+
+.icedr-provider-overview-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.icedr-provider-kpi-strip {
+  align-items: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.icedr-provider-kpi-item {
+  align-content: center;
+  display: grid;
+  gap: 2px;
+  min-width: 78px;
+  padding: 0 16px;
+}
+
+.icedr-provider-kpi-item:first-child {
+  padding-left: 0;
+}
+
+.icedr-provider-kpi-item:last-child {
+  padding-right: 0;
+}
+
+.icedr-provider-kpi-item + .icedr-provider-kpi-item {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+
+.icedr-provider-kpi-item dt {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.icedr-provider-kpi-item dd {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.25;
+  margin: 0;
+}
+
+.icedr-provider-kpi-item[data-tone="secure"] dd {
+  color: var(--ui-success-text);
+}
+
+.icedr-provider-kpi-item[data-tone="accent"] dd {
+  color: var(--ui-accent-text);
+}
+
+.icedr-provider-kpi-item[data-tone="warning"] dd,
+.icedr-provider-kpi-item[data-tone="risk"] dd {
+  color: var(--ui-warning-text);
+}
+
+/* Integrated Filter Bar */
+.icedr-provider-filterbar {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border-top: 1px solid var(--ui-border-subtle);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(148px, 184px) minmax(136px, 160px) minmax(200px, 1fr) auto;
+  min-width: 0;
+  padding: 12px 20px;
+}
+
+.icedr-provider-filterbar .icedr-app-select-shell {
+  min-height: 36px;
+}
+
+.icedr-provider-search-field {
+  align-items: center;
+  background: var(--ui-control-surface);
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--radius-md);
+  color: var(--ui-text-tertiary);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 15px minmax(0, 1fr);
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 11px;
+  transition: border-color 140ms var(--motion-ease), box-shadow 140ms var(--motion-ease);
+}
+
+.icedr-provider-search-field:focus-within {
+  border-color: var(--ui-focus-outline);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+
+.icedr-provider-search-field .icedr-app-input,
+.icedr-provider-search-field .input,
+.icedr-provider-search-field .input--secondary {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-height: 34px !important;
+  min-width: 0;
+  outline: none !important;
+  padding-inline: 0 !important;
+}
+
+/* Provider Groups Stack */
+.icedr-provider-groups {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.icedr-provider-group-card {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.icedr-provider-group-header {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--ui-text-primary);
+  cursor: pointer;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto 18px;
+  min-height: 54px;
+  padding: 10px 18px;
+  text-align: left;
+  transition: background-color 140ms var(--motion-ease);
+  width: 100%;
+}
+
+.icedr-provider-group-header:hover {
+  background: var(--ui-surface-subtle);
+}
+
+.icedr-provider-group-header:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
+}
+
+.icedr-provider-group-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.icedr-provider-group-copy strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icedr-provider-group-copy small {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  line-height: 1.35;
+}
+
+.icedr-provider-group-chevron {
+  align-items: center;
+  color: var(--ui-text-tertiary);
+  display: inline-flex;
+  justify-content: center;
+}
+
+.icedr-provider-table-shell {
+  border-top: 1px solid var(--ui-border-subtle);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.icedr-provider-table-grid {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: var(--provider-grid-columns);
+  min-width: 740px;
+}
+
+.icedr-provider-table-head {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.01em;
+  min-height: 36px;
+  padding: 0 18px;
+}
+
+.icedr-provider-table-row {
+  border-top: 1px solid var(--ui-border-subtle);
+  min-height: 60px;
+  padding: 10px 18px;
+  transition: background-color 120ms var(--motion-ease);
+}
+
+.icedr-provider-table-row:hover {
+  background: color-mix(in srgb, var(--ui-surface-subtle) 72%, transparent);
+}
+
+.icedr-provider-table-cell {
+  min-width: 0;
+}
+
+.icedr-provider-table-actions {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.icedr-provider-table-empty {
+  align-items: center;
+  color: var(--ui-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-ui-sm);
+  gap: 10px;
+  justify-content: space-between;
+  padding: 16px 18px;
+}
+
+/* Unified Empty State Card */
+.icedr-provider-empty-card {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: center;
+  padding: 44px 24px;
+  text-align: center;
+}
+
+.icedr-provider-empty-icon {
+  align-items: center;
+  background: var(--ui-surface-raised);
+  border-radius: 999px;
+  color: var(--ui-text-tertiary);
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+
+.icedr-provider-empty-title {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-base);
+  font-weight: var(--font-weight-semibold);
+  margin: 2px 0 0;
+}
+
+.icedr-provider-empty-desc {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-sm);
+  margin: 0;
+  max-width: 46ch;
+}
+
+.icedr-provider-empty-actions {
+  margin-top: 6px;
+}
+
+/* =========================================================================
+ * SHARED PROVIDER CONFIG DIALOG (Used by BOTH OAuth & Storage Policy!)
+ * ========================================================================= */
+.icedr-provider-config-dialog {
+  max-height: calc(100dvh - 36px);
+  max-width: 920px;
+  width: 100%;
+}
+
+.icedr-provider-dialog-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.icedr-provider-dialog-context {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icedr-provider-dialog-context-text {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icedr-provider-dialog-context-text strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.icedr-provider-dialog-context-text small {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+}
+
+.icedr-provider-dialog-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.icedr-provider-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.icedr-provider-section-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.icedr-provider-section-title {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.005em;
+  margin: 0;
+}
+
+.icedr-provider-doc-link {
+  align-items: center;
+  color: var(--ui-accent-text);
+  display: inline-flex;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-decoration: none;
+  transition: background-color 140ms var(--motion-ease);
+}
+
+.icedr-provider-doc-link:hover {
+  background: color-mix(in srgb, var(--ui-accent) 9%, transparent);
+}
+
+.icedr-provider-doc-link:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+/* Template Picker Cards */
+.icedr-provider-template-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.icedr-provider-template-card {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 10px;
+  color: var(--ui-text-primary);
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  min-height: 58px;
+  min-width: 0;
+  padding: 10px 12px;
+  text-align: left;
+  transition:
+    background-color 140ms var(--motion-ease),
+    border-color 140ms var(--motion-ease),
+    box-shadow 140ms var(--motion-ease);
+}
+
+.icedr-provider-template-card:hover:not(:disabled) {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-border-strong);
+}
+
+.icedr-provider-template-card[data-active="true"] {
+  background: color-mix(in srgb, var(--ui-accent) 8%, var(--ui-surface));
+  border-color: var(--ui-accent);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .icedr-provider-template-card[data-active="true"] {
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface));
+}
+
+.icedr-provider-template-card:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.icedr-provider-template-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.icedr-provider-template-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.icedr-provider-template-copy strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icedr-provider-template-copy small {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shared Switch Control (WCAG >= 24x24px) */
+.icedr-provider-switch {
+  align-items: center;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-ui-sm);
+  gap: 10px;
+  min-height: 28px;
+}
+
+.icedr-provider-switch input[type="checkbox"] {
+  appearance: none;
+  background: var(--ui-border-strong);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  height: 24px;
+  margin: 0;
+  position: relative;
+  transition: background-color 140ms var(--motion-ease);
+  width: 42px;
+}
+
+.icedr-provider-switch input[type="checkbox"]::after {
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: none;
+  content: "";
+  height: 18px;
+  left: 3px;
+  position: absolute;
+  top: 3px;
+  transition: transform 140ms var(--motion-ease);
+  width: 18px;
+}
+
+.icedr-provider-switch input[type="checkbox"]:checked {
+  background: var(--ui-accent);
+}
+
+.icedr-provider-switch input[type="checkbox"]:checked::after {
+  transform: translateX(18px);
+}
+
+.icedr-provider-switch input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.icedr-provider-switch input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.icedr-provider-form-grid {
+  display: grid;
+  gap: 14px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.icedr-provider-form-span {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 820px) {
+  .icedr-provider-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .icedr-provider-filterbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .icedr-provider-search-field {
+    grid-column: 1 / -1;
+  }
+
+  .icedr-provider-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .icedr-provider-form-grid,
+  .icedr-provider-template-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

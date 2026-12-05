@@ -377,8 +377,7 @@
   width: auto;
 }
 
-.admin-shell .drive-oauth-table-empty,
-.admin-shell .drive-oauth-empty {
+.admin-shell .drive-oauth-table-empty {
   align-items: center;
   color: var(--drive-ui-muted);
   display: flex;
@@ -387,10 +386,12 @@
   font-weight: var(--font-weight-semibold);
   gap: 10px;
   justify-content: center;
+  line-height: 1.5;
   min-height: 96px;
   padding: 16px;
-  line-height: 1.5;
 }
+
+/* Empty state styling lives in provider-admin-kit.css (.icedr-provider-empty-card) */
 
 .admin-shell .drive-oauth-provider-mark[data-provider="oidc"] {
   background: color-mix(in srgb, var(--ui-info) 12%, var(--ui-surface));
@@ -774,14 +775,19 @@
 
 .drive-oauth-copy-field {
   align-items: center;
-  display: grid;
-  gap: 6px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.drive-oauth-copy-field > :first-child {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .drive-oauth-secret-field {
-  gap: 12px;
+  gap: 8px;
 }
 
 .drive-oauth-copy-field .icedr-tool-button:not(.icedr-tool-button-labeled) {
@@ -857,9 +863,9 @@
   color: var(--drive-ui-ink);
   cursor: pointer;
   display: grid;
-  gap: 9px;
-  grid-template-columns: 34px minmax(0, 1fr);
-  min-height: 28px;
+  gap: 10px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  min-height: 30px;
   min-width: 0;
 }
 
@@ -868,12 +874,13 @@
   background: var(--ui-border-strong);
   border: 0;
   border-radius: var(--radius-full);
-  height: 18px;
+  cursor: pointer;
+  height: 24px;
   margin: 0;
-  padding: 2px;
+  padding: 3px;
   position: relative;
   transition: background-color 150ms var(--motion-ease);
-  width: 34px;
+  width: 42px;
 }
 
 .drive-oauth-policy-toggle input::before {
@@ -882,10 +889,10 @@
   box-shadow: var(--drive-ui-shadow-1);
   content: "";
   display: block;
-  height: 14px;
+  height: 18px;
   transform: translateX(0);
   transition: transform 150ms var(--motion-ease-emphasized);
-  width: 14px;
+  width: 18px;
 }
 
 .drive-oauth-policy-toggle input:checked {
@@ -893,7 +900,7 @@
 }
 
 .drive-oauth-policy-toggle input:checked::before {
-  transform: translateX(16px);
+  transform: translateX(18px);
 }
 
 .drive-oauth-policy-toggle input:focus-visible {
@@ -922,6 +929,8 @@
   gap: 5px;
   line-height: max(1.5em, 16px);
   max-width: 100%;
+  min-height: 28px;
+  padding: 4px 2px;
   text-decoration: none;
 }
 
@@ -1161,14 +1170,36 @@
   overflow-wrap: anywhere;
 }
 
-.drive-oauth-test-result[data-tone="risk"] {
-  background: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-danger) 36%, var(--ui-border-default));
+.drive-oauth-test-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drive-oauth-test-check-chip {
+  align-items: center;
+  background: color-mix(in srgb, var(--ui-surface) 82%, transparent);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 6px;
+  color: var(--ui-text-primary);
+  display: inline-flex;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+  gap: 5px;
+  padding: 3px 8px;
+}
+
+.drive-oauth-test-check-chip[data-ok="true"] {
+  color: var(--ui-success-text);
+}
+
+.drive-oauth-test-check-chip[data-ok="false"] {
   color: var(--ui-danger-text);
 }
 
-.drive-oauth-test-result[data-tone="risk"] > div > span[data-ok="false"] {
-  color: var(--ui-danger-text);
+.drive-oauth-test-check-chip small {
+  color: var(--ui-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (pointer: coarse) {

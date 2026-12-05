@@ -1,6 +1,9 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import {
+  ProviderGroupCard,
+  ProviderKpiStrip,
+} from "@/components/admin/provider-admin-kit";
 import { AppMenu } from "@/components/ui/app-menu";
 import { OAuthProviderMark } from "@/components/ui/oauth-provider-mark";
 import type { OAuthProviderTemplate } from "@/extensions/oauth/provider-catalog";
@@ -13,39 +16,36 @@ import {
   ToolButton,
 } from "@/views/drive/drive-primitives";
 
+const OAUTH_TABLE_COLUMNS =
+  "minmax(124px, 0.95fr) minmax(112px, 0.85fr) minmax(176px, 1.35fr) minmax(118px, 0.85fr) minmax(88px, 0.65fr) minmax(210px, auto)";
+
 export function OAuthSummary({
   summary,
 }: {
   summary: { active: number; configuredProviders: number; draft: number };
 }) {
   const t = useTranslations();
-  const items = [
-    {
-      label: t("admin.oauthConfiguredProviderCount"),
-      tone: "neutral",
-      value: summary.configuredProviders,
-    },
-    {
-      label: t("admin.oauthActiveCount"),
-      tone: "secure",
-      value: summary.active,
-    },
-    {
-      label: t("admin.oauthDraftCount"),
-      tone: "risk",
-      value: summary.draft,
-    },
-  ];
 
   return (
-    <dl className="drive-oauth-summary">
-      {items.map((item) => (
-        <div data-tone={item.tone} key={item.label}>
-          <dt>{item.label}</dt>
-          <dd>{item.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <ProviderKpiStrip
+      items={[
+        {
+          label: t("admin.oauthConfiguredProviderCount"),
+          tone: "neutral",
+          value: summary.configuredProviders,
+        },
+        {
+          label: t("admin.oauthActiveCount"),
+          tone: "secure",
+          value: summary.active,
+        },
+        {
+          label: t("admin.oauthDraftCount"),
+          tone: "warning",
+          value: summary.draft,
+        },
+      ]}
+    />
   );
 }
 
@@ -89,98 +89,62 @@ export function OAuthProviderGroup({
   const t = useTranslations();
 
   return (
-    <section
-      className="drive-oauth-provider-group"
-      style={
-        { "--oauth-provider-accent": template.accent } as CSSProperties
-      }
-    >
-      <button
-        aria-expanded={!collapsed}
-        className="drive-oauth-provider-group-header"
-        onClick={onToggle}
-        type="button"
-      >
-        <OAuthProviderMark provider={template.key} />
-        <span className="drive-oauth-provider-group-copy">
-          <strong>{template.displayName}</strong>
-        </span>
-        <span className="drive-oauth-provider-count">
-          {t("admin.oauthProviderConfigCount", { count: providers.length })}
-        </span>
-        <LocalIcon
-          name={collapsed ? "arrow_right" : "arrow_down"}
-          size={16}
-        />
-      </button>
-
-      {!collapsed ? (
-        <div
-          aria-label={template.displayName}
-          className="drive-oauth-table-shell"
-          role="table"
-        >
-          <div role="rowgroup">
-            <div className="drive-oauth-table drive-oauth-table-head" role="row">
-              <span role="columnheader">{t("admin.oauthConfigName")}</span>
-              <span role="columnheader">{t("admin.oauthClientId")}</span>
-              <span role="columnheader">{t("admin.oauthRedirectUri")}</span>
-              <span role="columnheader">{t("admin.oauthCreatedAt")}</span>
-              <span role="columnheader">{t("admin.oauthStatus")}</span>
-              <span role="columnheader">{t("admin.oauthActions")}</span>
-            </div>
-          </div>
-          <div role="rowgroup">
-            {providers.length === 0 ? (
-              <div className="drive-oauth-table-empty" role="row">
-                <div
-                  role="cell"
-                  style={{ alignItems: "center", display: "flex", gap: "8px" }}
-                >
-                  <span>{t("admin.oauthProviderEmpty")}</span>
-                  <ToolButton
-                    showLabel
-                    disabled={savingKey !== null}
-                    label={t(
-                      onResetFilters
-                        ? "audit.resetFilters"
-                        : "admin.oauthAddProvider",
-                    )}
-                    onClick={onResetFilters ?? onCreate}
-                    palette={palette}
-                    tone={onResetFilters ? "neutral" : "accent"}
-                    visual="surface"
-                  >
-                    <LocalIcon
-                      name={onResetFilters ? "undo" : "plus"}
-                      size={16}
-                    />
-                  </ToolButton>
-                </div>
-              </div>
-            ) : (
-              providers.map((provider) => (
-                <OAuthProviderRow
-                  key={provider.id}
-                  onActivate={() => onActivate(provider)}
-                  onCopy={onCopy}
-                  onDeactivate={() => onDeactivate(provider)}
-                  onDelete={() => onDelete(provider)}
-                  onDuplicate={() => onDuplicate(provider)}
-                  onEdit={() => onEdit(provider)}
-                  locale={locale}
-                  palette={palette}
-                  protectedActive={protectedActiveProviderId === provider.id}
-                  provider={provider}
-                  savingKey={savingKey}
-                  timeZone={timeZone}
-                />
-              ))
+    <ProviderGroupCard
+      accent={template.accent}
+      collapsed={collapsed}
+      columns={[
+        t("admin.oauthConfigName"),
+        t("admin.oauthClientId"),
+        t("admin.oauthRedirectUri"),
+        t("admin.oauthCreatedAt"),
+        t("admin.oauthStatus"),
+        t("admin.oauthActions"),
+      ]}
+      countLabel={t("admin.oauthProviderConfigCount", { count: providers.length })}
+      emptyContent={
+        <>
+          <span>{t("admin.oauthProviderEmpty")}</span>
+          <ToolButton
+            showLabel
+            disabled={savingKey !== null}
+            label={t(
+              onResetFilters ? "audit.resetFilters" : "admin.oauthAddProvider",
             )}
-          </div>
-        </div>
-      ) : null}
-    </section>
+            onClick={onResetFilters ?? onCreate}
+            palette={palette}
+            size="sm"
+            tone={onResetFilters ? "neutral" : "accent"}
+            visual="surface"
+          >
+            <LocalIcon name={onResetFilters ? "undo" : "plus"} size={15} />
+          </ToolButton>
+        </>
+      }
+      gridTemplateColumns={OAUTH_TABLE_COLUMNS}
+      isEmpty={providers.length === 0}
+      mark={<OAuthProviderMark provider={template.key} />}
+      onToggle={onToggle}
+      palette={palette}
+      title={template.displayName}
+    >
+      {providers.map((provider) => (
+        <OAuthProviderRow
+          key={provider.id}
+          locale={locale}
+          onActivate={() => onActivate(provider)}
+          onCopy={onCopy}
+          onDeactivate={() => onDeactivate(provider)}
+          onDelete={() => onDelete(provider)}
+          onDuplicate={() => onDuplicate(provider)}
+          onEdit={() => onEdit(provider)}
+          palette={palette}
+          protectedActive={protectedActiveProviderId === provider.id}
+          provider={provider}
+          savingKey={savingKey}
+          timeZone={timeZone}
+        />
+      ))}
+    </ProviderGroupCard>
   );
 }
 
@@ -221,9 +185,9 @@ function OAuthProviderRow({
   const busy = savingKey !== null;
 
   return (
-    <div className="drive-oauth-table drive-oauth-table-row" role="row">
+    <div className="icedr-provider-table-grid icedr-provider-table-row" role="row">
       <div
-        className="drive-oauth-cell drive-oauth-config-name"
+        className="icedr-provider-table-cell drive-oauth-config-name"
         data-label={t("admin.oauthConfigName")}
         role="cell"
       >
@@ -243,14 +207,14 @@ function OAuthProviderRow({
         value={provider.redirectUri || "--"}
       />
       <span
-        className="drive-oauth-cell drive-oauth-muted"
+        className="icedr-provider-table-cell drive-oauth-muted"
         data-label={t("admin.oauthCreatedAt")}
         role="cell"
       >
         {formatOAuthDate(provider.createdAt, locale, timeZone)}
       </span>
       <span
-        className="drive-oauth-cell drive-oauth-status-cell"
+        className="icedr-provider-table-cell"
         data-label={t("admin.oauthStatus")}
         role="cell"
       >
@@ -261,7 +225,7 @@ function OAuthProviderRow({
               ? "secure"
               : provider.configured
                 ? "neutral"
-                : "risk"
+                : "warning"
           }
         >
           {provider.enabled
@@ -272,7 +236,7 @@ function OAuthProviderRow({
         </StatusPill>
       </span>
       <span
-        className="drive-oauth-cell drive-oauth-row-actions"
+        className="icedr-provider-table-cell icedr-provider-table-actions"
         data-label={t("admin.oauthActions")}
         role="cell"
       >
@@ -285,7 +249,7 @@ function OAuthProviderRow({
           size="sm"
           visual="surface"
         >
-          <LocalIcon name="pencil" size={16} />
+          <LocalIcon name="pencil" size={14} />
         </ToolButton>
         {provider.enabled ? (
           <ToolButton
@@ -302,7 +266,7 @@ function OAuthProviderRow({
             tone="danger"
             visual="surface"
           >
-            <LocalIcon name="ban" size={16} />
+            <LocalIcon name="ban" size={14} />
           </ToolButton>
         ) : (
           <ToolButton
@@ -319,7 +283,7 @@ function OAuthProviderRow({
             tone="success"
             visual="surface"
           >
-            <LocalIcon name="power" size={16} />
+            <LocalIcon name="power" size={14} />
           </ToolButton>
         )}
         <AppMenu
@@ -353,7 +317,7 @@ function OAuthProviderRow({
             size="sm"
             visual="surface"
           >
-            <LocalIcon name="menu7" size={16} />
+            <LocalIcon name="menu7" size={15} />
           </ToolButton>
         </AppMenu>
       </span>
@@ -375,7 +339,7 @@ function CopyCell({
   const t = useTranslations();
   return (
     <span
-      className="drive-oauth-cell drive-oauth-copy-cell"
+      className="icedr-provider-table-cell drive-oauth-copy-cell"
       data-label={label}
       role="cell"
     >

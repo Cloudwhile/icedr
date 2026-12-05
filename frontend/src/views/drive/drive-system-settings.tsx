@@ -456,11 +456,7 @@ export function DriveSystemSettings({
     >
       <div className="drive-system-settings-main">
         {section === "platform" ? (
-          <DriveSystemPlatformSettings
-            onStorageSettingsUpdated={setStorageSettings}
-            palette={palette}
-            storageSettings={storageSettings}
-          />
+          <DriveSystemPlatformSettings palette={palette} />
         ) : null}
         {section === "storage" ? (
           <StoragePolicySection
@@ -480,11 +476,13 @@ export function DriveSystemSettings({
             quotaDraft={quotaDraft}
             savingKey={savingKey}
             storagePolicyRows={storagePolicyRows}
+            timeZone={timeZone}
             usageBreakdown={usageBreakdown}
             usageRows={usageRows}
             userQuotaDraft={userQuotaDraft}
             userQuotaEmail={userQuotaEmail}
             userQuotaUnit={userQuotaUnit}
+            workspaceId={workspaceId}
           />
         ) : null}
         {section === "lifecycle" ? (

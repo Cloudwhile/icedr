@@ -1,0 +1,375 @@
+/*
+ * Storage Center domain styles
+ * Shared Provider Overview / Filterbar / Group Cards / Config Dialog live in provider-admin-kit.css.
+ */
+
+.storage-center-root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.storage-center-tabs {
+  align-items: center;
+  background: transparent;
+  border-bottom: 1px solid var(--ui-border-default);
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0;
+}
+
+.storage-center-tab {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--ui-text-tertiary);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 14px;
+  position: relative;
+  transition: color var(--motion-fast) var(--motion-ease);
+  white-space: nowrap;
+}
+
+.storage-center-tab:hover {
+  color: var(--ui-text-primary);
+}
+
+.storage-center-tab[data-active="true"] {
+  color: var(--ui-accent-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.storage-center-tab[data-active="true"]::after {
+  background: var(--ui-accent);
+  border-radius: 2px 2px 0 0;
+  bottom: 0;
+  content: "";
+  height: 2px;
+  inset-inline: 10px;
+  position: absolute;
+}
+
+.storage-center-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px 0 0;
+}
+
+.storage-policy-name-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.storage-policy-name-cell strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
+}
+
+.storage-policy-name-cell small {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  line-height: 1.35;
+}
+
+.storage-target-code {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 6px;
+  color: var(--ui-text-secondary);
+  display: inline-block;
+  font-size: var(--text-ui-xs);
+  max-width: 240px;
+  padding: 2px 7px;
+}
+
+.storage-num-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.storage-num-cell > strong {
+  color: var(--ui-text-primary);
+  display: block;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.storage-num-cell > small {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+}
+
+/* Mounts & Migration flat sections */
+.storage-mounts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.storage-flat-section {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.storage-flat-section-header {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.storage-flat-section-header h3 {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-base);
+  font-weight: var(--font-weight-semibold);
+  margin: 0;
+}
+
+.storage-flat-section-header p {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  margin: 3px 0 0;
+  max-width: 68ch;
+}
+
+.storage-workspace-mount-row {
+  align-items: end;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 360px) auto;
+}
+
+.storage-effective-badge {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  gap: 10px;
+  justify-self: start;
+  min-height: 38px;
+  padding: 4px 12px;
+}
+
+.storage-effective-badge small {
+  color: var(--ui-text-tertiary);
+  display: block;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.storage-effective-badge strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-xs);
+}
+
+.storage-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  width: 100%;
+}
+
+.storage-policies-table {
+  border-collapse: collapse;
+  font-size: var(--text-ui-sm);
+  min-width: 640px;
+  width: 100%;
+}
+
+.storage-policies-table th {
+  border-bottom: 1px solid var(--ui-border-default);
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 10px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.storage-policies-table td {
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-primary);
+  padding: 12px;
+  vertical-align: middle;
+}
+
+.storage-policies-table tbody tr:hover {
+  background: var(--ui-surface-subtle);
+}
+
+.storage-row-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.storage-folder-path-cell {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.storage-empty-inline {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--ui-text-tertiary);
+  display: flex;
+  font-size: var(--text-ui-xs);
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.storage-migration-controls {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.storage-migration-cta {
+  margin-left: auto;
+}
+
+.storage-migration-status-bar {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.storage-migration-status-top {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.storage-migration-status-top strong {
+  display: block;
+  font-size: var(--text-ui-sm);
+}
+
+.storage-migration-status-top span,
+.storage-migration-timestamp {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dialog field helpers (shell lives in provider-admin-kit.css) */
+.storage-policy-quota-row {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 104px;
+}
+
+.storage-policy-check-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.storage-policy-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.storage-policy-field > label {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.storage-policy-checkbox {
+  align-items: center;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-ui-sm);
+  gap: 10px;
+  min-height: 28px;
+}
+
+.storage-policy-checkbox input[type="checkbox"] {
+  appearance: none;
+  background: var(--ui-border-strong);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  height: 24px;
+  margin: 0;
+  position: relative;
+  transition: background-color 140ms var(--motion-ease);
+  width: 42px;
+}
+
+.storage-policy-checkbox input[type="checkbox"]::after {
+  background: #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  content: "";
+  height: 18px;
+  left: 3px;
+  position: absolute;
+  top: 3px;
+  transition: transform 140ms var(--motion-ease);
+  width: 18px;
+}
+
+.storage-policy-checkbox input[type="checkbox"]:checked {
+  background: var(--ui-accent);
+}
+
+.storage-policy-checkbox input[type="checkbox"]:checked::after {
+  transform: translateX(18px);
+}
+
+.storage-policy-checkbox input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.storage-center-quota-wrap {
+  gap: 16px;
+}
+
+.storage-center-quota-surface {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+@media (max-width: 860px) {
+  .storage-workspace-mount-row,
+  .storage-migration-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

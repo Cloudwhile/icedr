@@ -1,4 +1,5 @@
 .admin-shell {
+  --drive-ui-radius: var(--radius-md);
   background: color-mix(in srgb, var(--ui-canvas) 94%, var(--ui-surface));
   color: var(--drive-ui-ink);
   display: grid;
@@ -1062,7 +1063,7 @@ button.admin-overview-stat-card:hover {
 }
 
 .admin-shell .icedr-tool-button {
-  border-radius: var(--drive-ui-radius);
+  border-radius: var(--radius-md);
 }
 
 @keyframes admin-card-in {

@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  ProviderAdminEmptyState,
+  ProviderAdminHeaderCard,
+} from "@/components/admin/provider-admin-kit";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
 import {
   UnsavedChangesDialog,
@@ -15,14 +19,15 @@ import {
   OAuthProviderDialog,
   type OAuthEditorMode,
 } from "@/components/oauth/oauth-provider-dialog";
+import { AppAlert } from "@/components/ui/app-alert";
 import {
   AppDialogBody,
+  AppDialogFooter,
   AppDialogHeader,
+  AppDialogHeaderBadge,
   AppDialogShell,
   AppDialogTitle,
 } from "@/components/ui/app-dialog-shell";
-import { AppInput } from "@/components/ui/app-input";
-import { AppSelect } from "@/components/ui/app-select";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   showAppToast,
@@ -575,41 +580,45 @@ export function OAuthAdminSettingsPage({
       <div className="drive-system-settings-main drive-oauth-admin-main">
         <h1 className="drive-oauth-page-title">{t("admin.oauthSettings")}</h1>
         {loadError ? (
-          <div className="admin-inline-alert drive-oauth-load-error" role="alert">
-            <span>
-              <LocalIcon name="exclamation" size={16} />
-              {loadError}
-            </span>
-            <ToolButton
-              isPending={savingKey === "refresh"}
-              label={t("app.errorBoundary.retry")}
-              onClick={refreshOAuthData}
-              palette={palette}
-              visual="surface"
-            >
-              <LocalIcon name="refresh" size={16} />
-            </ToolButton>
-          </div>
+          <AppAlert
+            actions={
+              <ToolButton
+                isPending={savingKey === "refresh"}
+                label={t("app.errorBoundary.retry")}
+                onClick={refreshOAuthData}
+                palette={palette}
+                size="sm"
+                visual="surface"
+              >
+                <LocalIcon name="refresh" size={15} />
+              </ToolButton>
+            }
+            compact
+            tone="danger"
+          >
+            {loadError}
+          </AppAlert>
         ) : null}
-        <div className="drive-oauth-toolbar">
-          <div className="drive-oauth-admin-overview">
-            <div className="drive-oauth-overview-actions">
+        <ProviderAdminHeaderCard
+          actions={
+            <>
               {!isTrulyEmpty ? (
                 <ToolButton
                   showLabel
                   disabled={savingKey !== null}
                   label={t("admin.addOAuth")}
-                  palette={palette}
                   onClick={() => openCreate()}
+                  palette={palette}
+                  size="md"
                   tone="accent"
-                  visual="surface"
+                  visual="solid"
                 >
-                  <LocalIcon name="plus" size={18} />
+                  <LocalIcon name="plus" size={16} />
                 </ToolButton>
               ) : null}
               <StatusPill
                 palette={palette}
-                tone={authSettings?.oauthEnabled ? "secure" : "risk"}
+                tone={authSettings?.oauthEnabled ? "secure" : "neutral"}
               >
                 {authSettings?.oauthEnabled
                   ? t("admin.oauthGlobalEnabled")
@@ -617,7 +626,13 @@ export function OAuthAdminSettingsPage({
               </StatusPill>
               <StatusPill
                 palette={palette}
-                tone={summary.active > 0 ? "secure" : "risk"}
+                tone={
+                  summary.active > 0
+                    ? "secure"
+                    : authSettings?.oauthEnabled
+                      ? "warning"
+                      : "neutral"
+                }
               >
                 {summary.active > 0
                   ? t("admin.oauthActiveProviderCount", {
@@ -628,7 +643,8 @@ export function OAuthAdminSettingsPage({
               {authSettings &&
               !authSettings.oauthEnabled &&
               summary.active > 0 ? (
-                <ToolButton showLabel
+                <ToolButton
+                  showLabel
                   disabled={savingKey !== null}
                   label={t("admin.oauthEnableGlobalTitle")}
                   onClick={() => setEnablePromptOpen(true)}
@@ -637,89 +653,75 @@ export function OAuthAdminSettingsPage({
                   tone="success"
                   visual="surface"
                 >
-                  <LocalIcon name="power" size={16} />
+                  <LocalIcon name="power" size={15} />
                 </ToolButton>
               ) : null}
-            </div>
-            <OAuthSummary summary={summary} />
-          </div>
-          {!isTrulyEmpty ? (
-            <div className="drive-oauth-filterbar">
-              <AppSelect
-                aria-label={t("admin.oauthProvider")}
-                disabled={savingKey !== null}
-                onChange={(event) =>
-                  setProviderFilter(
-                    event.target.value as OAuthProviderKey | "all",
-                  )
-                }
-                options={[
-                  { label: t("admin.oauthAllProviders"), value: "all" },
-                  ...oauthProviderTemplates.map((template) => ({
-                    label: template.displayName,
-                    value: template.key,
-                  })),
-                ]}
-                palette={palette}
-                value={providerFilter}
-              />
-              <AppSelect
-                aria-label={t("admin.oauthStatus")}
-                disabled={savingKey !== null}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value as OAuthStatusFilter)
-                }
-                options={[
-                  { label: t("admin.oauthStatusAll"), value: "all" },
-                  { label: t("admin.oauthActive"), value: "active" },
-                  { label: t("settings.configured"), value: "configured" },
-                  { label: t("admin.oauthDraft"), value: "draft" },
-                ]}
-                palette={palette}
-                value={statusFilter}
-              />
-              <div className="drive-oauth-search-field">
-                <LocalIcon name="search" size={15} />
-                <AppInput
-                  aria-label={t("admin.oauthSearch")}
-                  disabled={savingKey !== null}
-                  onChange={(event) => setQuery(event.target.value)}
-                  palette={palette}
-                  placeholder={t("admin.oauthSearchPlaceholder")}
-                  value={query}
-                />
-              </div>
-              <ToolButton
-                isPending={savingKey === "refresh"}
-                label={t("actions.refresh")}
-                palette={palette}
-                onClick={() => {
-                  refreshOAuthData();
-                }}
-                size="sm"
-                visual="surface"
-              >
-                <LocalIcon name="refresh" size={16} />
-              </ToolButton>
-            </div>
-          ) : null}
-        </div>
-        <div className="drive-oauth-provider-groups">
+            </>
+          }
+          disabled={savingKey !== null}
+          hideFilters={isTrulyEmpty}
+          kpis={<OAuthSummary summary={summary} />}
+          onProviderFilterChange={(value) =>
+            setProviderFilter(value as OAuthProviderKey | "all")
+          }
+          onQueryChange={setQuery}
+          onRefresh={() => {
+            refreshOAuthData();
+          }}
+          onStatusFilterChange={(value) =>
+            setStatusFilter(value as OAuthStatusFilter)
+          }
+          palette={palette}
+          providerFilter={providerFilter}
+          providerFilterLabel={t("admin.oauthProvider")}
+          providerOptions={[
+            { label: t("admin.oauthAllProviders"), value: "all" },
+            ...oauthProviderTemplates.map((template) => ({
+              label: template.displayName,
+              value: template.key,
+            })),
+          ]}
+          query={query}
+          refreshLabel={t("actions.refresh")}
+          refreshPending={savingKey === "refresh"}
+          searchLabel={t("admin.oauthSearch")}
+          searchPlaceholder={t("admin.oauthSearchPlaceholder")}
+          statusFilter={statusFilter}
+          statusFilterLabel={t("admin.oauthStatus")}
+          statusOptions={[
+            { label: t("admin.oauthStatusAll"), value: "all" },
+            { label: t("admin.oauthActive"), value: "active" },
+            { label: t("settings.configured"), value: "configured" },
+            { label: t("admin.oauthDraft"), value: "draft" },
+          ]}
+        />
+        <div className="icedr-provider-groups">
           {loadError && providers.length === 0 ? null : filteredGroups.length === 0 ? (
-            <div className="drive-oauth-empty">
-              <LocalIcon name="key" size={18} />
-              <span>{t("admin.oauthProviderEmpty")}</span>
-              <ToolButton showLabel
-                disabled={savingKey !== null}
-                label={t(hasResultFilters ? "audit.resetFilters" : "admin.oauthAddProvider")}
-                onClick={hasResultFilters ? resetProviderFilters : () => openCreate()}
-                palette={palette}
-                tone={hasResultFilters ? "neutral" : "accent"}
-                visual={hasResultFilters ? "surface" : "solid"}
-              >
-                <LocalIcon name={hasResultFilters ? "undo" : "plus"} size={16} />
-              </ToolButton>
-            </div>
+            <ProviderAdminEmptyState
+              className="drive-oauth-empty"
+              action={
+                <ToolButton
+                  showLabel
+                  disabled={savingKey !== null}
+                  label={t(
+                    hasResultFilters
+                      ? "audit.resetFilters"
+                      : "admin.oauthAddProvider",
+                  )}
+                  onClick={
+                    hasResultFilters ? resetProviderFilters : () => openCreate()
+                  }
+                  palette={palette}
+                  size="md"
+                  tone={hasResultFilters ? "neutral" : "accent"}
+                  visual={hasResultFilters ? "surface" : "solid"}
+                >
+                  <LocalIcon name={hasResultFilters ? "undo" : "plus"} size={16} />
+                </ToolButton>
+              }
+              icon="key"
+              title={t("admin.oauthProviderEmpty")}
+            />
           ) : (
             filteredGroups.map(({ rows, template }) => (
               <OAuthProviderGroup
@@ -875,38 +877,49 @@ function GlobalOAuthPrompt({
       size="sm"
     >
       <AppDialogHeader>
-        <AppDialogTitle id={titleId}>{t("admin.oauthEnableGlobalTitle")}</AppDialogTitle>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            <LocalIcon name="power" size={17} />
+          </AppDialogHeaderBadge>
+          <AppDialogTitle id={titleId}>{t("admin.oauthEnableGlobalTitle")}</AppDialogTitle>
+        </div>
         <ToolButton
           disabled={loading}
           label={t("actions.close")}
           onClick={onClose}
           palette={palette}
+          size="sm"
+          visual="quiet"
         >
           <LocalIcon name="cross" size={16} />
         </ToolButton>
       </AppDialogHeader>
       <AppDialogBody>
-        <p id={descriptionId}>{t("admin.oauthEnableGlobalDescription")}</p>
-        <footer>
-          <ToolButton showLabel
-            disabled={loading}
-            label={t("actions.cancel")}
-            onClick={onClose}
-            palette={palette}
-            visual="surface"
-          />
-          <ToolButton showLabel
-            isPending={loading}
-            label={t("admin.oauthEnableGlobalTitle")}
-            onClick={onEnable}
-            palette={palette}
-            tone="accent"
-            visual="solid"
-          >
-            <LocalIcon name="power" size={17} />
-          </ToolButton>
-        </footer>
+        <p id={descriptionId} style={{ margin: 0 }}>{t("admin.oauthEnableGlobalDescription")}</p>
       </AppDialogBody>
+      <AppDialogFooter>
+        <ToolButton
+          showLabel
+          disabled={loading}
+          label={t("actions.cancel")}
+          onClick={onClose}
+          palette={palette}
+          size="md"
+          visual="surface"
+        />
+        <ToolButton
+          showLabel
+          isPending={loading}
+          label={t("admin.oauthEnableGlobalTitle")}
+          onClick={onEnable}
+          palette={palette}
+          size="md"
+          tone="accent"
+          visual="solid"
+        >
+          <LocalIcon name="power" size={15} />
+        </ToolButton>
+      </AppDialogFooter>
     </AppDialogShell>
   );
 }

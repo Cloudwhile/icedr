@@ -1,5 +1,6 @@
 "use client";
 
+import { AppAlert } from "@/components/ui/app-alert";
 import { LocalIcon } from "@/components/ui/app-icon";
 import { ToolButton } from "@/components/ui/tool-button";
 import {
@@ -84,7 +85,11 @@ export function AdminHealthCenter({
         </div>
       </header>
 
-      {error ? <div className="admin-health-error" role="alert">{error}</div> : null}
+      {error ? (
+        <AppAlert compact tone="danger">
+          {error}
+        </AppAlert>
+      ) : null}
 
       <div className="admin-health-checks" role="list">
         {(data?.checks ?? defaultChecks).map((check) => (

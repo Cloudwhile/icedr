@@ -4,6 +4,7 @@ import { AppTextarea } from "@/components/ui/app-input";
 import { useRouter } from "@/compat/navigation";
 import { useTranslations } from "@/i18n/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { AppAlert } from "@/components/ui/app-alert";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { MotionPresence } from "@/components/ui/motion";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
@@ -976,11 +977,8 @@ function ExternalShareDomainGuard({
 function WorkspaceScopeRequired() {
   const t = useTranslations();
   return (
-    <div className="admin-inline-alert" role="alert">
-      <span>
-        <LocalIcon name="info" size={16} />
-        {t("admin.externalShareWorkspaceScopeRequired")}
-      </span>
-    </div>
+    <AppAlert compact role="alert" tone="info">
+      {t("admin.externalShareWorkspaceScopeRequired")}
+    </AppAlert>
   );
 }

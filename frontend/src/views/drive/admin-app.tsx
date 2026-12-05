@@ -16,6 +16,7 @@ import { AdminScopeSelector } from "@/components/admin/admin-scope-selector";
 import { AdminStorageIntegrityPanel } from "@/components/admin/admin-storage-integrity-panel";
 import { UnsavedChangesContext } from "@/components/admin/unsaved-changes-context";
 import { AdminUnsavedChangesProvider } from "@/components/admin/unsaved-changes-provider";
+import { AppAlert } from "@/components/ui/app-alert";
 import { showAppToast } from "@/components/ui/app-toast-store";
 import { UserAccountMenu } from "@/components/ui/user-account-menu";
 import { usePathname, useRouter, useSearchParams } from "@/compat/navigation";
@@ -103,7 +104,7 @@ const systemSettingSections: Array<{
   subtitleKey: string;
 }> = [
   {
-    icon: "settings",
+    icon: "slider",
     id: "platform",
     labelKey: "settings.systemPlatform",
     subtitleKey: "settings.systemPlatformSubtitle",
@@ -225,7 +226,8 @@ function AdminPanelGate({
     ],
   );
   const workspaceId = scope.kind === "workspace" ? scope.workspaceId : null;
-  const effectiveStorageWorkspaceId = workspaceId ?? "workspace-default";
+  const effectiveStorageWorkspaceId =
+    workspaceId ?? workspaces[0]?.id ?? "workspace-default";
   const scopeKey = serializeAdminScope(scope);
 
   const loadOverview = useCallback(
@@ -770,12 +772,9 @@ function AdminPanelGate({
                       timeZone={timeZone}
                     />
                     {systemQuery.error ? (
-                      <div className="admin-inline-alert" role="alert">
-                        <span>
-                          <LocalIcon name="exclamation" size={16} />
-                          {t("admin.systemInfoLoadFailed")}
-                        </span>
-                      </div>
+                      <AppAlert compact tone="danger">
+                        {t("admin.systemInfoLoadFailed")}
+                      </AppAlert>
                     ) : null}
                     <AdminSystemStatus
                       locale={locale}
@@ -790,7 +789,7 @@ function AdminPanelGate({
                       embedded
                       setThemeMode={setThemeMode}
                       themeMode={themeMode}
-                      workspaceId={workspaceId}
+                      workspaceId={effectiveStorageWorkspaceId}
                     />
                   ) : activeSystemSection === "oauth" ? (
                     <OAuthAdminSettingsPage
@@ -811,12 +810,9 @@ function AdminPanelGate({
                   ) : (
                     <>
                       {activeSystemSection === "storage" && storageQuery.error ? (
-                        <div className="admin-inline-alert" role="alert">
-                          <span>
-                            <LocalIcon name="exclamation" size={16} />
-                            {t("admin.loadFailed")}
-                          </span>
-                        </div>
+                        <AppAlert compact tone="danger">
+                          {t("admin.loadFailed")}
+                        </AppAlert>
                       ) : null}
                       <DriveSystemSettings
                         key={effectiveStorageWorkspaceId}

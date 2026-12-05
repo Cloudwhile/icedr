@@ -11,6 +11,7 @@ import {
 import { LdrsLoadingState } from "@/components/common/ui/loading-state";
 import { AppInput } from "@/components/ui/app-input";
 import { LocalIcon } from "@/components/ui/app-icon";
+import { AppAlert } from "@/components/ui/app-alert";
 import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSelect } from "@/components/ui/app-select";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -500,17 +501,17 @@ export function AdminAuditPanel({
             </div>
           </div>
           {stale ? (
-            <div className="drive-module-error" role="status">
-              <StatusPill palette={palette} tone="risk">
+            <div className="drive-module-error">
+              <AppAlert compact tone="warning">
                 {t("app.refreshStaleHint")}
-              </StatusPill>
+              </AppAlert>
             </div>
           ) : null}
           {error ? (
-            <div className="drive-module-error" role="alert">
-              <StatusPill palette={palette} tone="risk">
+            <div className="drive-module-error">
+              <AppAlert compact tone="danger">
                 {error}
-              </StatusPill>
+              </AppAlert>
             </div>
           ) : null}
 
@@ -886,6 +887,7 @@ function getAuditResourceName(
     "itemName",
     "shareTitle",
     "transferName",
+    "name",
   ]);
   if (metadataName) return metadataName;
   return row.target || row.nodeId || "--";

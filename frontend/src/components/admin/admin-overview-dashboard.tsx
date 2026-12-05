@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, type CSSProperties } from "react";
+import { AppAlert } from "@/components/ui/app-alert";
 import { EChart, type EChartOption } from "@/components/ui/e-chart";
 import { LocalIcon } from "@/components/ui/app-icon";
 import { ToolButton } from "@/components/ui/tool-button";
@@ -195,12 +196,9 @@ export function AdminOverviewDashboard({
       </div>
 
       {error ? (
-        <div className="admin-inline-alert" role="alert">
-          <span>
-            <LocalIcon name="exclamation" size={16} />
-            {error}
-          </span>
-        </div>
+        <AppAlert compact tone="danger">
+          {error}
+        </AppAlert>
       ) : null}
 
       <div className="admin-overview-stat-grid">
@@ -485,7 +483,7 @@ function OverviewHeader({ icon, onAction, palette, title }: { icon: LocalIconNam
     <header className="admin-overview-card-header">
       <span><LocalIcon name={icon} size={15} /><h2>{title}</h2></span>
       {onAction ? (
-        <ToolButton label={t("links.viewDetails")} onClick={onAction} palette={palette}>
+        <ToolButton aria-label={`${t("links.viewDetails")}: ${title}`} label={t("links.viewDetails")} onClick={onAction} palette={palette}>
           <LocalIcon name="arrow_right" size={14} />
         </ToolButton>
       ) : null}
@@ -543,14 +541,23 @@ function buildTrendOption(trend: ReturnType<typeof buildTrend>, palette: Palette
   return {
     animationDuration: 360,
     backgroundColor: "transparent",
-    grid: { bottom: 28, left: 32, right: 12, top: 18 },
-    legend: { data: [t("audit.title"), t("transfers.failed")], textStyle: { color: palette.subtle } },
+    grid: { bottom: 26, containLabel: true, left: 8, right: 12, top: 34 },
+    legend: {
+      data: [t("audit.title"), t("transfers.failed")],
+      icon: "circle",
+      itemGap: 16,
+      itemHeight: 8,
+      itemWidth: 8,
+      right: 4,
+      textStyle: { color: palette.subtle, fontSize: 12 },
+      top: 0,
+    },
     series: [
       { data: trend.total, lineStyle: { color: palette.primary, width: 3 }, name: t("audit.title"), smooth: true, type: "line" },
       { data: trend.failed, lineStyle: { color: palette.danger, width: 2 }, name: t("transfers.failed"), smooth: true, type: "line" },
     ],
     tooltip: { backgroundColor: palette.surface1, borderColor: palette.hairline, textStyle: { color: palette.ink }, trigger: "axis" },
-    xAxis: { axisLabel: { color: palette.subtle }, data: trend.labels, type: "category" },
+    xAxis: { axisLabel: { color: palette.subtle, margin: 10 }, data: trend.labels, type: "category" },
     yAxis: { axisLabel: { color: palette.subtle }, minInterval: 1, splitLine: { lineStyle: { color: palette.hairline } }, type: "value" },
   };
 }

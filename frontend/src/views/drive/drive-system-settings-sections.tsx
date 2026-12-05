@@ -13,6 +13,7 @@ import {
 import { SystemConfigBlock as SettingsBlock } from "@/components/admin/system-config-block";
 import { UnsavedChangesContext } from "@/components/admin/unsaved-changes-context";
 import { useUnsavedChangesSection } from "@/components/admin/use-unsaved-changes-section";
+import { StoragePoliciesCenter } from "@/components/storage/storage-policies-center";
 import { AppInput } from "@/components/ui/app-input";
 import { UsageBreakdownList } from "@/components/admin/usage-breakdown-list";
 import { AppSelect } from "@/components/ui/app-select";
@@ -60,11 +61,13 @@ export function StoragePolicySection({
   quotaDraft,
   savingKey,
   storagePolicyRows,
+  timeZone,
   usageBreakdown,
   usageRows,
   userQuotaDraft,
   userQuotaEmail,
   userQuotaUnit,
+  workspaceId,
 }: {
   defaultUserQuotaDraft: QuotaDraftState;
   locale: Locale;
@@ -82,11 +85,13 @@ export function StoragePolicySection({
   quotaDraft: QuotaDraftState;
   savingKey: string | null;
   storagePolicyRows: Array<{ label: string; value: string }>;
+  timeZone?: string;
   usageBreakdown: StorageUsageBreakdown | null;
   usageRows: Array<{ label: string; value: string }>;
   userQuotaDraft: string;
   userQuotaEmail: string;
   userQuotaUnit: QuotaUnit;
+  workspaceId?: string | null;
 }) {
   const t = useTranslations();
   const userQuotaEmailId = useId();
@@ -113,14 +118,8 @@ export function StoragePolicySection({
     setSavedUserQuotaSnapshot("::GiB");
   };
 
-  return (
-    <>
-      <OptionalUnsavedChangesSection
-        id="admin-user-storage-quota"
-        isDirty={userQuotaDirty}
-        onDiscard={handleDiscardUserQuota}
-        onSave={handleSaveUserQuota}
-      />
+  const quotaAndUsageContent = (
+    <div className="storage-center-quota-surface">
       <SettingsBlock
         actions={
           <BlockActions>
@@ -209,6 +208,13 @@ export function StoragePolicySection({
               locale={locale}
               title={t("settings.usageByType")}
             />
+            {usageBreakdown.byPolicy && usageBreakdown.byPolicy.length > 0 ? (
+              <UsageBreakdownList
+                items={usageBreakdown.byPolicy}
+                locale={locale}
+                title={t("storagePolicies.usageByPolicy")}
+              />
+            ) : null}
             <UsageTrendSummary
               locale={locale}
               palette={palette}
@@ -273,6 +279,25 @@ export function StoragePolicySection({
           />
         </form>
       </SettingsBlock>
+    </div>
+  );
+
+  return (
+    <>
+      <OptionalUnsavedChangesSection
+        id="admin-user-storage-quota"
+        isDirty={userQuotaDirty}
+        onDiscard={handleDiscardUserQuota}
+        onSave={handleSaveUserQuota}
+      />
+      <StoragePoliciesCenter
+        locale={locale}
+        onPoliciesMutated={onRefreshUsage}
+        palette={palette}
+        quotaAndUsageContent={quotaAndUsageContent}
+        timeZone={timeZone}
+        workspaceId={workspaceId ?? "workspace-default"}
+      />
     </>
   );
 }
@@ -454,7 +479,7 @@ function LifecycleMaintenanceControls({
             ? t("settings.reconcileCleanupConfirmDescription")
             : t("settings.trashCleanupConfirmDescription")
         }
-        icon={pendingConfirm === "reconcile-cleanup" ? "refresh" : "trash"}
+        icon="trash"
         isPending={busyAction !== null}
         onClose={() => {
           if (!busyAction) setPendingConfirm(null);
@@ -494,9 +519,10 @@ function LifecycleMaintenanceControls({
           label={t("settings.runReconcileCleanup")}
           onClick={() => setPendingConfirm("reconcile-cleanup")}
           palette={palette}
+          tone="danger"
           visual="surface"
         >
-          <LocalIcon name="refresh" size={16} />
+          <LocalIcon name="trash" size={16} />
         </ToolButton>
         <ToolButton
           showLabel
@@ -505,6 +531,7 @@ function LifecycleMaintenanceControls({
           label={t("settings.runTrashCleanup")}
           onClick={() => setPendingConfirm("trash-cleanup")}
           palette={palette}
+          tone="danger"
           visual="surface"
         >
           <LocalIcon name="trash" size={16} />
@@ -801,8 +828,8 @@ function buildSystemUsageTrendOption(
         areaStyle: {
           color: {
             colorStops: [
-              { color: "rgba(94, 106, 210, 0.18)", offset: 0 },
-              { color: "rgba(94, 106, 210, 0.02)", offset: 1 },
+              { color: "rgba(0, 98, 230, 0.16)", offset: 0 },
+              { color: "rgba(0, 98, 230, 0.02)", offset: 1 },
             ],
             type: "linear",
             x: 0,

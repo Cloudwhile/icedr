@@ -18,6 +18,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
+import { AppAlert } from "@/components/ui/app-alert";
 import {
   SystemBlockActions,
   SystemConfigBlock,
@@ -389,10 +390,9 @@ export function AdminStorageMigrationPanel({
           </div>
 
           {errorText ? (
-            <div className="icedr-storage-migration-alert" role="alert">
-              <LocalIcon name="exclamation" size={16} />
-              <span>{errorText}</span>
-            </div>
+            <AppAlert compact tone="danger">
+              {errorText}
+            </AppAlert>
           ) : null}
 
           <div
@@ -682,10 +682,9 @@ export function AdminStorageMigrationPanel({
               </div>
 
               {featuredTask.failureMessage ? (
-                <div className="icedr-storage-migration-alert" role="alert">
-                  <LocalIcon name="exclamation" size={15} />
-                  <span>{featuredTask.failureMessage}</span>
-                </div>
+                <AppAlert compact tone="danger">
+                  {featuredTask.failureMessage}
+                </AppAlert>
               ) : null}
 
               {failedItems.length > 0 ? (
