@@ -625,17 +625,17 @@
 .drive-transfers-module .drive-transfer-setting-switch span {
   background: var(--ui-border-strong);
   border-radius: var(--radius-full);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--drive-ui-ink) 12%, transparent);
+  box-shadow: none;
   display: block;
   height: 100%;
-  transition: background-color 160ms var(--drive-ui-ease), box-shadow 160ms var(--drive-ui-ease);
+  transition: background-color 160ms var(--drive-ui-ease);
   width: 100%;
 }
 
 .drive-transfers-module .drive-transfer-setting-switch span::after {
-  background: var(--drive-ui-surface-raised);
+  background: #ffffff;
   border-radius: 50%;
-  box-shadow: var(--drive-ui-shadow-1);
+  box-shadow: none;
   content: "";
   height: 18px;
   left: 3px;
@@ -646,8 +646,8 @@
 }
 
 .drive-transfers-module .drive-transfer-setting-switch[data-checked="true"] span {
-  background: linear-gradient(90deg, var(--drive-ui-blue-700), var(--drive-ui-blue-600));
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--drive-ui-ink) 12%, transparent), 0 0 0 3px color-mix(in srgb, var(--drive-ui-blue-600) 12%, transparent);
+  background: var(--ui-accent);
+  box-shadow: none;
 }
 
 .drive-transfers-module .drive-transfer-setting-switch[data-checked="true"] span::after {

@@ -1,0 +1,403 @@
+/*
+ * ICEDR Flat Architectural Button System
+ * Constraint brief (Refactoring UI §2.8 / §3.5.1 + modern-web-guidance natural-interactions):
+ * - Strictly flat design: zero raised inset bevels, zero outer glow/drop shadows, zero 3D gradients.
+ * - Clear action pyramid: solid (1 primary CTA) > surface (secondary hairline) > soft (calm tonal) > quiet (tertiary/icon).
+ * - Distinct hover, press (flat darkening + subtle scale), and crisp keyboard :focus-visible outline without shadow glow.
+ * - Strict 4px sizing ramp (32px / 36px / 42px) where horizontal padding scales faster than font size.
+ */
+
+.icedr-btn,
+.icedr-tool-button {
+  --btn-bg: transparent;
+  --btn-border: transparent;
+  --btn-color: var(--ui-text-secondary);
+  --btn-icon-color: currentColor;
+  --btn-hover-bg: var(--ui-surface-raised);
+  --btn-hover-border: transparent;
+  --btn-hover-color: var(--ui-text-primary);
+  --btn-press-bg: color-mix(in srgb, var(--ui-text-primary) 10%, var(--ui-surface-raised));
+  --btn-press-border: transparent;
+  --btn-active-bg: var(--ui-selection);
+  --btn-active-border: color-mix(in srgb, var(--ui-accent) 32%, transparent);
+  --btn-active-color: var(--ui-accent-text);
+
+  align-items: center;
+  appearance: none;
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  box-sizing: border-box;
+  color: var(--btn-color);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  gap: 7px;
+  justify-content: center;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  min-width: 0;
+  position: relative;
+  text-decoration: none;
+  transition:
+    background-color 140ms var(--motion-ease),
+    border-color 140ms var(--motion-ease),
+    color 140ms var(--motion-ease),
+    scale 120ms var(--motion-ease);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.icedr-btn > svg,
+.icedr-btn .icedr-btn-icon {
+  align-items: center;
+  color: var(--btn-icon-color);
+  display: inline-flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  transition: color 140ms var(--motion-ease);
+}
+
+.icedr-btn-label {
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Strict 4px size ramp: icon-only squares & labeled buttons */
+.icedr-btn[data-size="sm"],
+.icedr-tool-button-sm {
+  border-radius: 7px;
+  font-size: var(--text-ui-sm);
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  width: 32px;
+}
+
+.icedr-btn[data-size="md"],
+.icedr-tool-button-md {
+  border-radius: var(--radius-md);
+  font-size: 0.84375rem;
+  gap: 7px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  width: 36px;
+}
+
+.icedr-btn[data-size="lg"],
+.icedr-tool-button-lg {
+  border-radius: 9px;
+  font-size: var(--text-ui-base);
+  gap: 8px;
+  height: 42px;
+  min-width: 42px;
+  padding: 0;
+  width: 42px;
+}
+
+.icedr-btn[data-labeled="true"][data-size="sm"],
+.icedr-tool-button-labeled.icedr-tool-button-sm {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  width: auto;
+}
+
+.icedr-btn[data-labeled="true"][data-size="md"],
+.icedr-tool-button-labeled.icedr-tool-button-md {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  width: auto;
+}
+
+.icedr-btn[data-labeled="true"][data-size="lg"],
+.icedr-tool-button-labeled.icedr-tool-button-lg {
+  height: 42px;
+  min-height: 42px;
+  padding: 0 18px;
+  width: auto;
+}
+
+/* =========================================================================
+ * VARIANT 1: QUIET (Tertiary / Toolbar Icon Button)
+ * ========================================================================= */
+.icedr-btn[data-visual="quiet"] {
+  --btn-bg: transparent;
+  --btn-border: transparent;
+  --btn-color: var(--ui-text-secondary);
+  --btn-icon-color: var(--ui-text-tertiary);
+  --btn-hover-bg: var(--ui-surface-raised);
+  --btn-hover-border: transparent;
+  --btn-hover-color: var(--ui-text-primary);
+  --btn-press-bg: color-mix(in srgb, var(--ui-text-primary) 9%, var(--ui-surface-raised));
+  --btn-press-border: transparent;
+}
+
+.icedr-btn[data-visual="quiet"][data-tone="accent"] {
+  --btn-color: var(--ui-accent-text);
+  --btn-icon-color: var(--ui-accent-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+  --btn-hover-color: var(--ui-accent-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+}
+
+.icedr-btn[data-visual="quiet"][data-tone="danger"] {
+  --btn-color: var(--ui-danger-text);
+  --btn-icon-color: var(--ui-danger-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-danger) 10%, transparent);
+  --btn-hover-color: var(--ui-danger-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+}
+
+.icedr-btn[data-visual="quiet"][data-tone="success"] {
+  --btn-color: var(--ui-success-text);
+  --btn-icon-color: var(--ui-success-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-success) 10%, transparent);
+  --btn-hover-color: var(--ui-success-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-success) 16%, transparent);
+}
+
+.icedr-btn[data-visual="quiet"][data-tone="warning"] {
+  --btn-color: var(--ui-warning-text);
+  --btn-icon-color: var(--ui-warning-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-warning) 12%, transparent);
+  --btn-hover-color: var(--ui-warning-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-warning) 18%, transparent);
+}
+
+/* =========================================================================
+ * VARIANT 2: SURFACE (Flat Hairline Secondary Button — Zero Shadow / Zero Bevel)
+ * ========================================================================= */
+.icedr-btn[data-visual="surface"] {
+  --btn-bg: var(--ui-surface);
+  --btn-border: var(--ui-border-strong);
+  --btn-color: var(--ui-text-primary);
+  --btn-icon-color: var(--ui-text-tertiary);
+  --btn-hover-bg: var(--ui-surface-subtle);
+  --btn-hover-border: var(--ui-control-border);
+  --btn-hover-color: var(--ui-text-primary);
+  --btn-press-bg: var(--ui-surface-raised);
+  --btn-press-border: var(--ui-control-border);
+  font-weight: var(--font-weight-medium);
+}
+
+[data-theme="dark"] .icedr-btn[data-visual="surface"] {
+  --btn-bg: var(--ui-surface-raised);
+  --btn-border: var(--ui-border-strong);
+  --btn-hover-bg: var(--ui-overlay);
+  --btn-hover-border: color-mix(in srgb, var(--ui-border-strong) 78%, #ffffff 22%);
+  --btn-press-bg: color-mix(in srgb, var(--ui-surface) 88%, #ffffff 12%);
+  --btn-press-border: color-mix(in srgb, var(--ui-border-strong) 72%, #ffffff 28%);
+}
+
+.icedr-btn[data-visual="surface"][data-tone="accent"] {
+  --btn-color: var(--ui-accent-text);
+  --btn-icon-color: var(--ui-accent-text);
+  --btn-border: color-mix(in srgb, var(--ui-accent) 34%, var(--ui-border-strong));
+  --btn-hover-bg: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-surface));
+  --btn-hover-border: color-mix(in srgb, var(--ui-accent) 52%, var(--ui-border-strong));
+  --btn-hover-color: var(--ui-accent-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-accent) 13%, var(--ui-surface));
+  --btn-press-border: color-mix(in srgb, var(--ui-accent) 60%, var(--ui-border-strong));
+}
+
+.icedr-btn[data-visual="surface"][data-tone="danger"] {
+  --btn-color: var(--ui-danger-text);
+  --btn-icon-color: var(--ui-danger-text);
+  --btn-border: color-mix(in srgb, var(--ui-danger) 30%, var(--ui-border-strong));
+  --btn-hover-bg: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
+  --btn-hover-border: color-mix(in srgb, var(--ui-danger) 48%, var(--ui-border-strong));
+  --btn-hover-color: var(--ui-danger-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-danger) 14%, var(--ui-surface));
+  --btn-press-border: color-mix(in srgb, var(--ui-danger) 56%, var(--ui-border-strong));
+}
+
+.icedr-btn[data-visual="surface"][data-tone="success"] {
+  --btn-color: var(--ui-success-text);
+  --btn-icon-color: var(--ui-success-text);
+  --btn-border: color-mix(in srgb, var(--ui-success) 32%, var(--ui-border-strong));
+  --btn-hover-bg: color-mix(in srgb, var(--ui-success) 8%, var(--ui-surface));
+  --btn-hover-border: color-mix(in srgb, var(--ui-success) 48%, var(--ui-border-strong));
+  --btn-hover-color: var(--ui-success-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-success) 14%, var(--ui-surface));
+  --btn-press-border: color-mix(in srgb, var(--ui-success) 56%, var(--ui-border-strong));
+}
+
+.icedr-btn[data-visual="surface"][data-tone="warning"] {
+  --btn-color: var(--ui-warning-text);
+  --btn-icon-color: var(--ui-warning-text);
+  --btn-border: color-mix(in srgb, var(--ui-warning) 34%, var(--ui-border-strong));
+  --btn-hover-bg: color-mix(in srgb, var(--ui-warning) 9%, var(--ui-surface));
+  --btn-hover-border: color-mix(in srgb, var(--ui-warning) 50%, var(--ui-border-strong));
+  --btn-hover-color: var(--ui-warning-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-warning) 15%, var(--ui-surface));
+  --btn-press-border: color-mix(in srgb, var(--ui-warning) 58%, var(--ui-border-strong));
+}
+
+/* =========================================================================
+ * VARIANT 3: SOFT (Flat Calm Tonal Action — Zero Border / Zero Shadow)
+ * ========================================================================= */
+.icedr-btn[data-visual="soft"] {
+  --btn-bg: var(--ui-surface-raised);
+  --btn-border: transparent;
+  --btn-color: var(--ui-text-primary);
+  --btn-icon-color: var(--ui-text-secondary);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-text-primary) 8%, var(--ui-surface-raised));
+  --btn-hover-border: transparent;
+  --btn-hover-color: var(--ui-text-primary);
+  --btn-press-bg: color-mix(in srgb, var(--ui-text-primary) 13%, var(--ui-surface-raised));
+  --btn-press-border: transparent;
+}
+
+.icedr-btn[data-visual="soft"][data-tone="accent"] {
+  --btn-bg: color-mix(in srgb, var(--ui-accent) 11%, transparent);
+  --btn-color: var(--ui-accent-text);
+  --btn-icon-color: var(--ui-accent-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-accent) 17%, transparent);
+  --btn-hover-color: var(--ui-accent-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-accent) 23%, transparent);
+}
+
+.icedr-btn[data-visual="soft"][data-tone="danger"] {
+  --btn-bg: color-mix(in srgb, var(--ui-danger) 11%, transparent);
+  --btn-color: var(--ui-danger-text);
+  --btn-icon-color: var(--ui-danger-text);
+  --btn-hover-bg: color-mix(in srgb, var(--ui-danger) 17%, transparent);
+  --btn-hover-color: var(--ui-danger-text);
+  --btn-press-bg: color-mix(in srgb, var(--ui-danger) 23%, transparent);
+}
+
+/* =========================================================================
+ * VARIANT 4: SOLID (Flat Primary CTA / High-Risk Modal Confirm — Zero Glow / Zero Bevel)
+ * ========================================================================= */
+.icedr-btn[data-visual="solid"] {
+  --btn-bg: var(--ui-accent);
+  --btn-border: transparent;
+  --btn-color: var(--ui-on-accent);
+  --btn-icon-color: var(--ui-on-accent);
+  --btn-hover-bg: var(--ui-accent-hover);
+  --btn-hover-border: transparent;
+  --btn-hover-color: var(--ui-on-accent);
+  --btn-press-bg: color-mix(in srgb, var(--ui-accent-hover) 88%, #000000 12%);
+  --btn-press-border: transparent;
+  font-weight: var(--font-weight-semibold);
+}
+
+.icedr-btn[data-visual="solid"][data-tone="danger"] {
+  --btn-bg: var(--ui-danger-solid, #dc2626);
+  --btn-border: transparent;
+  --btn-color: var(--ui-on-danger, #ffffff);
+  --btn-icon-color: var(--ui-on-danger, #ffffff);
+  --btn-hover-bg: var(--ui-danger-solid-hover, #b91c1c);
+  --btn-hover-border: transparent;
+  --btn-hover-color: var(--ui-on-danger, #ffffff);
+  --btn-press-bg: color-mix(in srgb, var(--ui-danger-solid-hover, #b91c1c) 88%, #000000 12%);
+  --btn-press-border: transparent;
+}
+
+.icedr-btn[data-visual="solid"][data-tone="success"] {
+  --btn-bg: var(--ui-success-solid, #047857);
+  --btn-border: transparent;
+  --btn-color: #ffffff;
+  --btn-icon-color: #ffffff;
+  --btn-hover-bg: var(--ui-success-solid-hover, #065f46);
+  --btn-hover-border: transparent;
+  --btn-hover-color: #ffffff;
+  --btn-press-bg: color-mix(in srgb, var(--ui-success-solid-hover, #065f46) 88%, #000000 12%);
+  --btn-press-border: transparent;
+}
+
+.icedr-btn[data-visual="solid"][data-tone="warning"] {
+  --btn-bg: #d97706;
+  --btn-border: transparent;
+  --btn-color: #ffffff;
+  --btn-icon-color: #ffffff;
+  --btn-hover-bg: #b45309;
+  --btn-hover-border: transparent;
+  --btn-hover-color: #ffffff;
+  --btn-press-bg: #92400e;
+  --btn-press-border: transparent;
+}
+
+/* =========================================================================
+ * INTERACTION STATES (Distinct Flat Hover, Press, Toggled, Focus, Disabled)
+ * ========================================================================= */
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover,
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-hovered="true"],
+.icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover {
+  background: var(--btn-hover-bg);
+  border-color: var(--btn-hover-border);
+  box-shadow: none;
+  color: var(--btn-hover-color);
+}
+
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover > svg,
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-hovered="true"] > svg,
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):hover .icedr-btn-icon,
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-hovered="true"] .icedr-btn-icon {
+  color: currentColor;
+}
+
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):active,
+.icedr-btn:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"]))[data-pressed="true"],
+.icedr-tool-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled="true"])):active {
+  background: var(--btn-press-bg);
+  border-color: var(--btn-press-border);
+  box-shadow: none;
+  scale: 0.985;
+}
+
+.icedr-btn.is-active,
+.icedr-btn[data-active="true"],
+.icedr-tool-button.is-active,
+.icedr-tool-button[data-active="true"] {
+  background: var(--btn-active-bg);
+  border-color: var(--btn-active-border);
+  color: var(--btn-active-color);
+}
+
+.icedr-btn.is-active > svg,
+.icedr-btn[data-active="true"] > svg {
+  color: currentColor;
+}
+
+.icedr-btn:focus-visible,
+.icedr-btn[data-focus-visible="true"],
+.icedr-tool-button:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.icedr-btn:disabled,
+.icedr-btn[aria-disabled="true"],
+.icedr-btn[data-disabled="true"],
+.icedr-tool-button:disabled {
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 0.46;
+  scale: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icedr-btn,
+  .icedr-tool-button {
+    transition: none;
+  }
+
+  .icedr-btn:active,
+  .icedr-btn[data-pressed="true"],
+  .icedr-tool-button:active {
+    scale: none;
+  }
+}

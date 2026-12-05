@@ -146,12 +146,26 @@ function AppToast({ toast }: { toast: AppToastSnapshot }) {
     setPhase("entering");
     writeProgress(1, "waiting");
 
+    const docWithAriaNotify = document as Document & {
+      ariaNotify?: (message: string, options?: { priority?: "high" | "normal" }) => void;
+    };
+    if (typeof docWithAriaNotify.ariaNotify === "function") {
+      const titleText = typeof toast.title === "string" ? toast.title : "";
+      const descText = typeof toast.description === "string" ? toast.description : "";
+      const announcement = [titleText, descText].filter(Boolean).join(". ");
+      if (announcement) {
+        docWithAriaNotify.ariaNotify(announcement, {
+          priority: toast.tone === "error" || toast.tone === "warning" ? "high" : "normal",
+        });
+      }
+    }
+
     startTimeoutRef.current = window.setTimeout(startCountdown, getToastEnterDuration(toastNode));
 
     return () => {
       stopCountdown();
     };
-  }, [finishToast, setPhase, stopCountdown, toast.duration, writeProgress]);
+  }, [finishToast, setPhase, stopCountdown, toast.description, toast.duration, toast.title, toast.tone, writeProgress]);
 
   const pauseCountdown = () => {
     pausedRef.current = true;

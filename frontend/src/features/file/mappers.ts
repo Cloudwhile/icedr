@@ -23,6 +23,10 @@ export function mapFileNodeToDriveItem(node: FileNodeResponse): DriveItem {
     originalParentNodeId: node.originalParentNodeId,
     originalPath: node.originalPath,
     searchPath: "path" in node && typeof node.path === "string" ? node.path : null,
+    ...(node.storagePolicyId ? { storagePolicyId: node.storagePolicyId } : {}),
+    ...(node.mountedStoragePolicyId
+      ? { mountedStoragePolicyId: node.mountedStoragePolicyId }
+      : {}),
     previewCapability: node.previewCapability,
     colorKey: node.kind === "sheet" ? "success" : node.kind === "image" || node.kind === "video" ? "secure" : node.kind === "archive" ? "tertiary" : "primary",
   };

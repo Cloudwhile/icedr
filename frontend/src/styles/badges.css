@@ -1,0 +1,141 @@
+/*
+ * ICEDR Unified Badge / StatusPill Design System (rebuilt from scratch)
+ * Constraint brief (Refactoring UI §5.6.1 / §5.7 / §4.8.2):
+ * - Crisp architectural rounded-square geometry (6px radius) distinct from circular pills and 8px buttons.
+ * - Flipped-contrast soft tonal surfaces with AA-verified semantic foregrounds in Light & Dark modes.
+ * - Clean solid 6px status indicator dot (zero ringed double-halo clutter).
+ */
+
+.icedr-badge,
+.icedr-status-pill {
+  --badge-accent: var(--ui-text-tertiary);
+  --badge-bg: var(--ui-surface-raised);
+  --badge-border: color-mix(in srgb, var(--ui-border-strong) 70%, transparent);
+  --badge-color: var(--ui-text-secondary);
+
+  align-items: center;
+  background: var(--badge-bg);
+  border: 1px solid var(--badge-border);
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: var(--badge-color);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
+  gap: 5px;
+  justify-content: center;
+  letter-spacing: 0.005em;
+  line-height: 1.35;
+  max-width: 100%;
+  min-height: 22px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 8px;
+  position: relative;
+  text-overflow: ellipsis;
+  user-select: none;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.icedr-status-pill[data-tone="accent"],
+.icedr-badge[data-tone="accent"] {
+  --badge-accent: var(--ui-accent);
+  --badge-bg: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-accent) 22%, transparent);
+  --badge-color: var(--ui-accent-text);
+}
+
+.icedr-status-pill[data-tone="secure"],
+.icedr-badge[data-tone="secure"] {
+  --badge-accent: var(--ui-success);
+  --badge-bg: color-mix(in srgb, var(--ui-success) 10%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-success) 24%, transparent);
+  --badge-color: var(--ui-success-text);
+}
+
+.icedr-status-pill[data-tone="warning"],
+.icedr-badge[data-tone="warning"] {
+  --badge-accent: var(--ui-warning);
+  --badge-bg: color-mix(in srgb, var(--ui-warning) 11%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  --badge-color: var(--ui-warning-text);
+}
+
+.icedr-status-pill[data-tone="risk"],
+.icedr-badge[data-tone="risk"] {
+  --badge-accent: var(--ui-danger);
+  --badge-bg: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-danger) 26%, transparent);
+  --badge-color: var(--ui-danger-text);
+}
+
+.icedr-status-pill[data-tone="info"],
+.icedr-badge[data-tone="info"] {
+  --badge-accent: var(--ui-info);
+  --badge-bg: color-mix(in srgb, var(--ui-info) 10%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-info) 24%, transparent);
+  --badge-color: var(--ui-info-text);
+}
+
+[data-theme="dark"] .icedr-status-pill[data-tone="neutral"],
+[data-theme="dark"] .icedr-badge[data-tone="neutral"] {
+  --badge-bg: color-mix(in srgb, var(--ui-surface-raised) 92%, #ffffff 4%);
+  --badge-border: var(--ui-border-strong);
+  --badge-color: var(--ui-text-secondary);
+}
+
+[data-theme="dark"] .icedr-status-pill[data-tone="accent"],
+[data-theme="dark"] .icedr-badge[data-tone="accent"] {
+  --badge-bg: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-accent-text) 28%, transparent);
+}
+
+[data-theme="dark"] .icedr-status-pill[data-tone="secure"],
+[data-theme="dark"] .icedr-badge[data-tone="secure"] {
+  --badge-bg: color-mix(in srgb, var(--ui-success) 14%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-success-text) 26%, transparent);
+}
+
+[data-theme="dark"] .icedr-status-pill[data-tone="warning"],
+[data-theme="dark"] .icedr-badge[data-tone="warning"] {
+  --badge-bg: color-mix(in srgb, var(--ui-warning) 15%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-warning-text) 26%, transparent);
+}
+
+[data-theme="dark"] .icedr-status-pill[data-tone="risk"],
+[data-theme="dark"] .icedr-badge[data-tone="risk"] {
+  --badge-bg: color-mix(in srgb, var(--ui-danger) 15%, var(--ui-surface));
+  --badge-border: color-mix(in srgb, var(--ui-danger-text) 28%, transparent);
+}
+
+.icedr-status-pill svg,
+.icedr-badge svg {
+  flex: 0 0 auto;
+}
+
+.icedr-status-pill-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icedr-status-pill::before,
+.icedr-badge::before {
+  content: none;
+}
+
+.icedr-status-pill[data-indicator="true"]::before,
+.icedr-badge[data-indicator="true"]::before {
+  background: var(--badge-accent);
+  border-radius: 50%;
+  content: "";
+  flex: 0 0 auto;
+  height: 6px;
+  width: 6px;
+}

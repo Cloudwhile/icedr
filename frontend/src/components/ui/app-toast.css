@@ -1,106 +1,126 @@
+/*
+ * ICEDR Unified Toast Notification Design System (rebuilt from scratch)
+ * Constraint brief (modern-web-guidance persistent-toast-notifications + Refactoring UI §6.2):
+ * - Floating high-elevation rounded-12px surface card with circular tonal status glyph (no boxy square borders or thick side stripes).
+ * - Crisp contrast across Glacier Cobalt Light and Obsidian Neutral Dark, reflow-safe at 320px and 200% zoom.
+ * - Compositor-only entry/exit transitions + prefers-reduced-motion fallback.
+ */
+
 .icedr-toast-region {
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 0;
-  justify-content: flex-start;
+  gap: 8px;
+  justify-content: flex-end;
   left: auto;
-  max-height: calc(100dvh - 104px);
-  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 40px);
+  max-width: calc(100vw - 24px);
   overflow-y: auto;
   pointer-events: none;
   position: fixed;
-  right: 20px;
-  top: 84px;
-  width: min(380px, calc(100vw - 40px));
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  top: auto;
+  width: min(376px, calc(100vw - 24px));
   z-index: var(--z-toast, 240);
+}
+
+body:has(.drive-upload-hud) .icedr-toast-region {
+  bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 156px);
 }
 
 .icedr-toast-live-slot {
   display: flex;
   flex-direction: column;
-}
-
-.icedr-toast-live-slot > .icedr-app-toast,
-.icedr-toast-region > .icedr-download-preparation {
-  margin-bottom: 8px;
+  gap: 8px;
 }
 
 .icedr-toast-live-slot:empty {
-  height: 0;
-  overflow: hidden;
+  display: none;
 }
 
 body:has(.icedr-file-preview-dialog) .icedr-toast-region {
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: auto;
   max-height: min(240px, calc(100dvh - 48px));
-  right: auto;
+  right: calc(20px + env(safe-area-inset-right, 0px));
   top: auto;
-  transform: translateX(-50%);
-  width: min(380px, calc(100vw - 24px));
-}
-
-.icedr-download-preparation .icedr-app-toast-content {
-  grid-template-columns: 28px minmax(0, 1fr);
-}
-
-.icedr-download-preparation-progress {
-  accent-color: var(--icedr-toast-accent);
-  display: block;
-  height: 4px;
-  margin-top: 5px;
-  width: 100%;
+  transform: none;
+  width: min(376px, calc(100vw - 24px));
 }
 
 .icedr-app-toast {
   --icedr-toast-accent: var(--ui-accent);
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--border, #d9dce3);
-  border-left: 3px solid var(--icedr-toast-accent);
-  border-radius: var(--radius-md);
-  box-shadow: var(--ui-shadow-popover);
+  --icedr-toast-icon-bg: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  --icedr-toast-icon-fg: var(--ui-accent-text);
+
+  animation: icedr-app-toast-enter 200ms var(--motion-ease-emphasized) both;
+  background: var(--ui-overlay, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--ui-border-strong) 82%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    0 12px 32px -6px rgba(15, 23, 42, 0.14),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06);
   box-sizing: border-box;
-  color: var(--foreground, #111827);
+  color: var(--ui-text-primary, #0f172a);
   flex-shrink: 0;
-  min-height: 54px;
+  min-height: 50px;
   opacity: 1;
   overflow: hidden;
-  padding: 11px 10px 10px;
+  padding: 12px 12px 12px 14px;
   pointer-events: auto;
   position: relative;
-  width: 100%;
-  animation: icedr-app-toast-enter 220ms var(--motion-ease-emphasized) both;
   transition:
     opacity 150ms var(--motion-ease),
     transform 150ms var(--motion-ease-emphasized);
   view-transition-name: none;
+  width: 100%;
+}
+
+[data-theme="dark"] .icedr-app-toast {
+  border-color: var(--ui-border-strong);
+  box-shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.52);
 }
 
 .icedr-app-toast[data-phase="exiting"],
 .icedr-app-toast[data-exiting] {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(6px) scale(0.985);
 }
 
 .icedr-app-toast[data-variant="success"] {
   --icedr-toast-accent: var(--ui-success);
+  --icedr-toast-icon-bg: color-mix(in srgb, var(--ui-success) 13%, transparent);
+  --icedr-toast-icon-fg: var(--ui-success-text);
 }
 
 .icedr-app-toast[data-variant="warning"] {
   --icedr-toast-accent: var(--ui-warning);
+  --icedr-toast-icon-bg: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  --icedr-toast-icon-fg: var(--ui-warning-text);
 }
 
 .icedr-app-toast[data-variant="danger"] {
   --icedr-toast-accent: var(--ui-danger);
+  --icedr-toast-icon-bg: color-mix(in srgb, var(--ui-danger) 13%, transparent);
+  --icedr-toast-icon-fg: var(--ui-danger-text);
 }
 
 .icedr-app-toast[data-variant="accent"] {
   --icedr-toast-accent: var(--ui-accent);
+  --icedr-toast-icon-bg: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  --icedr-toast-icon-fg: var(--ui-accent-text);
+}
+
+.icedr-app-toast[data-variant="default"] {
+  --icedr-toast-accent: var(--ui-text-tertiary);
+  --icedr-toast-icon-bg: var(--ui-surface-raised);
+  --icedr-toast-icon-fg: var(--ui-text-secondary);
 }
 
 .icedr-app-toast-countdown {
   --icedr-toast-progress: 1;
-  background: var(--icedr-toast-accent);
+  background: color-mix(in srgb, var(--icedr-toast-accent) 72%, transparent);
   bottom: 0;
   display: block;
   height: 2px;
@@ -109,7 +129,7 @@ body:has(.icedr-file-preview-dialog) .icedr-toast-region {
   position: absolute;
   transform: scaleX(1);
   transform-origin: left center;
-  transition: opacity 120ms var(--motion-ease);
+  transition: opacity 140ms var(--motion-ease);
   width: 100%;
 }
 
@@ -120,21 +140,32 @@ body:has(.icedr-file-preview-dialog) .icedr-toast-region {
 .icedr-app-toast-content {
   align-items: center;
   display: grid;
-  gap: 9px;
-  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  gap: 10px;
+  grid-template-columns: 26px minmax(0, 1fr) 28px;
   min-width: 0;
+}
+
+.icedr-download-preparation .icedr-app-toast-content {
+  grid-template-columns: 26px minmax(0, 1fr);
+}
+
+.icedr-download-preparation-progress {
+  accent-color: var(--icedr-toast-accent);
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  width: 100%;
 }
 
 .icedr-app-toast-indicator {
   align-items: center;
-  background: color-mix(in srgb, var(--icedr-toast-accent) 11%, transparent);
-  border: 1px solid color-mix(in srgb, var(--icedr-toast-accent) 20%, transparent);
-  border-radius: var(--radius-md);
-  color: var(--icedr-toast-accent);
+  background: var(--icedr-toast-icon-bg);
+  border-radius: 999px;
+  color: var(--icedr-toast-icon-fg);
   display: inline-flex;
-  height: 28px;
+  height: 26px;
   justify-content: center;
-  width: 28px;
+  width: 26px;
 }
 
 .icedr-app-toast-copy {
@@ -152,17 +183,17 @@ body:has(.icedr-file-preview-dialog) .icedr-toast-region {
 }
 
 .icedr-app-toast-title {
-  color: var(--foreground, #111827);
-  font-size: var(--text-ui-sm);
-  font-weight: var(--font-weight-bold);
-  line-height: max(1.5em, 18px);
+  color: var(--ui-text-primary, #0f172a);
+  font-size: 0.84375rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
 }
 
 .icedr-app-toast-description {
-  color: var(--muted, #64748b);
+  color: var(--ui-text-secondary, #475569);
   font-size: var(--text-ui-xs);
   font-weight: var(--font-weight-regular);
-  line-height: max(1.5em, 17px);
+  line-height: 1.45;
 }
 
 .icedr-app-toast-close {
@@ -170,50 +201,54 @@ body:has(.icedr-file-preview-dialog) .icedr-toast-region {
   appearance: none;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-md);
-  color: var(--muted, #64748b);
+  border-radius: 7px;
+  color: var(--ui-text-tertiary, #64748b);
   cursor: pointer;
   display: inline-flex;
   height: 28px;
   justify-content: center;
   padding: 0;
   transition:
-    background-color var(--motion-fast) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
+    background-color 140ms var(--motion-ease),
+    color 140ms var(--motion-ease);
   width: 28px;
 }
 
 .icedr-app-toast-close:hover,
 .icedr-app-toast-close:focus-visible {
-  background: color-mix(in srgb, var(--foreground, #111827) 7%, transparent);
-  color: var(--foreground, #111827);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-primary);
 }
 
 .icedr-app-toast-close:focus-visible {
-  outline: 2px solid var(--focus, #5e6ad2);
+  outline: 2px solid var(--ui-focus-outline);
   outline-offset: 1px;
 }
 
 @keyframes icedr-app-toast-enter {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(10px) scale(0.985);
   }
-
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 @media (max-width: 640px) {
   .icedr-toast-region {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     max-height: calc(100dvh - 24px);
     max-width: none;
     right: 12px;
-    top: 12px;
+    top: auto;
     width: auto;
+  }
+
+  body:has(.drive-upload-hud) .icedr-toast-region {
+    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
   }
 }
 

@@ -1,5 +1,6 @@
 @layer base {
   html {
+    accent-color: var(--ui-accent);
     background: transparent;
     color-scheme: light dark;
     height: 100%;

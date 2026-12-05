@@ -1,0 +1,166 @@
+/*
+ * ICEDR Unified Inline Alert Design System (rebuilt from scratch)
+ * Constraint brief (Refactoring UI §5.3.2 / §5.6.1 / §8.2 / §2.3):
+ * - Flipped contrast: AA-verified semantic ink on a soft tinted surface, never heavy dark saturated walls.
+ * - Left 3px accent bar for instant scannability + whisper-thin outer hairline.
+ * - Secondary description stays in the same hue family, never neutral grey on a colored panel.
+ * - Never relies on color alone: pairs semantic icon + explicit copy + proper ARIA role.
+ */
+
+.icedr-alert {
+  --alert-accent: var(--ui-info);
+  --alert-title: var(--ui-info-text);
+  --alert-body: color-mix(in srgb, var(--ui-info-text) 86%, var(--ui-text-primary));
+  --alert-bg: color-mix(in srgb, var(--ui-info) 8%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-info) 22%, var(--ui-border-subtle));
+
+  align-items: flex-start;
+  background: var(--alert-bg);
+  border: 1px solid var(--alert-border);
+  border-inline-start: 3px solid var(--alert-accent);
+  border-radius: var(--radius-md);
+  box-sizing: border-box;
+  color: var(--alert-title);
+  display: flex;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px 14px;
+  width: 100%;
+}
+
+.icedr-alert[data-compact="true"] {
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+}
+
+.icedr-alert[data-tone="neutral"] {
+  --alert-accent: var(--ui-text-tertiary);
+  --alert-title: var(--ui-text-primary);
+  --alert-body: var(--ui-text-secondary);
+  --alert-bg: var(--ui-surface-subtle);
+  --alert-border: var(--ui-border-default);
+}
+
+.icedr-alert[data-tone="info"] {
+  --alert-accent: var(--ui-accent);
+  --alert-title: var(--ui-accent-text);
+  --alert-body: color-mix(in srgb, var(--ui-accent-text) 84%, var(--ui-text-primary));
+  --alert-bg: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-accent) 20%, var(--ui-border-subtle));
+}
+
+.icedr-alert[data-tone="success"] {
+  --alert-accent: var(--ui-success);
+  --alert-title: var(--ui-success-text);
+  --alert-body: color-mix(in srgb, var(--ui-success-text) 86%, var(--ui-text-primary));
+  --alert-bg: color-mix(in srgb, var(--ui-success) 8%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-success) 24%, var(--ui-border-subtle));
+}
+
+.icedr-alert[data-tone="warning"] {
+  --alert-accent: var(--ui-warning);
+  --alert-title: var(--ui-warning-text);
+  --alert-body: color-mix(in srgb, var(--ui-warning-text) 88%, var(--ui-text-primary));
+  --alert-bg: color-mix(in srgb, var(--ui-warning) 9%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-warning) 26%, var(--ui-border-subtle));
+}
+
+.icedr-alert[data-tone="danger"] {
+  --alert-accent: var(--ui-danger);
+  --alert-title: var(--ui-danger-text);
+  --alert-body: color-mix(in srgb, var(--ui-danger-text) 88%, var(--ui-text-primary));
+  --alert-bg: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-danger) 26%, var(--ui-border-subtle));
+}
+
+[data-theme="dark"] .icedr-alert[data-tone="info"] {
+  --alert-bg: color-mix(in srgb, var(--ui-accent) 13%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-accent-text) 24%, var(--ui-border-default));
+}
+
+[data-theme="dark"] .icedr-alert[data-tone="success"] {
+  --alert-bg: color-mix(in srgb, var(--ui-success) 12%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-success-text) 24%, var(--ui-border-default));
+}
+
+[data-theme="dark"] .icedr-alert[data-tone="warning"] {
+  --alert-bg: color-mix(in srgb, var(--ui-warning) 13%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-warning-text) 24%, var(--ui-border-default));
+}
+
+[data-theme="dark"] .icedr-alert[data-tone="danger"] {
+  --alert-bg: color-mix(in srgb, var(--ui-danger) 13%, var(--ui-surface));
+  --alert-border: color-mix(in srgb, var(--ui-danger-text) 26%, var(--ui-border-default));
+}
+
+.icedr-alert-icon {
+  align-items: center;
+  color: var(--alert-accent);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 20px;
+  justify-content: center;
+  margin-top: 1px;
+  width: 20px;
+}
+
+.icedr-alert[data-compact="true"] .icedr-alert-icon {
+  margin-top: 0;
+}
+
+.icedr-alert-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.icedr-alert-title {
+  color: var(--alert-title);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.icedr-alert-body {
+  color: var(--alert-body);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.icedr-alert-body-solo {
+  color: var(--alert-title);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.icedr-alert-actions {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .icedr-alert {
+    flex-wrap: wrap;
+  }
+
+  .icedr-alert-actions {
+    justify-content: flex-end;
+    margin-left: 0;
+    width: 100%;
+  }
+}
