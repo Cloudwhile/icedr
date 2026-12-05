@@ -1,5 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#4f5cc6"/>
-  <path d="M18 24.5A4.5 4.5 0 0 1 22.5 20h7.3a4.5 4.5 0 0 1 3.4 1.54l2.1 2.42a1.5 1.5 0 0 0 1.13.52H41.5A4.5 4.5 0 0 1 46 28.98V41.5a4.5 4.5 0 0 1-4.5 4.5h-19A4.5 4.5 0 0 1 18 41.5v-17Z" fill="#ffffff" fill-opacity="0.96"/>
-  <path d="M25 35.5h14M25 40h9" stroke="#4f5cc6" stroke-width="3" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="icedr-wing-top" x1="6" y1="26" x2="56" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00D2FF" />
+      <stop offset="100%" stop-color="#0095FF" />
+    </linearGradient>
+    <linearGradient id="icedr-wing-right" x1="30" y1="22" x2="46" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A6CFF" />
+      <stop offset="100%" stop-color="#0050DB" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M15.8 39.2 49.4 17.6c3.8-2.4 8.6 1.1 7.4 5.5L46.9 54.8c-1.2 4.1-6.4 5.2-9.2 2L29.6 47.4l-13.2-2.6c-3.1-.6-3.4-4.9-.6-5.6Z"
+    fill="#0042D9"
+  />
+  <path
+    d="M30.1 29.4 57 16.8 46.8 54.6c-1.1 4.1-6.3 5.2-9.1 2L31.4 49c-1.1-1.3-1.8-2.9-2-4.6l.7-15Z"
+    fill="url(#icedr-wing-right)"
+  />
+  <path
+    d="M7.6 25.1 47.1 8.8c5.6-2.3 11.4 2.7 9.9 8.5l-.3 1.1-26.6 11.8-16.4 2.4c-6.1.9-8.8-5.1-6.1-7.5Z"
+    fill="url(#icedr-wing-top)"
+  />
 </svg>

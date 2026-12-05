@@ -19,8 +19,13 @@ export const messages: Record<string, Record<string, unknown>> = {
   zh: parseTslnLocale(zhCNSource).messages,
 };
 
+function resolveBaseLocaleKey(locale: Locale) {
+  if (locale in messages) return locale;
+  return locale.toLowerCase().startsWith("zh") ? "zh" : fallbackLocale;
+}
+
 export function getMessages(locale: Locale) {
-  return messages[locale] ?? messages[fallbackLocale];
+  return messages[resolveBaseLocaleKey(locale)] ?? messages[fallbackLocale];
 }
 
 export function getMessagesWithOverrides(locale: Locale, overrides: Record<string, unknown> | null | undefined) {
@@ -29,7 +34,7 @@ export function getMessagesWithOverrides(locale: Locale, overrides: Record<strin
 }
 
 export function getLocaleDocument(locale: Locale) {
-  return parseTslnLocale(localeSources[locale] ?? localeSources[fallbackLocale]);
+  return parseTslnLocale(localeSources[resolveBaseLocaleKey(locale)] ?? localeSources[fallbackLocale]);
 }
 
 export function translateLocaleMessage(locale: Locale, key: string) {
