@@ -174,7 +174,7 @@ const unprefixedApiRouteRoots = [
 
 function isUnprefixedApiRequestPath(path: string) {
   const normalized = path.replace(/\/+$/, '') || '/';
-  if (normalized === '/setup') return false;
+  if (normalized === '/setup' || normalized === '/transfers') return false;
   return unprefixedApiRouteRoots.some(
     (root) => normalized === root || normalized.startsWith(`${root}/`),
   );
