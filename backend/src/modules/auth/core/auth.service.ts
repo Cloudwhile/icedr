@@ -17,6 +17,12 @@ import {
 } from 'crypto';
 import type { Request } from 'express';
 import { MailService } from '../../admin/mail/mail.service';
+import {
+  detectLoginAnomaly,
+  formatFriendlyDeviceLabel,
+  resolveGeoLocationFromHeaders,
+  type MailAuthMethod,
+} from '../../admin/mail/mail-templates';
 import { BootstrapStateService } from '../../admin/setup/bootstrap-state.service';
 import {
   AUTH_UNAUTHORIZED_CODES,
@@ -232,6 +238,7 @@ export class AuthService {
       method: 'local',
       request,
     });
+    await this.notifyRegistrationWelcome(session.user);
     return session;
   }
 
@@ -337,11 +344,12 @@ export class AuthService {
     }
 
     const session = await this.createSession(user);
+    const previousLogin = await this.readPreviousLogin(session.user.id);
     await this.recordAuthAudit('auth.login', session.user, {
       method: 'local',
       request,
     });
-    await this.notifyLogin(session.user, request);
+    await this.notifyLogin(session.user, request, 'local', previousLogin);
     return session;
   }
 
@@ -480,6 +488,8 @@ export class AuthService {
       expiresAt,
       expiresInMinutes: resetTtlMinutes,
       locale: this.resolvePasswordResetLocale(session.user.locale, dto.locale),
+      ipAddress: this.requestIp(request),
+      deviceName: request?.get('user-agent')?.trim() || undefined,
     });
     return {
       configured: true,
@@ -558,6 +568,7 @@ export class AuthService {
       verifiedUser,
       { method: 'local', request },
     );
+    await this.notifyUserEvent(verifiedUser, 'email-verified');
     return this.toUserResponse(verifiedUser);
   }
 
@@ -597,6 +608,8 @@ export class AuthService {
           expiresAt,
           expiresInMinutes: resetTtlMinutes,
           locale: this.resolvePasswordResetLocale(user.locale, dto.locale),
+          ipAddress: this.requestIp(request),
+          deviceName: request?.get('user-agent')?.trim() || undefined,
         }),
       ).catch((error: unknown) => {
         this.logger.warn(
@@ -898,6 +911,15 @@ export class AuthService {
           emailVerified: Boolean(oauthUser.emailVerified),
           neutralizeUnverifiedLocal: true,
         });
+        await this.notifySecurityEvent(
+          this.toUserResponse(user),
+          'oauth-linked',
+          request,
+          {
+            authMethod: 'oauth',
+            providerName: oauth.displayName?.trim() || oauthUser.provider,
+          },
+        );
       } else {
         if (oauth.allowSignup === false) {
           throw new ForbiddenException(
@@ -1036,11 +1058,12 @@ export class AuthService {
     const user = await this.authRepository.findUserById(code.userId);
     if (!user) throw new UnauthorizedException('OAuth user is unavailable');
     const session = { token, expiresAt, user: this.toUserResponse(user) };
+    const previousLogin = await this.readPreviousLogin(session.user.id);
     await this.recordAuthAudit('auth.login', session.user, {
       method: 'oauth',
       request,
     });
-    await this.notifyLogin(session.user, request);
+    await this.notifyLogin(session.user, request, 'oauth', previousLogin);
     return session;
   }
 
@@ -1381,26 +1404,126 @@ export class AuthService {
     await this.authAuditService.recordSuccess(action, user, options);
   }
 
-  private async notifyLogin(user: AuthUserResponse, request?: Request) {
-    await this.notifySecurityEvent(user, 'login', request);
+  private async readPreviousLogin(userId: string) {
+    if (typeof this.authAuditService?.findLastSuccessfulLogin !== 'function') {
+      return null;
+    }
+    try {
+      return await this.authAuditService.findLastSuccessfulLogin(userId);
+    } catch {
+      return null;
+    }
   }
 
-  private async notifySecurityEvent(
+  private async notifyLogin(
     user: AuthUserResponse,
-    event: 'login' | 'password-changed',
     request?: Request,
+    authMethod: MailAuthMethod = 'local',
+    previousLogin?: {
+      ip?: string;
+      userAgent?: string;
+      occurredAt: string;
+    } | null,
   ) {
-    if (typeof this.mailService?.sendSecurityNotification !== 'function') {
+    const locale = user.locale === 'zh' ? 'zh' : 'en';
+    const currentIp = this.requestIp(request);
+    const currentDevice = request?.get('user-agent')?.trim() || '';
+    const anomalyReason = previousLogin
+      ? detectLoginAnomaly({
+          previousIp: previousLogin.ip,
+          previousDevice: previousLogin.userAgent,
+          currentIp,
+          currentDevice,
+          locale,
+        })
+      : null;
+
+    await this.notifySecurityEvent(
+      user,
+      anomalyReason ? 'unusual-login' : 'login',
+      request,
+      {
+        authMethod,
+        anomalyReason: anomalyReason ?? undefined,
+        previousIpAddress: previousLogin?.ip,
+        previousDeviceName: previousLogin?.userAgent,
+      },
+    );
+  }
+
+  private async notifyRegistrationWelcome(user: AuthUserResponse) {
+    if (typeof this.mailService?.sendRegistrationWelcome !== 'function') {
       return;
     }
     try {
-      await this.mailService.sendSecurityNotification({
+      await this.mailService.sendRegistrationWelcome({
+        email: user.email,
+        displayName: user.displayName,
+        locale: user.locale === 'zh' ? 'zh' : 'en',
+        registeredAt: new Date().toISOString(),
+        requiresEmailVerification: !user.emailVerified,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Registration welcome email skipped: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+    }
+  }
+
+  private async notifyUserEvent(
+    user: AuthUserResponse,
+    event: 'email-verified' | 'profile-updated' | 'sessions-revoked',
+  ) {
+    if (typeof this.mailService?.sendUserEventNotification !== 'function') {
+      return;
+    }
+    try {
+      await this.mailService.sendUserEventNotification({
         email: user.email,
         event,
         locale: user.locale === 'zh' ? 'zh' : 'en',
         occurredAt: new Date().toISOString(),
-        deviceName: request?.get('user-agent')?.trim() || 'Unknown device',
+      });
+    } catch (error) {
+      this.logger.warn(
+        `User event email (${event}) skipped: ${error instanceof Error ? error.name : 'unknown'}`,
+      );
+    }
+  }
+
+  private async notifySecurityEvent(
+    user: AuthUserResponse,
+    event: 'login' | 'unusual-login' | 'password-changed' | 'oauth-linked',
+    request?: Request,
+    extra?: {
+      authMethod?: MailAuthMethod;
+      anomalyReason?: 'new-ip' | 'new-device' | 'new-ip-and-device';
+      previousIpAddress?: string;
+      previousDeviceName?: string;
+      providerName?: string;
+    },
+  ) {
+    if (typeof this.mailService?.sendSecurityNotification !== 'function') {
+      return;
+    }
+    const locale = user.locale === 'zh' ? 'zh' : 'en';
+    const rawUserAgent = request?.get('user-agent')?.trim();
+    try {
+      await this.mailService.sendSecurityNotification({
+        email: user.email,
+        event,
+        locale,
+        occurredAt: new Date().toISOString(),
+        deviceName: formatFriendlyDeviceLabel(rawUserAgent, locale),
         ipAddress: this.requestIp(request),
+        authMethod: extra?.authMethod,
+        location: resolveGeoLocationFromHeaders(
+          request ? (name) => request.get(name) : undefined,
+        ),
+        anomalyReason: extra?.anomalyReason,
+        previousIpAddress: extra?.previousIpAddress,
+        previousDeviceName: extra?.previousDeviceName,
+        providerName: extra?.providerName,
       });
     } catch (error) {
       this.logger.warn(

@@ -21,6 +21,12 @@ import {
 } from '@simplewebauthn/server';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
 import { MailService } from '../../admin/mail/mail.service';
+import {
+  detectLoginAnomaly,
+  resolveGeoLocationFromHeaders,
+  type LoginAnomalyReason,
+  type MailAuthMethod,
+} from '../../admin/mail/mail-templates';
 import { BootstrapStateService } from '../../admin/setup/bootstrap-state.service';
 import {
   AUTH_UNAUTHORIZED_CODES,
@@ -543,6 +549,11 @@ export class PasskeyService {
       session.user,
       { method: 'recovery', request },
     );
+    await this.notifySecurityEvent(session.user, {
+      event: 'recovery-code-used',
+      authMethod: 'recovery',
+      request,
+    });
     return { ...responseToken, method: 'recovery' as const };
   }
 
@@ -588,6 +599,11 @@ export class PasskeyService {
       session.user,
       { method: 'recovery', request },
     );
+    await this.notifySecurityEvent(session.user, {
+      event: 'recovery-codes-generated',
+      authMethod: 'recovery',
+      request,
+    });
     return {
       codes,
       count: codes.length,
@@ -707,12 +723,32 @@ export class PasskeyService {
       });
       const user = await this.authRepository.findUserById(completed.userId);
       if (!user) throw this.verificationFailed();
+      const previousLogin =
+        typeof this.auditService?.findLastSuccessfulLogin === 'function'
+          ? await this.auditService
+              .findLastSuccessfulLogin(user.id)
+              .catch(() => null)
+          : null;
       await this.auditService.recordSuccess('auth.login', user, {
         method: 'passkey',
         request,
       });
+      const locale = user.locale === 'zh' ? 'zh' : 'en';
+      const anomalyReason = previousLogin
+        ? detectLoginAnomaly({
+            previousIp: previousLogin.ip,
+            previousDevice: previousLogin.userAgent,
+            currentIp: this.requestIp(request),
+            currentDevice: this.requestUserAgent(request),
+            locale,
+          })
+        : null;
       await this.notifySecurityEvent(user, {
-        event: 'login',
+        event: anomalyReason ? 'unusual-login' : 'login',
+        authMethod: 'passkey',
+        anomalyReason: anomalyReason ?? undefined,
+        previousIpAddress: previousLogin?.ip,
+        previousDeviceName: previousLogin?.userAgent,
         request,
       });
       return { token, expiresAt, user };
@@ -1033,9 +1069,19 @@ export class PasskeyService {
   private async notifySecurityEvent(
     user: { email: string; locale: string | null },
     input: {
-      event: 'login' | 'passkey-added' | 'passkey-removed';
+      event:
+        | 'login'
+        | 'unusual-login'
+        | 'passkey-added'
+        | 'passkey-removed'
+        | 'recovery-codes-generated'
+        | 'recovery-code-used';
       request?: Request;
       deviceName?: string;
+      authMethod?: MailAuthMethod;
+      anomalyReason?: LoginAnomalyReason;
+      previousIpAddress?: string;
+      previousDeviceName?: string;
     },
   ) {
     try {
@@ -1048,6 +1094,13 @@ export class PasskeyService {
           input.deviceName ||
           detectPasskeyDeviceName(this.requestUserAgent(input.request)),
         ipAddress: this.requestIp(input.request),
+        authMethod: input.authMethod,
+        location: resolveGeoLocationFromHeaders(
+          input.request ? (name) => input.request?.get(name) : undefined,
+        ),
+        anomalyReason: input.anomalyReason,
+        previousIpAddress: input.previousIpAddress,
+        previousDeviceName: input.previousDeviceName,
       });
     } catch (error) {
       this.logger.warn(

@@ -86,4 +86,43 @@ export class AuthAuditService {
       },
     });
   }
+
+  async findLastSuccessfulLogin(userId: string): Promise<{
+    ip?: string;
+    userAgent?: string;
+    occurredAt: string;
+  } | null> {
+    if (!userId || typeof this.prisma?.auditEvent?.findMany !== 'function') {
+      return null;
+    }
+    const recentLogins = await this.prisma.auditEvent.findMany({
+      where: { action: 'auth.login' },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: {
+        metadata: true,
+        createdAt: true,
+      },
+    });
+    for (const row of recentLogins) {
+      const metadata =
+        row.metadata &&
+        typeof row.metadata === 'object' &&
+        !Array.isArray(row.metadata)
+          ? (row.metadata as Record<string, unknown>)
+          : null;
+      if (!metadata) continue;
+      if (metadata.actorUserId !== userId) continue;
+      if (metadata.result && metadata.result !== 'success') continue;
+      return {
+        ip: typeof metadata.ip === 'string' ? metadata.ip : undefined,
+        userAgent:
+          typeof metadata.userAgent === 'string'
+            ? metadata.userAgent
+            : undefined,
+        occurredAt: row.createdAt.toISOString(),
+      };
+    }
+    return null;
+  }
 }
