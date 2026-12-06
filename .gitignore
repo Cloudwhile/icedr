@@ -37,6 +37,7 @@ frontend/tests/*
 !frontend/tests/e2e/
 frontend/tests/e2e/*
 !frontend/tests/e2e/admin-oauth-visual.spec.ts
+!frontend/tests/e2e/file-preview-audit.spec.ts
 !frontend/tests/e2e/storage-integrity.spec.ts
 !frontend/tests/e2e/helpers/
 !frontend/tests/e2e/helpers/drive-api-fixtures.ts

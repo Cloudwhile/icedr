@@ -78,7 +78,9 @@ describe("DriveItemPreview", () => {
     await waitFor(() => {
       expect(createSourceUrlMock).toHaveBeenCalledTimes(1);
     });
-    expect(createSourceUrlMock).toHaveBeenCalledWith(imageItem, "workspace-1");
+    expect(createSourceUrlMock).toHaveBeenCalledWith(imageItem, "workspace-1", {
+      signal: expect.any(AbortSignal),
+    });
 
     await waitFor(() => {
       expect(container.querySelector(".drive-item-preview-media")).toBeInTheDocument();
@@ -97,5 +99,43 @@ describe("DriveItemPreview", () => {
 
     expect(container.querySelector(".drive-item-preview-media")).toBe(image);
     expect(createSourceUrlMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips media source requests for empty, unsupported, or oversized thumbnails", () => {
+    const emptyItem: DriveItem = { ...imageItem, hasContent: false, id: "empty-1" };
+    const unsupportedSvg: DriveItem = {
+      ...imageItem,
+      id: "svg-1",
+      mimeType: "image/svg+xml",
+      name: "vector.svg",
+      previewCapability: {
+        downloadOnly: false,
+        maxPreviewBytes: null,
+        reason: "html-disabled",
+        renderMode: "download-only",
+        sanitized: false,
+        supported: false,
+      },
+    };
+    const oversizedImage: DriveItem = {
+      ...imageItem,
+      id: "huge-1",
+      sizeBytes: 30 * 1024 * 1024,
+    };
+
+    for (const candidate of [emptyItem, unsupportedSvg, oversizedImage]) {
+      const { container } = render(
+        <DriveItemPreview item={candidate} palette={palettes.light} />,
+      );
+      act(() => {
+        intersectionCallback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+      expect(container.querySelector(".drive-item-preview-icon")).toBeInTheDocument();
+    }
+
+    expect(createSourceUrlMock).not.toHaveBeenCalled();
   });
 });

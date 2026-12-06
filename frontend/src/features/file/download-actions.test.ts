@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DriveItem } from "./model";
 import {
   createSharedDriveItemBlobUrl,
+  createSharedDriveItemSourceUrl,
   downloadSharedDriveItem,
   hasPdfMagicHeader,
   toSafePdfBlobUrl,
@@ -123,5 +124,24 @@ describe("download action lifecycle contract", () => {
     expect(url).toBe("blob:neutralized");
     const passedBlob = createObjectUrlSpy.mock.calls[0]?.[0] as Blob;
     expect(passedBlob.type).toBe("application/octet-stream");
+  });
+
+  it("creates streaming shared source URLs without buffering response blobs into memory", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        availableAt: "2026-07-18T00:00:00.000Z",
+        downloadId: "download-stream-1",
+        downloadUrl: "/api/shares/share-token/items/file-1/download?downloadId=download-stream-1",
+        expiresAt: "2099-07-18T01:00:00.000Z",
+        filename: "demo.mp4",
+        method: "stream",
+        purpose: "preview",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const streamUrl = await createSharedDriveItemSourceUrl("share-token", item, "share-session-1");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(streamUrl).toContain("/api/shares/share-token/items/file-1/download?downloadId=download-stream-1");
   });
 });

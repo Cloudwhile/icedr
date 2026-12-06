@@ -48,4 +48,31 @@ describe("preview text editing", () => {
     await act(() => next.result.current.save());
     expect(updateFileNodeContent).toHaveBeenCalledTimes(1);
   });
+
+  it("reloads clean content when externalRevision increments without overwriting dirty drafts", async () => {
+    const onStatus = vi.fn();
+    let revision = 0;
+    const { result, rerender } = renderHook(() =>
+      usePreviewTextEditor("file", true, onStatus, undefined, revision),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.content).toBe("original");
+
+    vi.mocked(fetchFileNodeContent).mockResolvedValueOnce({
+      content: "restored-v1",
+    } as Awaited<ReturnType<typeof fetchFileNodeContent>>);
+    revision = 1;
+    rerender();
+    await waitFor(() => expect(result.current.content).toBe("restored-v1"));
+
+    act(() => result.current.change("unsaved-local-edit"));
+    vi.mocked(fetchFileNodeContent).mockResolvedValueOnce({
+      content: "should-not-clobber",
+    } as Awaited<ReturnType<typeof fetchFileNodeContent>>);
+    revision = 2;
+    rerender();
+    await waitFor(() => expect(fetchFileNodeContent).toHaveBeenCalledTimes(3));
+    expect(result.current.content).toBe("unsaved-local-edit");
+    expect(result.current.dirty).toBe(true);
+  });
 });

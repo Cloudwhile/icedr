@@ -114,6 +114,11 @@ describe('FileDownloadPreviewService', () => {
       method: 'stream',
       purpose: 'preview',
     });
+    expect(repositoryMocks.recordAudit).not.toHaveBeenCalledWith(
+      'file.download_intent_created',
+      'roadmap',
+      expect.anything(),
+    );
     expect(previewIntent.downloadUrl).not.toContain('purpose=');
     const preview = await service.downloadFileNode(
       'roadmap',
@@ -136,6 +141,11 @@ describe('FileDownloadPreviewService', () => {
     });
 
     const downloadIntent = await service.createDownloadIntent('roadmap', {});
+    expect(repositoryMocks.recordAudit).toHaveBeenCalledWith(
+      'file.download_intent_created',
+      'roadmap',
+      expect.anything(),
+    );
     await expect(
       service.downloadFileNode('roadmap', downloadIntent.downloadId),
     ).resolves.toMatchObject({ method: 'stream', purpose: 'download' });

@@ -120,4 +120,68 @@ describe("DetailsPanel", () => {
     fireEvent.click(createLinkButton);
     expect(onShareItems).toHaveBeenCalledWith([fileItem]);
   });
+
+  it("disables preview for archived or unsupported files and triggers preview from thumbnail for supported files", () => {
+    const onPreviewItem = vi.fn();
+    const archivedItem: DriveItem = {
+      ...fileItem,
+      archivedAt: "2026-06-01T00:00:00.000Z",
+      id: "archived-1",
+    };
+    const zipItem: DriveItem = {
+      ...fileItem,
+      id: "zip-1",
+      kind: "archive",
+      mimeType: "application/zip",
+      name: "bundle.zip",
+    };
+
+    const { rerender } = render(
+      <DetailsPanel
+        activeItem={archivedItem}
+        close={vi.fn()}
+        currentFolderId={null}
+        folderPath={[]}
+        onPreviewItem={onPreviewItem}
+        palette={palettes.light}
+        selectedItems={[archivedItem]}
+        sourceItems={[archivedItem]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "preview.title" })).toBeDisabled();
+
+    rerender(
+      <DetailsPanel
+        activeItem={zipItem}
+        close={vi.fn()}
+        currentFolderId={null}
+        folderPath={[]}
+        onPreviewItem={onPreviewItem}
+        palette={palettes.light}
+        selectedItems={[zipItem]}
+        sourceItems={[zipItem]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "preview.title" })).toBeDisabled();
+
+    rerender(
+      <DetailsPanel
+        activeItem={fileItem}
+        close={vi.fn()}
+        currentFolderId={null}
+        folderPath={[]}
+        onPreviewItem={onPreviewItem}
+        palette={palettes.light}
+        selectedItems={[fileItem]}
+        sourceItems={[fileItem]}
+      />,
+    );
+
+    const previewButton = screen.getByRole("button", { name: "preview.title" });
+    expect(previewButton).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: `preview.title: ${fileItem.name}` }));
+    expect(onPreviewItem).toHaveBeenCalledWith(fileItem);
+  });
 });

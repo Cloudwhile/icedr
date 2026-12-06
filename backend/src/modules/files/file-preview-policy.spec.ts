@@ -164,6 +164,66 @@ describe('file preview policy', () => {
       renderMode: 'docx',
       sanitized: true,
     });
+
+    expect(
+      resolveFilePreviewCapability({
+        kind: 'video',
+        mimeType: 'video/quicktime',
+        name: 'capture.mov',
+        objectKey: 'objects/capture.mov',
+        sizeBytes: 1024 * 1024,
+      }),
+    ).toMatchObject({ supported: true, renderMode: 'video' });
+
+    expect(
+      resolveSafePreviewContentType({
+        kind: 'video',
+        mimeType: 'application/octet-stream',
+        name: 'clip.m4v',
+        objectKey: 'objects/clip.m4v',
+        sizeBytes: 1024,
+      }),
+    ).toBe('video/mp4');
+
+    expect(
+      resolveFilePreviewCapability({
+        kind: 'image',
+        mimeType: 'image/avif',
+        name: 'hero.avif',
+        objectKey: 'objects/hero.avif',
+        sizeBytes: 4096,
+      }),
+    ).toMatchObject({ supported: true, renderMode: 'image' });
+
+    expect(
+      resolveFilePreviewCapability({
+        kind: 'other',
+        mimeType: 'audio/mpeg',
+        name: 'voice-note.mp3',
+        objectKey: 'objects/voice-note.mp3',
+        sizeBytes: 1024 * 1024,
+      }),
+    ).toMatchObject({ supported: true, renderMode: 'audio' });
+
+    expect(
+      resolveSafePreviewContentType({
+        kind: 'other',
+        mimeType: 'application/octet-stream',
+        name: 'voice-note.mp3',
+        objectKey: 'objects/voice-note.mp3',
+        sizeBytes: 1024,
+      }),
+    ).toBe('audio/mpeg');
+
+    expect(
+      resolveFilePreviewCapability({
+        kind: 'other',
+        mimeType: 'application/octet-stream',
+        name: 'schema.sql',
+        objectKey: 'objects/schema.sql',
+        sizeBytes: 2048,
+      }),
+    ).toMatchObject({ supported: true, renderMode: 'text' });
   });
 
   it('degrades folders, archives, missing objects, and unknown binaries', () => {
