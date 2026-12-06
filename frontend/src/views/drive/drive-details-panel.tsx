@@ -15,6 +15,7 @@ import {
   getItemExtension,
 } from "@/features/file/model";
 import { downloadWorkspaceFileVersion } from "@/features/file/actions";
+import { canOpenFilePreview } from "@/features/file/open-with";
 import {
   fetchEffectiveStorageMount,
   fetchFileVersions,
@@ -119,7 +120,21 @@ export function DetailsPanel({
   const versionItemId = versionItem?.id;
   const quickActionItem = !multiSelect ? displayItem ?? currentFolder : null;
   const quickActionItems = selectedItems.length > 0 ? selectedItems : quickActionItem ? [quickActionItem] : [];
-  const canPreview = Boolean(quickActionItem && getItemKind(quickActionItem) !== "folder" && onPreviewItem);
+  const canPreview = Boolean(
+    quickActionItem &&
+      !quickActionItem.archivedAt &&
+      getItemKind(quickActionItem) !== "folder" &&
+      canOpenFilePreview(quickActionItem) &&
+      onPreviewItem,
+  );
+  const previewDisabledReason =
+    !canPreview && quickActionItem && getItemKind(quickActionItem) !== "folder"
+      ? quickActionItem.archivedAt
+        ? t("files.archivedPreviewUnavailable")
+        : !canOpenFilePreview(quickActionItem)
+          ? t("preview.unsupportedHint")
+          : undefined
+      : undefined;
   const canShare = quickActionItems.length > 0 && Boolean(onShareItems);
   const canDownload = quickActionItems.length > 0 && Boolean(onDownloadItems);
   const [versionState, setVersionState] = useState<{ itemId: string | null; versions: FileVersionResponse[] }>({
@@ -132,6 +147,7 @@ export function DetailsPanel({
   const [activeTab, setActiveTab] = useState<DetailsPanelTab>("details");
   const effectiveTab: DetailsPanelTab = !showVersionsTab && activeTab === "versions" ? "details" : activeTab;
   const headingId = useId();
+  const tabsId = useId();
   const mountSelectId = useId();
   const versions = versionState.itemId === versionItem?.id ? versionState.versions : [];
   const mountFolderTarget = !multiSelect
@@ -380,9 +396,9 @@ export function DetailsPanel({
 
         <MotionList className="drive-details-body" preset="list">
           <AppTabs
-            id={headingId}
+            id={tabsId}
             className="drive-details-tabs"
-            label={displayName}
+            label={t("app.details")}
             value={effectiveTab}
             onChange={setActiveTab}
             tabs={availableTabs}
@@ -390,8 +406,8 @@ export function DetailsPanel({
           <div
             className="drive-details-tab-content"
             role="tabpanel"
-            id={`${headingId}-panel-${effectiveTab}`}
-            aria-labelledby={`${headingId}-tab-${effectiveTab}`}
+            id={`${tabsId}-panel-${effectiveTab}`}
+            aria-labelledby={`${tabsId}-tab-${effectiveTab}`}
             tabIndex={0}
           >
             {effectiveTab === "details" ? (
@@ -407,12 +423,28 @@ export function DetailsPanel({
                       </span>
                     </div>
                   ) : displayItem || currentFolder ? (
-                    <DriveItemPreview
-                      className="drive-details-preview-frame"
-                      iconSize={30}
-                      item={(displayItem ?? currentFolder) as DriveItem}
-                      palette={palette}
-                    />
+                    canPreview && quickActionItem ? (
+                      <button
+                        aria-label={`${t("preview.title")}: ${quickActionItem.name}`}
+                        className="drive-details-preview-trigger"
+                        onClick={() => onPreviewItem?.(quickActionItem)}
+                        type="button"
+                      >
+                        <DriveItemPreview
+                          className="drive-details-preview-frame"
+                          iconSize={30}
+                          item={(displayItem ?? currentFolder) as DriveItem}
+                          palette={palette}
+                        />
+                      </button>
+                    ) : (
+                      <DriveItemPreview
+                        className="drive-details-preview-frame"
+                        iconSize={30}
+                        item={(displayItem ?? currentFolder) as DriveItem}
+                        palette={palette}
+                      />
+                    )
                   ) : null}
                 </div>
 
@@ -520,7 +552,15 @@ export function DetailsPanel({
                     <span>{t("settings.quickActions")}</span>
                   </div>
                   <div className="drive-details-quick-actions">
-                    <ToolButton showLabel disabled={!canPreview} label={t("preview.title")} palette={palette} visual="surface" onClick={() => quickActionItem && onPreviewItem?.(quickActionItem)}>
+                    <ToolButton
+                      showLabel
+                      disabled={!canPreview}
+                      disabledReason={previewDisabledReason}
+                      label={t("preview.title")}
+                      palette={palette}
+                      visual="surface"
+                      onClick={() => quickActionItem && onPreviewItem?.(quickActionItem)}
+                    >
                       <LocalIcon name="visible" size={17} />
                     </ToolButton>
                     <ToolButton showLabel disabled={!canDownload} label={t("actions.download")} palette={palette} visual="surface" onClick={() => onDownloadItems?.(quickActionItems)}>

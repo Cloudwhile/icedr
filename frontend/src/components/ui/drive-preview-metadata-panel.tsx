@@ -18,6 +18,7 @@ import { fetchFileVersions, restoreFileVersion, type FileVersionResponse } from 
 import { AppTabs } from "./app-tabs";
 import { showAppToast } from "./app-toast-store";
 import { ItemIcon, LocalIcon } from "./app-icon";
+import { ConfirmationDialog } from "./confirmation-dialog";
 import { ToolButton } from "./tool-button";
 
 export type PreviewMediaMetadata = {
@@ -61,10 +62,13 @@ export function DrivePreviewMetadataPanel({
   });
   const [activeTab, setActiveTab] = useState<"details" | "versions">("details");
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [pendingRestoreVersion, setPendingRestoreVersion] = useState<FileVersionResponse | null>(null);
   const tabsId = useId();
   const canLoadVersions = Boolean(item.hasContent && !item.archivedAt);
   const versions = versionState.itemId === item.id ? versionState.versions : [];
   const versionError = versionState.itemId === item.id ? versionState.error : null;
+  const showDimensions = openWith === "image" || openWith === "video";
+  const showDuration = openWith === "video" || openWith === "audio";
   const rows = [
     { label: t("files.name"), value: item.name },
     { label: t("files.type"), value: t(`files.kind.${kind}`) },
@@ -76,12 +80,14 @@ export function DrivePreviewMetadataPanel({
       value: typeof item.sizeBytes === "number" ? new Intl.NumberFormat(getIntlLocale(locale)).format(item.sizeBytes) : "--",
     },
     { label: t("files.owner"), value: item.owner || "--" },
-    {
-      label: t("preview.dimensions"),
-      value: mediaMetadata.width && mediaMetadata.height ? `${mediaMetadata.width} x ${mediaMetadata.height}` : "--",
-    },
-    { label: t("preview.aspectRatio"), value: mediaMetadata.aspectRatio ?? "--" },
-    openWith === "video" ? { label: t("preview.duration"), value: mediaMetadata.duration ?? "--" } : null,
+    showDimensions
+      ? {
+          label: t("preview.dimensions"),
+          value: mediaMetadata.width && mediaMetadata.height ? `${mediaMetadata.width} x ${mediaMetadata.height}` : "--",
+        }
+      : null,
+    showDimensions ? { label: t("preview.aspectRatio"), value: mediaMetadata.aspectRatio ?? "--" } : null,
+    showDuration ? { label: t("preview.duration"), value: mediaMetadata.duration ?? "--" } : null,
     { label: t("files.modified"), value: formatDriveItemModified(item, locale, timeZone) },
     { label: t("preview.createdAt"), value: formatOptionalDate(item.createdAt, locale, timeZone) },
   ].filter(Boolean) as Array<{ label: string; value: string }>;
@@ -135,125 +141,152 @@ export function DrivePreviewMetadataPanel({
   };
 
   return (
-    <aside className="icedr-preview-metadata-panel">
-      <AppTabs
-        className="icedr-preview-metadata-tabs"
-        id={tabsId}
-        label={item.name}
-        onChange={setActiveTab}
-        tabs={[
-          { label: t("app.details"), value: "details" },
-          { label: t("files.versions"), value: "versions" },
-        ]}
-        value={activeTab}
-      />
+    <aside className="icedr-preview-metadata-panel" aria-label={t("app.details")}>
+      <div className="icedr-preview-metadata-panel-top">
+        <div className="icedr-preview-metadata-heading">
+          <div className="icedr-preview-metadata-title">
+            <ItemIcon item={item} palette={palette} size={26} />
+            <div>
+              <span className="icedr-truncate">{item.name}</span>
+              <strong className="icedr-truncate">{formatFileSize(item.sizeBytes, locale)} / {t(`files.kind.${kind}`)}</strong>
+            </div>
+          </div>
+          {closeable ? (
+            <ToolButton label={t("app.close")} palette={palette} onClick={onClose} visual="quiet">
+              <LocalIcon name="cross" size={16} />
+            </ToolButton>
+          ) : null}
+        </div>
+        <AppTabs
+          className="icedr-preview-metadata-tabs"
+          id={tabsId}
+          label={t("app.details")}
+          onChange={setActiveTab}
+          tabs={[
+            { label: t("app.details"), value: "details" },
+            { label: t("files.versions"), value: "versions" },
+          ]}
+          value={activeTab}
+        />
+      </div>
       <div
         aria-labelledby={`${tabsId}-tab-${activeTab}`}
+        className="icedr-preview-metadata-tabpanel"
         id={`${tabsId}-panel-${activeTab}`}
         role="tabpanel"
       >
-
-      {activeTab === "details" ? <>
-        <section className="icedr-preview-metadata-card" data-motion-row>
-          <div className="icedr-preview-metadata-heading">
-            <div className="icedr-preview-metadata-title">
-              <ItemIcon item={item} palette={palette} size={26} />
-              <div>
-                <span className="icedr-truncate">{item.name}</span>
-                <strong className="icedr-truncate">{formatFileSize(item.sizeBytes, locale)} / {t(`files.kind.${kind}`)}</strong>
+        {activeTab === "details" ? (
+          <>
+            <section className="icedr-preview-metadata-card" data-motion-row>
+              <div className="icedr-preview-metadata-list">
+                {rows.slice(2).map((row) => (
+                  <div className="icedr-preview-metadata-row" key={row.label}>
+                    <span>{row.label}</span>
+                    <strong title={row.value}>{row.value}</strong>
+                  </div>
+                ))}
               </div>
+            </section>
+
+            <section className="icedr-preview-tags-card" data-motion-row>
+              <div className="icedr-preview-tags-heading">
+                <span>{t("preview.tags")}</span>
+              </div>
+              <div className="icedr-preview-tags-list">
+                {tags.map((tag) => (
+                  <span key={tag}>{tag}</span>
+                ))}
+              </div>
+            </section>
+
+            <section className="icedr-preview-version-card icedr-preview-version-card-compact" data-motion-row>
+              <div className="icedr-preview-version-heading">
+                <span>{t("files.versions")}</span>
+                <strong>{versions.length}</strong>
+              </div>
+              {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
+              {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
+              <div className="icedr-preview-version-list">
+                {versions.slice(0, 2).map((version, index) => (
+                  <div className="icedr-preview-version-row" data-current={index === 0 ? "true" : undefined} key={version.id}>
+                    <div className="icedr-preview-version-dot" aria-hidden="true" />
+                    <div className="icedr-preview-version-copy">
+                      <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
+                      <strong>
+                        {formatFileSize(version.sizeBytes, locale)} / {formatOptionalDate(version.createdAt, locale, timeZone)}
+                      </strong>
+                      {version.remark ? <strong>{version.remark}</strong> : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : null}
+
+        {activeTab === "versions" ? (
+          <section className="icedr-preview-version-card" data-motion-row>
+            <div className="icedr-preview-version-heading">
+              <span>{t("files.versions")}</span>
+              <strong>{versions.length}</strong>
             </div>
-            {closeable ? (
-              <ToolButton label={t("app.close")} palette={palette} onClick={onClose} visual="surface">
-                <LocalIcon name="cross" size={16} />
-              </ToolButton>
-            ) : null}
-          </div>
-          <div className="icedr-preview-metadata-list">
-            {rows.slice(2).map((row) => (
-              <div className="icedr-preview-metadata-row" key={row.label}>
-                <span>{row.label}</span>
-                <strong title={row.value}>{row.value}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="icedr-preview-tags-card" data-motion-row>
-          <div className="icedr-preview-tags-heading">
-            <span>{t("preview.tags")}</span>
-          </div>
-          <div className="icedr-preview-tags-list">
-            {tags.map((tag) => (
-              <span key={tag}>{tag}</span>
-            ))}
-          </div>
-        </section>
-
-        <section className="icedr-preview-version-card icedr-preview-version-card-compact" data-motion-row>
-          <div className="icedr-preview-version-heading">
-            <span>{t("files.versions")}</span>
-            <strong>{versions.length}</strong>
-          </div>
-          {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
-          {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
-          <div className="icedr-preview-version-list">
-            {versions.slice(0, 2).map((version) => (
-              <div className="icedr-preview-version-row" key={version.id}>
-                <div className="icedr-preview-version-dot" aria-hidden="true" />
-                <div className="icedr-preview-version-copy">
-                  <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
-                  <strong>
-                    {formatFileSize(version.sizeBytes, locale)} / {formatOptionalDate(version.createdAt, locale, timeZone)}
-                  </strong>
-                  {version.remark ? <strong>{version.remark}</strong> : null}
+            {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
+            {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
+            <div className="icedr-preview-version-list">
+              {versions.map((version, index) => (
+                <div className="icedr-preview-version-row" data-current={index === 0 ? "true" : undefined} key={version.id}>
+                  <div className="icedr-preview-version-dot" aria-hidden="true" />
+                  <div className="icedr-preview-version-copy">
+                    <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
+                    <strong>
+                      {formatFileSize(version.sizeBytes, locale)} / {formatOptionalDate(version.createdAt, locale, timeZone)}
+                    </strong>
+                    {version.uploadedBy ? <strong>{version.uploadedBy}</strong> : null}
+                    {version.remark ? <strong>{version.remark}</strong> : null}
+                  </div>
+                  <div className="icedr-preview-version-actions">
+                    <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
+                      <LocalIcon name="download" size={15} />
+                    </ToolButton>
+                    <ToolButton
+                      showLabel
+                      disabled={Boolean(restoringVersionId)}
+                      isPending={restoringVersionId === version.id}
+                      label={t("actions.restore")}
+                      palette={palette}
+                      size="sm"
+                      visual="surface"
+                      onClick={() => setPendingRestoreVersion(version)}
+                    >
+                      <LocalIcon name="restore" size={15} />
+                    </ToolButton>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </> : null}
-
-      {activeTab === "versions" ? <section className="icedr-preview-version-card" data-motion-row>
-        <div className="icedr-preview-version-heading">
-          <span>{t("files.versions")}</span>
-          <strong>{versions.length}</strong>
-        </div>
-        {versionError ? <span className="icedr-preview-version-error" role="alert">{versionError}</span> : null}
-        {versions.length === 0 && !versionError ? <span className="icedr-preview-version-empty">{t("files.noVersions")}</span> : null}
-        <div className="icedr-preview-version-list">
-          {versions.map((version) => (
-            <div className="icedr-preview-version-row" key={version.id}>
-              <div className="icedr-preview-version-dot" aria-hidden="true" />
-              <div className="icedr-preview-version-copy">
-                <span>{t("files.versionNumber", { number: version.versionNumber })}</span>
-                <strong>
-                  {formatFileSize(version.sizeBytes, locale)} / {formatOptionalDate(version.createdAt, locale, timeZone)}
-                </strong>
-                {version.uploadedBy ? <strong>{version.uploadedBy}</strong> : null}
-                {version.remark ? <strong>{version.remark}</strong> : null}
-              </div>
-              <div className="icedr-preview-version-actions">
-                <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
-                  <LocalIcon name="download" size={15} />
-                </ToolButton>
-                <ToolButton
-                  showLabel
-                  disabled={Boolean(restoringVersionId)}
-                  isPending={restoringVersionId === version.id}
-                  label={t("actions.restore")}
-                  palette={palette}
-                  size="sm"
-                  onClick={() => restoreVersion(version)}
-                >
-                  <LocalIcon name="restore" size={15} />
-                </ToolButton>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section> : null}
+          </section>
+        ) : null}
       </div>
+      <ConfirmationDialog
+        confirmLabel={t("actions.restore")}
+        description={t("files.restoreVersionConfirmDescription", {
+          name: item.name,
+          number: pendingRestoreVersion?.versionNumber ?? 1,
+        })}
+        icon="restore"
+        isPending={Boolean(restoringVersionId)}
+        onClose={() => setPendingRestoreVersion(null)}
+        onConfirm={() => {
+          if (!pendingRestoreVersion) return;
+          const target = pendingRestoreVersion;
+          setPendingRestoreVersion(null);
+          restoreVersion(target);
+        }}
+        open={Boolean(pendingRestoreVersion)}
+        palette={palette}
+        title={t("files.restoreVersionConfirmTitle")}
+        tone="warning"
+      />
     </aside>
   );
 }
@@ -267,6 +300,7 @@ function getPreviewTags(
   const tags = new Set<string>();
   if (extension) tags.add(extension.toUpperCase());
   if (openWith === "video") tags.add(t("files.kind.video"));
+  if (openWith === "audio") tags.add(t("preview.audio"));
   if (openWith === "image") tags.add(t("files.kind.image"));
   if (openWith === "office") tags.add(t("files.kind.doc"));
   if (item.starred) tags.add(t("nav.starred"));

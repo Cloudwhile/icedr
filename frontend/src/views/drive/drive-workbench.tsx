@@ -23,7 +23,14 @@ import { DriveFileCollectionSkeleton } from "@/components/drive/file-collection-
 import { findDriveItem, getChildItems, getFolderPath, getItemKind, type DriveItem, type DriveUserNav, type LanguageOption, type Locale, type Palette, type ThemeMode, type ThemePreference } from "@/features/file/model";
 import { createDriveThemeVariables } from "@/features/file/theme-tokens";
 import { copyTextToClipboard, createShareUrl } from "@/features/file/actions";
-import { canOpenFilePreview, getDefaultFileOpenWith, getFileOpenWithOptions, getFileOpenWithStorageKey, type FileOpenWithApp } from "@/features/file/open-with";
+import {
+  canOpenFilePreview,
+  getDefaultFileOpenWith,
+  getFileOpenWithOptions,
+  getFileOpenWithStorageKey,
+  isMarkdownFile,
+  type FileOpenWithApp,
+} from "@/features/file/open-with";
 import { clearStoredAuthToken, defaultPublicSiteSettings, fetchFileNode, fetchFileNodesByState, fetchPublicSiteSettings, fetchWorkspaces, fetchWorkspaceShareSettings, getDriveApiErrorMessage, logoutLocalUser, resolvePublicSiteName, type AuthUser, type DriveSpaceScope, type PublicSiteSettings, type WorkspaceResponse, type WorkspaceShareSettings } from "@/lib/drive-api";
 import { safeSetLocalStorage } from "@/lib/safe-storage";
 import { mapFileNodeToDriveItem } from "@/features/file/mappers";
@@ -115,6 +122,7 @@ export function DriveWorkbench({
   const [shareOpen, setShareOpen] = useState(false);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [previewState, setPreviewState] = useState<{ itemId: string; openWith: FileOpenWithApp | null } | null>(null);
+  const [directPreviewItem, setDirectPreviewItem] = useState<DriveItem | null>(null);
   const [openWithDialogItem, setOpenWithDialogItem] = useState<DriveItem | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
   const [bootLoadingStage, setBootLoadingStage] = useState<"progress" | "blocking" | null>(null);
@@ -162,7 +170,13 @@ export function DriveWorkbench({
   const selectedItems = useMemo(() => allKnownItems.filter(item => selected.includes(item.id)), [allKnownItems, selected]);
   const activeItem = selectedItems[0];
   const focusedItem = focusedItemId ? findDriveItem(focusedItemId, allKnownItems) : undefined;
-  const previewItem = previewState?.itemId ? findDriveItem(previewState.itemId, allKnownItems) : undefined;
+  const previewItem = useMemo(() => {
+    if (!previewState?.itemId) return undefined;
+    return (
+      findDriveItem(previewState.itemId, allKnownItems) ??
+      (directPreviewItem?.id === previewState.itemId ? directPreviewItem : undefined)
+    );
+  }, [allKnownItems, directPreviewItem, previewState]);
   const folderPath = useMemo(() => getFolderPath(currentFolderId, allKnownItems), [allKnownItems, currentFolderId]);
   const currentFolder = folderPath.at(-1);
   const currentDirectoryItems = useMemo(() => getChildItems(currentFolderId, driveItems), [currentFolderId, driveItems]);
@@ -316,6 +330,11 @@ export function DriveWorkbench({
         return;
       }
 
+      setDirectPreviewItem(targetItem);
+      if (targetItem.spaceScope && targetItem.spaceScope !== spaceScopeRef.current) {
+        spaceScopeRef.current = targetItem.spaceScope;
+        setSpaceScope(targetItem.spaceScope);
+      }
       setDetailsOpen(false);
       setFocusedItemId(null);
       setSelected([targetItem.id]);
@@ -776,7 +795,7 @@ export function DriveWorkbench({
     }
     const options = getFileOpenWithOptions(item);
     const remembered = getRememberedFileOpenWith(item);
-    if (options.length > 1 && !remembered) {
+    if (options.length > 1 && !remembered && !isMarkdownFile(item)) {
       setOpenWithDialogItem(item);
       return;
     }

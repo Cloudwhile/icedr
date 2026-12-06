@@ -17,6 +17,8 @@ export type DriveItemPreviewProps = {
 };
 
 const maxConcurrentThumbnailRequests = 6;
+const maxImageThumbnailBytes = 20 * 1024 * 1024;
+const maxVideoThumbnailBytes = 50 * 1024 * 1024;
 let activeThumbnailRequests = 0;
 const pendingThumbnailQueue: Array<() => void> = [];
 
@@ -63,20 +65,33 @@ export function DriveItemPreview({
   const itemRef = useRef(item);
   const itemKey = `${item.id}:${item.workspaceId ?? ""}:${item.modifiedAt ?? ""}:${item.sizeBytes ?? ""}:${item.archivedAt ?? ""}`;
   const isArchived = Boolean(item.archivedAt);
+  const exceedsThumbnailLimit =
+    typeof item.sizeBytes === "number" &&
+    item.sizeBytes > (previewableVideo ? maxVideoThumbnailBytes : maxImageThumbnailBytes);
+  const canLoadMediaThumbnail =
+    (previewableImage || previewableVideo) &&
+    item.hasContent !== false &&
+    item.previewCapability?.supported !== false &&
+    !isArchived &&
+    !exceedsThumbnailLimit;
 
   useEffect(() => {
     itemRef.current = item;
   }, [item]);
 
   useEffect(() => {
-    if (!shouldLoadPreview || isArchived || (!previewableImage && !previewableVideo)) {
+    if (!shouldLoadPreview || !canLoadMediaThumbnail) {
       return;
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     const targetItem = itemRef.current;
     void scheduleThumbnailRequest(
-      () => createWorkspaceDriveItemSourceUrl(targetItem, targetItem.workspaceId),
+      () =>
+        createWorkspaceDriveItemSourceUrl(targetItem, targetItem.workspaceId, {
+          signal: controller.signal,
+        }),
       () => cancelled,
     )
       .then((url) => {
@@ -88,10 +103,12 @@ export function DriveItemPreview({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [isArchived, itemKey, previewableImage, previewableVideo, shouldLoadPreview]);
+  }, [canLoadMediaThumbnail, itemKey, shouldLoadPreview]);
 
-  const activeUrl = !isArchived && sourceUrl?.itemKey === itemKey ? sourceUrl.url : null;
+  const activeUrl =
+    canLoadMediaThumbnail && sourceUrl?.itemKey === itemKey ? sourceUrl.url : null;
   const hasMedia = Boolean(activeUrl && (previewableImage || previewableVideo));
 
   return (

@@ -105,6 +105,11 @@ export function FileOpenWithDialog({
             } else if (event.key === "End") {
               nextIndex = options.length - 1;
             }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              confirmSelection(false);
+              return;
+            }
             if (nextIndex === null) return;
             const nextOption = options[nextIndex];
             if (!nextOption) return;
@@ -121,6 +126,10 @@ export function FileOpenWithDialog({
               data-selected={selectedValue === option.value ? "true" : undefined}
               key={option.value}
               onClick={() => setSelection({ itemId: item?.id ?? null, value: option.value })}
+              onDoubleClick={() => {
+                setSelection({ itemId: item?.id ?? null, value: option.value });
+                onSelect(option.value, false);
+              }}
               role="radio"
               aria-checked={selectedValue === option.value}
               tabIndex={selectedValue === option.value ? 0 : -1}

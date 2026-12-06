@@ -20,6 +20,7 @@ type PreviewLifecycleBoundaryProps = {
   error?: unknown;
   intent: PreviewIntentResponse | null;
   loading: boolean;
+  onDownload?: () => void;
   onRetry?: () => void;
   palette: Palette;
 };
@@ -29,6 +30,7 @@ export function PreviewLifecycleBoundary({
   error,
   intent,
   loading,
+  onDownload,
   onRetry,
   palette,
 }: PreviewLifecycleBoundaryProps) {
@@ -39,20 +41,24 @@ export function PreviewLifecycleBoundary({
   if (previewReady) return children;
 
   const failed = status === "failed" || status === "expired";
+  const unsupported = intent?.capability.supported === false;
   const title = error
-    ? t("preview.notConfigured")
+    ? t("preview.loadFailedTitle")
     : intent
-      ? failed
+      ? failed || unsupported
         ? t(getPreviewTitleMessageKey(intent, intent.capability))
         : t("preview.title")
       : t("preview.title");
   const message = error
-    ? getDriveApiErrorMessage(error, t, { fallbackKey: "preview.notConfigured" })
+    ? getDriveApiErrorMessage(error, t, { fallbackKey: "preview.contentLoadFailed" })
     : intent
       ? t(getPreviewStatusMessageKey(intent, intent.capability))
       : t("app.loading");
   const polling = loading || status === "pending" || status === "running";
-  const canRetry = Boolean(intent && canExecuteTaskRetry(intent, Boolean(onRetry)));
+  const canRetry = Boolean(
+    (error && onRetry) || (intent && canExecuteTaskRetry(intent, Boolean(onRetry))),
+  );
+  const showDownload = Boolean(!polling && onDownload && (failed || unsupported || Boolean(error)));
 
   return (
     <div
@@ -74,17 +80,33 @@ export function PreviewLifecycleBoundary({
       </span>
       <strong>{title}</strong>
       <span>{message}</span>
-      {canRetry ? (
-        <ToolButton
-          label={t("transfers.retry")}
-          onClick={onRetry}
-          palette={palette}
-          showLabel
-          tone="accent"
-          visual="solid"
-        >
-          <LocalIcon name="refresh" size={17} />
-        </ToolButton>
+      {canRetry || showDownload ? (
+        <div className="icedr-preview-lifecycle-actions">
+          {canRetry ? (
+            <ToolButton
+              label={t("transfers.retry")}
+              onClick={onRetry}
+              palette={palette}
+              showLabel
+              tone={showDownload ? "neutral" : "accent"}
+              visual={showDownload ? "surface" : "solid"}
+            >
+              <LocalIcon name="refresh" size={17} />
+            </ToolButton>
+          ) : null}
+          {showDownload ? (
+            <ToolButton
+              label={t("actions.download")}
+              onClick={onDownload}
+              palette={palette}
+              showLabel
+              tone="accent"
+              visual="solid"
+            >
+              <LocalIcon name="download" size={17} />
+            </ToolButton>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

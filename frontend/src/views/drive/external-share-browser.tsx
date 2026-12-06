@@ -12,6 +12,7 @@ import {
   type Locale,
   type Palette,
 } from "@/features/file/model";
+import { canOpenFilePreview } from "@/features/file/open-with";
 import { getRegisteredShareParent, type RegisteredShare } from "@/features/share/registry";
 import { useTimeZone, useTranslations } from "@/i18n/react";
 import { useCallback, useMemo, type CSSProperties, type RefObject } from "react";
@@ -343,6 +344,18 @@ export function VisitorShareBrowser({
                       aria-label={t("share.enterFolder", { name: item.name })}
                       className="external-share-file-primary-copy external-share-folder-name-button"
                       onClick={() => onOpenFolder(item.id)}
+                      style={{
+                        "--external-share-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
+                      } as CSSProperties}
+                      type="button"
+                    >
+                      {itemCopy}
+                    </button>
+                  ) : !isFolder && allowPreview && available && canOpenFilePreview(item) ? (
+                    <button
+                      aria-label={item.name}
+                      className="external-share-file-primary-copy external-share-folder-name-button"
+                      onClick={() => onPreviewItem(item)}
                       style={{
                         "--external-share-focus": palette.focusOutline ?? "var(--ui-focus-outline)",
                       } as CSSProperties}

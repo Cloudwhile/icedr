@@ -11,6 +11,7 @@ export function usePreviewTextEditor(
   enabled: boolean,
   onStatusChange: (status: PreviewEditStatus) => void,
   onSaved?: () => void,
+  externalRevision = 0,
 ) {
   const t = useTranslations();
   const [state, setState] = useState<{
@@ -45,16 +46,26 @@ export function usePreviewTextEditor(
     void fetchFileNodeContent(itemId)
       .then(({ content, etag }) => {
         if (active) {
-          setState({ conflict: false, content, etag, failed: false, itemId, saved: content });
+          setState((current) => {
+            if (current.itemId === itemId && current.content !== current.saved) {
+              return { ...current, etag };
+            }
+            return { conflict: false, content, etag, failed: false, itemId, saved: content };
+          });
         }
       })
       .catch(() => {
         if (active) {
-          setState({ conflict: false, content: "", etag: undefined, failed: true, itemId, saved: "" });
+          setState((current) => {
+            if (current.itemId === itemId && current.content !== current.saved) {
+              return current;
+            }
+            return { conflict: false, content: "", etag: undefined, failed: true, itemId, saved: "" };
+          });
         }
       });
     return () => { active = false; };
-  }, [enabled, itemId]);
+  }, [enabled, externalRevision, itemId]);
 
   useEffect(() => {
     onStatusChange({ dirty, pending });

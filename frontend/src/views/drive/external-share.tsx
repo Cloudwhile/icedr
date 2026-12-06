@@ -16,7 +16,15 @@ import { createDownloadPreparationKey, prepareDownload } from "@/components/ui/d
 import { clearStoredAuthToken, getStoredAuthToken } from "@/lib/drive-api-client";
 import { ExternalSharePageLoading } from "@/components/common/ui/loading-state";
 import { findDriveItem, formatDriveItemModified, formatFileSize, getItemKind, sumDriveItemSizes, palettes, type DriveItem, type Locale, type Palette, type ThemeMode } from "@/features/file/model";
-import { createSharedDriveItemBlobUrl, createSharedPreviewIntent, downloadSharedDriveItem, fetchPreviewIntentStatus, type PreviewIntentResponse } from "@/features/file/actions";
+import {
+  createSharedDriveItemBlobUrl,
+  createSharedDriveItemSourceUrl,
+  createSharedPreviewIntent,
+  downloadSharedDriveItem,
+  fetchPreviewIntentStatus,
+  type PreviewIntentResponse,
+} from "@/features/file/actions";
+import { getPreviewStatusMessageKey } from "@/features/file/preview-status";
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
 import { storeAuthPostLoginRedirect } from "@/features/auth/auth-navigation";
 import { canOpenFilePreview } from "@/features/file/open-with";
@@ -608,7 +616,7 @@ function ExternalSharePreview({
         resetExpiredAccessSession(error);
         showVisitorFeedback({
           message: getDriveApiErrorMessage(error, t, {
-            fallbackKey: targetAction === "download" ? "share.downloadFailed" : "preview.notConfigured",
+            fallbackKey: targetAction === "download" ? "share.downloadFailed" : "preview.loadFailedTitle",
             scope: "share",
           }),
           tone: "error",
@@ -927,7 +935,25 @@ function ExternalSharePreview({
       </div>
 
       <ShareAuthDialog action={accessAction} accessExperience={experience} accessItem={accessItem} allowEmailAuth={!requiresAuthenticatedAccount} authMethod={authMethod} code={code} email={email} emailStatus={visibleEmailStatus} locale={locale} accountConfigured={Boolean(currentUser)} busy={authBusy || actionBusy} onAccountAuth={authenticateAccount} onChangeEmail={changeEmail} onCodeChange={(value) => { setCode(value); setEmailStatus(null); }} onClose={() => setAuthOpen(false)} onEmailChange={updateEmail} onMethodChange={selectAuthMethod} onResendCode={sendCode} onSendCode={sendCode} onVerifyCode={verifyCode} onContinue={continueToDownload} onComplete={completeVisitorAction} open={authOpen} palette={palette} remaining={remaining} sendCooldownSeconds={sendCooldownSeconds} sourceItems={sourceItems} stage={stage} verifyCooldownSeconds={verifyCooldownSeconds} />
-      <SharePreviewDialog accessSessionId={accessSessionId} onClose={() => setPreview(null)} open={Boolean(preview)} palette={palette} preview={preview} locale={locale} shareToken={registeredShare.token} />
+      <SharePreviewDialog
+        accessSessionId={accessSessionId}
+        adjacentItems={visibleItems.filter((candidate) => {
+          if (getItemKind(candidate) === "folder" || !canOpenFilePreview(candidate)) {
+            return false;
+          }
+          const member = (registeredShare.items ?? []).find((entry) => entry.id === candidate.id);
+          return !member || member.availability === "available";
+        })}
+        allowDownload={registeredShare.allowDownload}
+        locale={locale}
+        onClose={() => setPreview(null)}
+        onDownloadItem={(target) => requestVisitorAction(target, "download")}
+        onNavigate={(target) => setPreview({ item: target, intent: null })}
+        open={Boolean(preview)}
+        palette={palette}
+        preview={preview}
+        shareToken={registeredShare.token}
+      />
       {feedback ? <div aria-live={feedback.tone === "error" ? "assertive" : "polite"} className="external-share-feedback" data-tone={feedback.tone} role={feedback.tone === "error" ? "alert" : "status"}>
           <span className="external-share-feedback-icon" aria-hidden="true">
             <LocalIcon name={feedback.tone === "error" ? "exclamation" : feedback.tone === "success" ? "tick" : "info"} size={17} />
@@ -961,16 +987,24 @@ function getPrimaryShareAccessItem(
 
 function SharePreviewDialog({
   accessSessionId,
+  adjacentItems = [],
+  allowDownload,
   locale,
   onClose,
+  onDownloadItem,
+  onNavigate,
   open,
   palette,
   preview,
   shareToken,
 }: {
   accessSessionId: string | null;
+  adjacentItems?: DriveItem[];
+  allowDownload: boolean;
   locale: Locale;
   onClose: () => void;
+  onDownloadItem: (item: DriveItem) => void;
+  onNavigate: (item: DriveItem) => void;
   open: boolean;
   palette: Palette;
   preview: {
@@ -984,22 +1018,34 @@ function SharePreviewDialog({
   const item = preview?.item ?? null;
   const initialIntent = preview?.intent ?? null;
   const size = item ? formatFileSize(sumDriveItemSizes([item], [item]), locale) : "--";
+  const currentIndex = item
+    ? adjacentItems.findIndex((candidate) => candidate.id === item.id)
+    : -1;
+  const previousItem = currentIndex > 0 ? adjacentItems[currentIndex - 1] : null;
+  const nextItem =
+    currentIndex >= 0 && currentIndex < adjacentItems.length - 1
+      ? adjacentItems[currentIndex + 1]
+      : null;
   const previewIdentity = open && item ? `${shareToken}:${item.id}` : null;
-  const createPreviewLifecycleIntent = useCallback((signal: AbortSignal) => {
-    if (!item) return Promise.reject(new Error("Preview item is unavailable"));
-    return createSharedPreviewIntent(
-      shareToken,
-      item.id,
-      accessSessionId ?? undefined,
-      { signal },
-    );
-  }, [accessSessionId, item, shareToken]);
+  const createPreviewLifecycleIntent = useCallback(
+    (signal: AbortSignal) => {
+      if (!item) return Promise.reject(new Error("Preview item is unavailable"));
+      return createSharedPreviewIntent(
+        shareToken,
+        item.id,
+        accessSessionId ?? undefined,
+        { signal },
+      );
+    },
+    [accessSessionId, item, shareToken],
+  );
   const pollPreviewLifecycleIntent = useCallback(
-    (intent: PreviewIntentResponse, signal: AbortSignal) => fetchPreviewIntentStatus(intent, {
-      accessSessionId: accessSessionId ?? undefined,
-      shared: true,
-      signal,
-    }),
+    (intent: PreviewIntentResponse, signal: AbortSignal) =>
+      fetchPreviewIntentStatus(intent, {
+        accessSessionId: accessSessionId ?? undefined,
+        shared: true,
+        signal,
+      }),
     [accessSessionId],
   );
   const previewLifecycle = usePreviewLifecycle({
@@ -1009,40 +1055,164 @@ function SharePreviewDialog({
     initialIntent,
     pollIntent: pollPreviewLifecycleIntent,
   });
-  const statusLabel = previewLifecycle.intent
-    ? t("preview.lifecycleStatus.completed")
-    : t("preview.notConfigured");
-  const loadBlobUrl = useCallback((targetItem: DriveItem) => createSharedDriveItemBlobUrl(shareToken, targetItem, accessSessionId ?? undefined), [accessSessionId, shareToken]);
-  return <AppDialogShell className="icedr-external-share-preview-dialog" open={open} onOpenChange={nextOpen => !nextOpen && onClose()} palette={palette} size="lg">
-            <AppDialogHeader>
-              <div className="icedr-dialog-heading">
-                <AppDialogHeaderBadge tone="accent">
-                  {item ? <ItemIcon item={item} palette={palette} size={18} /> : <LocalIcon name="visible" size={17} />}
-                </AppDialogHeaderBadge>
-                <div className="icedr-dialog-heading-copy">
-                  <AppDialogTitle className="icedr-truncate">
-                    {item?.name ?? t("preview.title")}
-                  </AppDialogTitle>
-                  <span className="icedr-dialog-subtitle icedr-truncate">
-                    {item ? `${formatDriveItemModified(item, locale, timeZone)} · ${size}` : statusLabel}
-                  </span>
-                </div>
-              </div>
-              <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
-                <LocalIcon name="cross" size={16} />
-              </ToolButton>
-            </AppDialogHeader>
+  const statusLabel = t(
+    getPreviewStatusMessageKey(
+      previewLifecycle.intent,
+      previewLifecycle.intent?.capability ?? item?.previewCapability,
+    ),
+  );
+  const loadBlobUrl = useCallback(
+    (
+      targetItem: DriveItem,
+      options?: { expectedMode?: "pdf" | "default"; signal?: AbortSignal },
+    ) =>
+      createSharedDriveItemBlobUrl(
+        shareToken,
+        targetItem,
+        accessSessionId ?? undefined,
+        options,
+      ),
+    [accessSessionId, shareToken],
+  );
+  const loadSourceUrl = useCallback(
+    (targetItem: DriveItem, options?: { signal?: AbortSignal }) =>
+      createSharedDriveItemSourceUrl(
+        shareToken,
+        targetItem,
+        accessSessionId ?? undefined,
+        options,
+      ),
+    [accessSessionId, shareToken],
+  );
+  const handleDownload = useMemo(
+    () => (allowDownload && item ? () => onDownloadItem(item) : undefined),
+    [allowDownload, item, onDownloadItem],
+  );
 
-            <AppDialogBody>
-              <PreviewLifecycleBoundary
-                error={previewLifecycle.error}
-                intent={previewLifecycle.intent}
-                loading={previewLifecycle.loading}
-                onRetry={previewLifecycle.retry}
+  useEffect(() => {
+    if (!open || (!previousItem && !nextItem)) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (event.key === "ArrowLeft" && previousItem) {
+        event.preventDefault();
+        onNavigate(previousItem);
+      } else if (event.key === "ArrowRight" && nextItem) {
+        event.preventDefault();
+        onNavigate(nextItem);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [nextItem, onNavigate, open, previousItem]);
+
+  return (
+    <AppDialogShell
+      className="icedr-external-share-preview-dialog"
+      open={open}
+      onOpenChange={(nextOpen) => !nextOpen && onClose()}
+      palette={palette}
+      size="lg"
+    >
+      <AppDialogHeader>
+        <div className="icedr-dialog-heading">
+          <AppDialogHeaderBadge tone="accent">
+            {item ? (
+              <ItemIcon item={item} palette={palette} size={18} />
+            ) : (
+              <LocalIcon name="visible" size={17} />
+            )}
+          </AppDialogHeaderBadge>
+          <div className="icedr-dialog-heading-copy">
+            <AppDialogTitle className="icedr-truncate">
+              {item?.name ?? t("preview.title")}
+            </AppDialogTitle>
+            <span className="icedr-dialog-subtitle icedr-truncate">
+              {item
+                ? `${formatDriveItemModified(item, locale, timeZone)} · ${size}`
+                : statusLabel}
+            </span>
+          </div>
+        </div>
+        <div className="icedr-share-preview-header-actions">
+          {adjacentItems.length > 1 ? (
+            <>
+              <ToolButton
+                disabled={!previousItem}
+                label={t("preview.previous")}
+                onClick={() => previousItem && onNavigate(previousItem)}
                 palette={palette}
+                size="sm"
+                visual="quiet"
               >
-                <ReadOnlyFilePreview key={item?.id ?? "empty"} item={item} loadBlobUrl={loadBlobUrl} locale={locale} palette={palette} statusLabel={statusLabel} t={t} />
-              </PreviewLifecycleBoundary>
-            </AppDialogBody>
-          </AppDialogShell>;
+                <LocalIcon name="arrow_left" size={15} />
+              </ToolButton>
+              <ToolButton
+                disabled={!nextItem}
+                label={t("preview.next")}
+                onClick={() => nextItem && onNavigate(nextItem)}
+                palette={palette}
+                size="sm"
+                visual="quiet"
+              >
+                <LocalIcon name="arrow_right" size={15} />
+              </ToolButton>
+            </>
+          ) : null}
+          {handleDownload ? (
+            <ToolButton
+              label={t("actions.download")}
+              onClick={handleDownload}
+              palette={palette}
+              size="sm"
+              visual="surface"
+            >
+              <LocalIcon name="download" size={15} />
+            </ToolButton>
+          ) : null}
+          <ToolButton
+            label={t("app.close")}
+            palette={palette}
+            size="sm"
+            visual="quiet"
+            onClick={onClose}
+          >
+            <LocalIcon name="cross" size={16} />
+          </ToolButton>
+        </div>
+      </AppDialogHeader>
+
+      <AppDialogBody>
+        <PreviewLifecycleBoundary
+          error={previewLifecycle.error}
+          intent={previewLifecycle.intent}
+          loading={previewLifecycle.loading}
+          onDownload={handleDownload}
+          onRetry={previewLifecycle.retry}
+          palette={palette}
+        >
+          <ReadOnlyFilePreview
+            key={item?.id ?? "empty"}
+            item={item}
+            loadBlobUrl={loadBlobUrl}
+            loadSourceUrl={loadSourceUrl}
+            locale={locale}
+            onDownload={handleDownload}
+            palette={palette}
+            statusLabel={statusLabel}
+            t={t}
+          />
+        </PreviewLifecycleBoundary>
+      </AppDialogBody>
+    </AppDialogShell>
+  );
 }
