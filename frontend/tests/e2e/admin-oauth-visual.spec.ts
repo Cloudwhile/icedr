@@ -29,7 +29,7 @@ test("keeps the admin and OAuth layouts readable across breakpoints", async ({
   ).toBeVisible();
   await expect(page.locator(".admin-sidebar-status-icon")).toBeVisible();
   await expect(page.locator(".admin-sidebar-status-dot")).toHaveCount(0);
-  await expect(page.locator(".drive-oauth-provider-group")).toHaveCount(1);
+  await expect(page.locator(".icedr-provider-group-card")).toHaveCount(1);
   await page.waitForTimeout(450);
   await expectNoHorizontalOverflow(page);
   await expectNoOverlap(page, ".admin-header-title", ".admin-header-actions");
@@ -43,8 +43,8 @@ test("keeps the admin and OAuth layouts readable across breakpoints", async ({
   await expectNoHorizontalOverflow(page);
   await expectNoOverlap(
     page,
-    ".drive-oauth-provider-group-copy",
-    ".drive-oauth-provider-count",
+    ".icedr-provider-group-copy",
+    ".icedr-provider-group-header .icedr-status-pill",
   );
   await page.screenshot({
     fullPage: true,
@@ -55,7 +55,7 @@ test("keeps the admin and OAuth layouts readable across breakpoints", async ({
   await expect(
     page.getByRole("heading", { name: "Add OAuth provider" }),
   ).toBeVisible();
-  await expect(page.locator(".drive-oauth-template-option")).toHaveCount(6);
+  await expect(page.locator(".icedr-provider-template-card")).toHaveCount(6);
   await page.waitForTimeout(500);
   await expectNoHorizontalOverflow(page);
   await page.screenshot({
@@ -219,11 +219,9 @@ for (const [theme, width] of [
     await dialog
       .getByRole("button", { name: "Test connection", exact: true })
       .click();
-    await expect(dialog.locator(".drive-oauth-test-result")).toHaveAttribute(
-      "data-tone",
-      "secure",
-    );
-    await expect(dialog.locator(".drive-oauth-test-result")).toContainText(
+    const passedResult = dialog.locator('.icedr-alert[data-tone="success"]');
+    await expect(passedResult).toBeVisible();
+    await expect(passedResult).toContainText(
       "complete an account authorization",
     );
     await dialog

@@ -118,6 +118,7 @@ test("pulls authoritative quota state after an atomic save fails", async ({
   });
 
   await page.goto(`/admin/system/storage?workspace=${workspaceAlpha}`);
+  await page.getByRole("tab", { name: "Quotas & Usage Analytics" }).click();
   const quotaInput = page.getByRole("textbox", {
     name: /^Storage policy limit /,
   });
@@ -145,6 +146,7 @@ test("blocks internal navigation and supports cancel, discard, and save", async 
   const state = await mockAdminIntegrityApi(page);
 
   await page.goto(`/admin/system/storage?workspace=${workspaceAlpha}`);
+  await page.getByRole("tab", { name: "Quotas & Usage Analytics" }).click();
   let quotaInput = page.getByRole("textbox", {
     name: /^Storage policy limit /,
   });
@@ -184,6 +186,7 @@ test("blocks internal navigation and supports cancel, discard, and save", async 
     .getByRole("button", { name: "Storage policy" })
     .click();
   await expect(page).toHaveURL(/\/admin\/system\/storage\?workspace=workspace-alpha/);
+  await page.getByRole("tab", { name: "Quotas & Usage Analytics" }).click();
   quotaInput = page.getByRole("textbox", {
     name: /^Storage policy limit /,
   });

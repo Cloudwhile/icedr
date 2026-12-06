@@ -534,6 +534,21 @@ test.describe("file preview UX, contrast, and responsive audit", () => {
     await page.getByRole("button", { name: "Previous file" }).click();
     await expect(page.locator("img.icedr-preview-media-object")).toBeVisible();
 
+    await expect
+      .poll(async () => {
+        const gap = await page.evaluate(() => {
+          const header = document
+            .querySelector(".icedr-file-preview-dialog-media .icedr-file-preview-header")!
+            .getBoundingClientRect();
+          const toolbar = document
+            .querySelector(".icedr-preview-media-toolbar")!
+            .getBoundingClientRect();
+          return toolbar.top - header.bottom;
+        });
+        return gap >= 4;
+      })
+      .toBe(true);
+
     const mobileHeaderLayout = await page.evaluate(() => {
       const header = document
         .querySelector(".icedr-file-preview-dialog-media .icedr-file-preview-header")!

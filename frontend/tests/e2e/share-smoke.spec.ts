@@ -87,7 +87,7 @@ test("smoke: verifies external share access with an email code", async ({ page }
   await expect(page.locator(".external-share-file-row")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(fileId);
 
-  await page.getByRole("button", { name: "Verify and download" }).click();
+  await page.getByRole("button", { name: "Verify access" }).first().click();
 
   await page.getByRole("textbox", { name: "Enter your email to continue" }).fill("visitor@example.com");
   await page.getByRole("button", { name: "Send code" }).click();
