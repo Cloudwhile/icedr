@@ -61,11 +61,13 @@ export class FileDownloadPreviewService {
       purpose,
       visitor: this.toDownloadVisitor(options.auditMetadata),
     });
-    await this.fileNodesRepository.recordAudit(
-      'file.download_intent_created',
-      node.id,
-      { metadata: options.auditMetadata },
-    );
+    if (purpose === 'download') {
+      await this.fileNodesRepository.recordAudit(
+        'file.download_intent_created',
+        node.id,
+        { metadata: options.auditMetadata },
+      );
+    }
     return {
       downloadId: intent.downloadId,
       nodeId: node.id,

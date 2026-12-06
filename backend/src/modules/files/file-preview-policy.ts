@@ -3,6 +3,7 @@ import type { FileNodeKind } from './file-nodes.dto';
 export type PreviewRenderMode =
   | 'image'
   | 'video'
+  | 'audio'
   | 'pdf'
   | 'docx'
   | 'markdown'
@@ -41,16 +42,84 @@ export const PREVIEW_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
 export const PREVIEW_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 
 const markdownExtensions = new Set(['md', 'markdown']);
-const textExtensions = new Set(['txt', 'json', 'csv', 'log', 'yaml', 'yml']);
-const rasterImageExtensions = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
+const textExtensions = new Set([
+  'txt',
+  'json',
+  'csv',
+  'log',
+  'yaml',
+  'yml',
+  'ts',
+  'tsx',
+  'py',
+  'go',
+  'rs',
+  'java',
+  'c',
+  'cpp',
+  'h',
+  'hpp',
+  'cs',
+  'rb',
+  'php',
+  'sh',
+  'bash',
+  'zsh',
+  'ps1',
+  'sql',
+  'toml',
+  'ini',
+  'conf',
+  'properties',
+  'env',
+  'gitignore',
+  'dockerfile',
+]);
+const rasterImageExtensions = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'avif',
+]);
 const rasterImageMimeTypes = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
   'image/gif',
+  'image/avif',
 ]);
-const videoExtensions = new Set(['mp4', 'webm', 'ogv']);
-const videoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/ogg']);
+const videoExtensions = new Set(['mp4', 'webm', 'ogv', 'mov', 'm4v']);
+const videoMimeTypes = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/ogg',
+  'video/quicktime',
+  'video/x-m4v',
+]);
+const audioExtensions = new Set([
+  'mp3',
+  'wav',
+  'ogg',
+  'oga',
+  'm4a',
+  'aac',
+  'flac',
+]);
+const audioMimeTypes = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/wave',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/flac',
+  'audio/x-flac',
+]);
 const htmlLikeExtensions = new Set([
   'html',
   'htm',
@@ -77,6 +146,7 @@ const htmlLikeMimeTypes = new Set([
 const docxMimeType =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const rasterImageMimeByExtension: Record<string, string> = {
+  avif: 'image/avif',
   gif: 'image/gif',
   jpeg: 'image/jpeg',
   jpg: 'image/jpeg',
@@ -84,9 +154,20 @@ const rasterImageMimeByExtension: Record<string, string> = {
   webp: 'image/webp',
 };
 const videoMimeByExtension: Record<string, string> = {
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
   mp4: 'video/mp4',
   ogv: 'video/ogg',
   webm: 'video/webm',
+};
+const audioMimeByExtension: Record<string, string> = {
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  oga: 'audio/ogg',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 };
 
 export function normalizeMimeTypeEssence(mimeType?: string | null) {
@@ -117,6 +198,9 @@ export function resolveSafePreviewContentType(
     case 'video':
       if (videoMimeTypes.has(mimeType)) return mimeType;
       return videoMimeByExtension[extension] ?? 'application/octet-stream';
+    case 'audio':
+      if (audioMimeTypes.has(mimeType)) return mimeType;
+      return audioMimeByExtension[extension] ?? 'application/octet-stream';
     default: {
       const normalizedFallback = normalizeMimeTypeEssence(fallbackContentType);
       return normalizedFallback || 'application/octet-stream';
@@ -194,6 +278,15 @@ export function resolveFilePreviewCapability(
     });
   }
 
+  if (audioMimeTypes.has(mimeType) || audioExtensions.has(extension)) {
+    return previewableWithLimit({
+      mode: 'audio',
+      sizeBytes,
+      maxPreviewBytes: PREVIEW_MEDIA_MAX_BYTES,
+      sanitized: false,
+    });
+  }
+
   if (mimeType === 'application/pdf' || extension === 'pdf') {
     return previewableWithLimit({
       mode: 'pdf',
@@ -224,9 +317,15 @@ export function isTextContentEditable(node: PreviewPolicyNode) {
 }
 
 export function getPreviewExtension(name: string) {
-  const dotIndex = name.lastIndexOf('.');
-  if (dotIndex <= 0 || dotIndex === name.length - 1) return '';
-  return name.slice(dotIndex + 1).toLowerCase();
+  const normalized = name.trim().toLowerCase();
+  if (normalized === 'dockerfile') return 'dockerfile';
+  const dotIndex = normalized.lastIndexOf('.');
+  if (dotIndex < 0 || dotIndex === normalized.length - 1) return '';
+  if (dotIndex === 0) {
+    const bare = normalized.slice(1);
+    return bare === 'env' || bare === 'gitignore' ? bare : '';
+  }
+  return normalized.slice(dotIndex + 1);
 }
 
 function isTextPreviewType(mimeType: string, extension: string) {
