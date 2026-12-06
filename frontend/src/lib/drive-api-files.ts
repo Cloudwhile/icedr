@@ -247,12 +247,14 @@ export function createFileDownloadIntent(
   id: string,
   workspaceId?: string,
   purpose: "download" | "preview" = "download",
+  options?: { signal?: AbortSignal },
 ) {
   return requestDriveApi<DownloadIntentResponse>(
     `/file-nodes/${encodeURIComponent(id)}/download-intents`,
     {
       method: "POST",
       body: JSON.stringify({ purpose, workspaceId }),
+      signal: options?.signal,
     },
   );
 }

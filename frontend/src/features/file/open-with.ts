@@ -1,7 +1,7 @@
 import { getItemExtension, getItemKind, type DriveItem, type LocalIconName } from "./model";
 import type { PreviewRenderMode } from "@/lib/drive-api";
 
-export type FileOpenWithApp = "image" | "markdown" | "office" | "text" | "video";
+export type FileOpenWithApp = "audio" | "image" | "markdown" | "office" | "text" | "video";
 
 export type FileOpenWithOption = {
   icon: LocalIconName;
@@ -9,10 +9,44 @@ export type FileOpenWithOption = {
   value: FileOpenWithApp;
 };
 
-const textEditableExtensions = ["txt", "json", "csv", "log", "yaml", "yml"];
+const textEditableExtensions = [
+  "txt",
+  "json",
+  "csv",
+  "log",
+  "yaml",
+  "yml",
+  "ts",
+  "tsx",
+  "py",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "cpp",
+  "h",
+  "hpp",
+  "cs",
+  "rb",
+  "php",
+  "sh",
+  "bash",
+  "zsh",
+  "ps1",
+  "sql",
+  "toml",
+  "ini",
+  "conf",
+  "properties",
+  "env",
+  "gitignore",
+  "dockerfile",
+];
 const markdownExtensions = ["md", "markdown"];
 const officePreviewExtensions = ["docx", "pdf"];
 const videoPreviewExtensions = ["mp4", "webm", "mov", "m4v", "ogv"];
+const audioPreviewExtensions = ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac"];
+const unsafeHtmlExtensions = ["html", "htm", "xhtml", "svg", "svgz", "mht", "mhtml"];
 
 export function getPreviewRenderMode(item: DriveItem): PreviewRenderMode {
   return item.previewCapability?.renderMode ?? getLegacyPreviewRenderMode(item);
@@ -40,8 +74,16 @@ export function isTextEditableFile(item: DriveItem) {
   }
 
   const extension = getItemExtension(item);
+  if (unsafeHtmlExtensions.includes(extension)) return false;
+  const mime = item.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mime === "text/html" || mime === "text/xml" || mime === "text/javascript" || mime.endsWith("+xml")) {
+    return false;
+  }
+
   return Boolean(
-    item.mimeType?.startsWith("text/") ||
+    mime.startsWith("text/") ||
+      mime === "application/json" ||
+      mime === "application/x-ndjson" ||
       textEditableExtensions.includes(extension) ||
       markdownExtensions.includes(extension),
   );
@@ -75,9 +117,23 @@ export function isVideoPreviewFile(item: DriveItem) {
   return Boolean(item.mimeType?.startsWith("video/") || videoPreviewExtensions.includes(extension));
 }
 
+export function isAudioPreviewFile(item: DriveItem) {
+  if (item.previewCapability) {
+    return Boolean(item.previewCapability.supported && item.previewCapability.renderMode === "audio");
+  }
+
+  const extension = getItemExtension(item);
+  return Boolean(item.mimeType?.startsWith("audio/") || audioPreviewExtensions.includes(extension));
+}
+
 export function isImagePreviewFile(item: DriveItem) {
   if (item.previewCapability) {
     return Boolean(item.previewCapability.supported && item.previewCapability.renderMode === "image");
+  }
+
+  const extension = getItemExtension(item);
+  if (unsafeHtmlExtensions.includes(extension) || item.mimeType?.toLowerCase().includes("svg")) {
+    return false;
   }
 
   return getItemKind(item) === "image" || Boolean(item.mimeType?.startsWith("image/"));
@@ -99,6 +155,8 @@ export function getDefaultFileOpenWith(item: DriveItem): FileOpenWithApp {
         return "image";
       case "video":
         return "video";
+      case "audio":
+        return "audio";
       case "docx":
       case "pdf":
       default:
@@ -110,6 +168,7 @@ export function getDefaultFileOpenWith(item: DriveItem): FileOpenWithApp {
   if (isTextEditableFile(item)) return "text";
   if (isImagePreviewFile(item)) return "image";
   if (isVideoPreviewFile(item)) return "video";
+  if (isAudioPreviewFile(item)) return "audio";
   return "office";
 }
 
@@ -129,6 +188,8 @@ export function getFileOpenWithOptions(item: DriveItem): FileOpenWithOption[] {
         return [{ icon: "image", labelKey: "files.kind.image", value: "image" }];
       case "video":
         return [{ icon: "video", labelKey: "files.kind.video", value: "video" }];
+      case "audio":
+        return [{ icon: "audio", labelKey: "preview.audio", value: "audio" }];
       case "docx":
       case "pdf":
         return [{ icon: "document", labelKey: "files.kind.doc", value: "office" }];
@@ -156,6 +217,10 @@ export function getFileOpenWithOptions(item: DriveItem): FileOpenWithOption[] {
     return [{ icon: "video", labelKey: "files.kind.video", value: "video" }];
   }
 
+  if (isAudioPreviewFile(item)) {
+    return [{ icon: "audio", labelKey: "preview.audio", value: "audio" }];
+  }
+
   if (isOfficePreviewFile(item)) {
     return [{ icon: "document", labelKey: "files.kind.doc", value: "office" }];
   }
@@ -168,6 +233,7 @@ function getLegacyPreviewRenderMode(item: DriveItem): PreviewRenderMode {
   if (isTextEditableFile(item)) return "text";
   if (isImagePreviewFile(item)) return "image";
   if (isVideoPreviewFile(item)) return "video";
+  if (isAudioPreviewFile(item)) return "audio";
 
   const extension = getItemExtension(item);
   if (extension === "pdf") return "pdf";

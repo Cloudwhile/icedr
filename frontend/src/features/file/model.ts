@@ -283,6 +283,7 @@ const extensionKinds: Record<string, DriveItemKind> = {
   jpeg: "image",
   webp: "image",
   gif: "image",
+  avif: "image",
   mp4: "video",
   webm: "video",
   mov: "video",
@@ -302,9 +303,15 @@ const extensionIconAliases: Record<string, string> = {
 };
 
 export function getItemExtension(item: DriveItem) {
-  const dotIndex = item.name.lastIndexOf(".");
-  if (dotIndex <= 0 || dotIndex === item.name.length - 1) return "";
-  return item.name.slice(dotIndex + 1).toLowerCase();
+  const normalized = item.name.trim().toLowerCase();
+  if (normalized === "dockerfile") return "dockerfile";
+  const dotIndex = normalized.lastIndexOf(".");
+  if (dotIndex < 0 || dotIndex === normalized.length - 1) return "";
+  if (dotIndex === 0) {
+    const bare = normalized.slice(1);
+    return bare === "env" || bare === "gitignore" ? bare : "";
+  }
+  return normalized.slice(dotIndex + 1);
 }
 
 export function getItemExtensionIconName(item: DriveItem) {

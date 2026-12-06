@@ -37,6 +37,7 @@ import {
 export {
   assertDownloadIntentUsable,
   createSharedDriveItemBlobUrl,
+  createSharedDriveItemSourceUrl,
   createWorkspaceDriveItemBlobUrl,
   createWorkspaceDriveItemSourceUrl,
   downloadSharedDriveItem,

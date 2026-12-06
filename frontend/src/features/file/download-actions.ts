@@ -63,7 +63,37 @@ export async function createSharedDriveItemBlobUrl(
   token: string,
   item: DriveItem,
   accessSessionId?: string,
-  options?: { expectedMode?: "pdf" | "default" },
+  options?: { expectedMode?: "pdf" | "default"; signal?: AbortSignal },
+) {
+  const intent = await requestSharedPreviewDownloadIntent(
+    token,
+    item,
+    accessSessionId,
+    options?.signal,
+  );
+  return createDownloadBlobUrl(intent.downloadUrl, options);
+}
+
+export async function createSharedDriveItemSourceUrl(
+  token: string,
+  item: DriveItem,
+  accessSessionId?: string,
+  options?: { signal?: AbortSignal },
+) {
+  const intent = await requestSharedPreviewDownloadIntent(
+    token,
+    item,
+    accessSessionId,
+    options?.signal,
+  );
+  return buildApiUrl(intent.downloadUrl);
+}
+
+async function requestSharedPreviewDownloadIntent(
+  token: string,
+  item: DriveItem,
+  accessSessionId?: string,
+  signal?: AbortSignal,
 ) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -75,6 +105,7 @@ export async function createSharedDriveItemBlobUrl(
       body: JSON.stringify({ purpose: "preview" }),
       headers,
       method: "POST",
+      signal,
     },
     {
       auth: "optional",
@@ -85,7 +116,7 @@ export async function createSharedDriveItemBlobUrl(
 
   const intent = (await intentResponse.json()) as DownloadIntentResponse;
   assertDownloadIntentUsable(intent);
-  return createDownloadBlobUrl(intent.downloadUrl, options);
+  return intent;
 }
 
 export async function downloadWorkspaceDriveItem(item: DriveItem, workspaceId?: string) {
@@ -118,15 +149,23 @@ export async function downloadWorkspaceFileVersion(item: DriveItem, versionId: s
 export async function createWorkspaceDriveItemBlobUrl(
   item: DriveItem,
   workspaceId?: string,
-  options?: { expectedMode?: "pdf" | "default" },
+  options?: { expectedMode?: "pdf" | "default"; signal?: AbortSignal },
 ) {
-  const intent = await createFileDownloadIntent(item.id, workspaceId, "preview");
+  const intent = await createFileDownloadIntent(item.id, workspaceId, "preview", {
+    signal: options?.signal,
+  });
   assertDownloadIntentUsable(intent);
   return createDownloadBlobUrl(intent.downloadUrl, options);
 }
 
-export async function createWorkspaceDriveItemSourceUrl(item: DriveItem, workspaceId?: string) {
-  const intent = await createFileDownloadIntent(item.id, workspaceId, "preview");
+export async function createWorkspaceDriveItemSourceUrl(
+  item: DriveItem,
+  workspaceId?: string,
+  options?: { signal?: AbortSignal },
+) {
+  const intent = await createFileDownloadIntent(item.id, workspaceId, "preview", {
+    signal: options?.signal,
+  });
   assertDownloadIntentUsable(intent);
   return buildApiUrl(intent.downloadUrl);
 }
@@ -201,11 +240,11 @@ export async function toSafePdfBlobUrl(sourceUrlOrBlob: string | Blob) {
 
 async function createDownloadBlobUrl(
   downloadUrl: string,
-  options?: { expectedMode?: "pdf" | "default" },
+  options?: { expectedMode?: "pdf" | "default"; signal?: AbortSignal },
 ) {
   const response = await fetchDriveApiResponse(
     downloadUrl,
-    undefined,
+    options?.signal ? { signal: options.signal } : undefined,
     {
       auth: "none",
       fallbackMessage: "Download failed",

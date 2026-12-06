@@ -829,6 +829,7 @@ export type WorkspaceResponse = {
 export type PreviewRenderMode =
   | "image"
   | "video"
+  | "audio"
   | "pdf"
   | "docx"
   | "markdown"
