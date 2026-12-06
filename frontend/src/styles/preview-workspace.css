@@ -77,19 +77,6 @@
   padding: 3px;
 }
 
-.icedr-file-preview-dialog-media .icedr-file-preview-back {
-  border-radius: var(--radius-sm);
-  color: var(--preview-media-muted);
-  height: 32px;
-  margin: 0;
-  width: 32px;
-}
-
-.icedr-file-preview-dialog-media .icedr-file-preview-back:hover {
-  background: var(--preview-hover-bg);
-  color: var(--preview-ink-strong);
-}
-
 .icedr-file-preview-dialog-media .icedr-file-preview-icon {
   background: var(--preview-chip-bg);
   border-color: var(--preview-border-subtle);
@@ -190,21 +177,16 @@
   grid-template-rows: 38px minmax(0, 1fr);
 }
 
+.icedr-file-preview-dialog-media .icedr-preview-zoom-stage[data-has-toolbar="false"] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .icedr-file-preview-dialog-media .icedr-preview-media-toolbar {
   background: var(--preview-toolbar-bg);
   border-color: var(--preview-border-default);
   box-shadow: var(--ui-shadow-popover);
   min-height: 38px;
   padding: 2px;
-}
-
-.icedr-file-preview-dialog-media .icedr-preview-page-meter {
-  border-color: var(--preview-border-default);
-  color: var(--preview-subtle);
-}
-
-.icedr-file-preview-dialog-media .icedr-preview-page-meter strong {
-  color: var(--preview-ink);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-zoom-value {
@@ -218,9 +200,7 @@
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-canvas {
-  align-items: center;
   background: transparent;
-  justify-content: center;
   padding: 0;
 }
 
@@ -271,11 +251,54 @@
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-document-shell .icedr-preview-document {
-  color: var(--preview-doc-ink);
+  --doc-fg: #111217;
+  --doc-heading: #0f172a;
+  --doc-muted: #475569;
+  --doc-border: #e2e8f0;
+  --doc-code-bg: #f1f5f9;
+  --doc-quote-bg: rgba(37, 99, 235, 0.06);
+  --doc-link: #0055cc;
+  color: var(--doc-fg);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-document-shell .icedr-preview-document a {
-  color: var(--preview-doc-link);
+  color: var(--doc-link);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-status-pane,
+.icedr-file-preview-dialog-media .icedr-preview-audio-card {
+  background: var(--preview-panel-bg);
+  border-color: var(--preview-border-default);
+  box-shadow: var(--ui-shadow-dialog);
+  color: var(--preview-ink);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-audio-badge,
+.icedr-file-preview-dialog-media .icedr-preview-audio-icon {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #60a5fa;
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-audio-player {
+  color-scheme: dark;
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-status-icon,
+.icedr-file-preview-dialog-media .icedr-preview-status-metrics {
+  background: var(--preview-chip-bg);
+  border-color: var(--preview-border-subtle);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-status-title,
+.icedr-file-preview-dialog-media .icedr-preview-status-metric-value,
+.icedr-file-preview-dialog-media .icedr-preview-audio-title {
+  color: var(--preview-ink);
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-status-message,
+.icedr-file-preview-dialog-media .icedr-preview-status-metric-label {
+  color: var(--preview-media-muted);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-document-frame {
@@ -292,6 +315,10 @@
   margin: 74px 16px 16px 0;
   max-height: calc(100dvh - 90px);
   padding: 0 14px 14px;
+}
+
+.icedr-file-preview-dialog-media .icedr-preview-metadata-panel-top {
+  background: var(--preview-panel-bg);
 }
 
 .icedr-file-preview-dialog-media .icedr-preview-metadata-tabs {
@@ -409,30 +436,41 @@
 
 @media (max-width: 640px) {
   .icedr-file-preview-dialog-media .icedr-file-preview-header {
+    flex-wrap: nowrap;
+    gap: 6px;
     inset: 10px 10px auto;
   }
 
   .icedr-file-preview-dialog-media .icedr-file-preview-identity {
-    max-width: calc(100% - 118px);
+    flex: 0 1 auto;
+    max-width: none;
+    min-height: 38px;
+    min-width: 0;
+    padding: 3px 10px;
   }
 
   .icedr-file-preview-dialog-media .icedr-file-preview-icon {
     display: none;
   }
 
+  .icedr-file-preview-dialog-media .icedr-file-preview-actions {
+    gap: 1px;
+    padding: 2px;
+  }
+
   .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button:not(.icedr-tool-button-labeled) {
-    height: 38px;
-    min-width: 38px;
-    width: 38px;
+    height: 34px;
+    min-width: 34px;
+    width: 34px;
   }
 
   .icedr-file-preview-dialog-media .icedr-file-preview-actions .icedr-tool-button.icedr-tool-button-labeled {
-    min-height: 38px;
+    min-height: 34px;
     padding: 0 10px;
   }
 
   .icedr-file-preview-dialog-media .icedr-preview-media-stage {
-    padding: 64px 10px 10px;
+    padding: 60px 10px 10px;
   }
 
   .icedr-file-preview-dialog-media .icedr-preview-media-viewer,

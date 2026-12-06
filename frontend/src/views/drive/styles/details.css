@@ -176,6 +176,27 @@
   width: 100%;
 }
 
+.drive-details-preview-trigger {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  display: block;
+  height: 100%;
+  padding: 0;
+  transition: opacity var(--motion-fast) var(--motion-ease);
+  width: 100%;
+}
+
+.drive-details-preview-trigger:hover {
+  opacity: 0.92;
+}
+
+.drive-details-preview-trigger:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
+}
+
 .drive-details-preview-frame,
 .drive-details-preview-fallback {
   align-items: center;
