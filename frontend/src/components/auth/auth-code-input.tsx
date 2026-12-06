@@ -55,6 +55,7 @@ export function AuthCodeInput({
       name="code"
       pasteTransformer={value => normalize(value)}
       pattern={digitsOnly ? "[0-9]*" : "[A-Za-z0-9]*"}
+      pushPasswordManagerStrategy="none"
       textAlign="center"
       value={normalizedCode}
       variant="secondary"
