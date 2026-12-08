@@ -6,12 +6,14 @@ import {
   AuditEventFilters,
   AuditEventPage,
   AuditEventRecord,
+  AuditExportFormat,
   AuditOverviewMetrics,
   AuditScope,
   clampAuditLimit,
   clampAuditOffset,
   resolveAuditResourceType,
   resolveAuditResult,
+  resolveAuditRiskLevel,
 } from './audit-events';
 
 import {
@@ -63,6 +65,7 @@ export class AuditService {
     );
     const orderBy = this.resolveOrderBy(filters);
     const canUseSqlPagination =
+      !filters.riskLevel &&
       !filters.query?.trim() &&
       !filters.ipAddress?.trim() &&
       typeof this.prisma.auditEvent.count === 'function' &&
@@ -221,6 +224,71 @@ export class AuditService {
       summary: { success, failed },
       scope,
       generatedAt,
+    };
+  }
+
+  async exportEvents(
+    filters: AuditEventFilters = {},
+    format: AuditExportFormat = 'csv',
+  ): Promise<{ body: string; contentType: string; filename: string }> {
+    if (format !== 'csv' && format !== 'json') {
+      throw new BadRequestException('format has an unsupported value');
+    }
+    const maxExportRows = 5000;
+    const batchSize = 500;
+    const exportedItems: AuditEventRecord[] = [];
+    let offset = 0;
+    let total = 0;
+    let scope: AuditScope = { kind: 'all' };
+    let generatedAt = new Date().toISOString();
+
+    while (exportedItems.length < maxExportRows) {
+      const remaining = maxExportRows - exportedItems.length;
+      const page = await this.listEvents({
+        ...filters,
+        limit: Math.min(batchSize, remaining),
+        offset,
+      });
+      total = page.total;
+      scope = page.scope;
+      generatedAt = page.generatedAt;
+      if (page.items.length === 0) break;
+      exportedItems.push(
+        ...page.items.map((item) => sanitizeExportAuditRecord(item)),
+      );
+      offset += page.items.length;
+      if (
+        offset >= page.total ||
+        page.items.length < Math.min(batchSize, remaining)
+      ) {
+        break;
+      }
+    }
+
+    const dateStamp = generatedAt.slice(0, 10);
+    if (format === 'json') {
+      return {
+        body: JSON.stringify(
+          {
+            exportedAt: generatedAt,
+            exportedCount: exportedItems.length,
+            total,
+            truncated: total > exportedItems.length,
+            scope,
+            items: exportedItems,
+          },
+          null,
+          2,
+        ),
+        contentType: 'application/json; charset=utf-8',
+        filename: `icedr-audit-${dateStamp}.json`,
+      };
+    }
+
+    return {
+      body: formatAuditEventsCsv(exportedItems),
+      contentType: 'text/csv; charset=utf-8',
+      filename: `icedr-audit-${dateStamp}.csv`,
     };
   }
 
@@ -764,6 +832,7 @@ export class AuditService {
       'system',
     ]);
     this.assertEnum('result', filters.result, ['success', 'failed']);
+    this.assertEnum('riskLevel', filters.riskLevel, ['high', 'normal']);
     this.assertEnum('resourceType', filters.resourceType, [
       'file',
       'share',
@@ -806,6 +875,9 @@ export class AuditService {
     filters: AuditEventFilters,
   ) {
     if (filters.result && event.result !== filters.result) return false;
+    if (filters.riskLevel && event.riskLevel !== filters.riskLevel) {
+      return false;
+    }
     if (filters.resourceType && event.resourceType !== filters.resourceType) {
       return false;
     }
@@ -872,6 +944,7 @@ export class AuditService {
 
   private mapRow(row: AuditEvent): AuditEventRecord {
     const metadata = this.parseMetadata(row.metadata);
+    const result = resolveAuditResult(row.action, metadata);
     return {
       id: row.id,
       action: row.action,
@@ -895,7 +968,8 @@ export class AuditService {
         'requestIp',
       ]),
       resourceType: resolveAuditResourceType(row.action),
-      result: resolveAuditResult(row.action, metadata),
+      result,
+      riskLevel: resolveAuditRiskLevel(row.action, result, metadata),
     };
   }
 
@@ -950,4 +1024,104 @@ export class AuditService {
       generatedAt,
     };
   }
+}
+
+function maskAuditShareToken(token: string | null): string | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 8) return '••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+function sanitizeExportAuditRecord(item: AuditEventRecord): AuditEventRecord {
+  const maskedToken = maskAuditShareToken(item.shareToken);
+  const target =
+    item.shareToken && item.target === item.shareToken
+      ? (maskedToken ?? '••••')
+      : item.target;
+  return {
+    ...item,
+    shareToken: maskedToken,
+    target,
+  };
+}
+
+const csvColumns = [
+  'id',
+  'createdAt',
+  'actor',
+  'actorDisplayName',
+  'actorEmail',
+  'actorUserId',
+  'action',
+  'resourceType',
+  'result',
+  'riskLevel',
+  'workspaceId',
+  'target',
+  'nodeId',
+  'shareToken',
+  'ipAddress',
+  'userAgent',
+  'failureReason',
+  'metadata',
+] as const;
+
+function formatAuditEventsCsv(items: AuditEventRecord[]): string {
+  const header = csvColumns.join(',');
+  const lines = items.map((item) => {
+    const userAgent = readRecordString(item.metadata, ['userAgent', 'ua']);
+    const failureReason =
+      item.result === 'failed'
+        ? readRecordString(item.metadata, [
+            'reason',
+            'errorCode',
+            'failureCode',
+            'message',
+            'resultMessage',
+          ])
+        : '';
+    const cells = [
+      item.id,
+      item.createdAt,
+      item.actor,
+      item.actorDisplayName ?? '',
+      item.actorEmail ?? '',
+      item.actorUserId ?? '',
+      item.action,
+      item.resourceType,
+      item.result,
+      item.riskLevel ?? 'normal',
+      item.workspaceId ?? '',
+      item.target,
+      item.nodeId ?? '',
+      item.shareToken ?? '',
+      item.ipAddress ?? '',
+      userAgent,
+      failureReason,
+      JSON.stringify(item.metadata ?? {}),
+    ];
+    return cells.map(escapeCsvCell).join(',');
+  });
+  return `\uFEFF${[header, ...lines].join('\r\n')}\r\n`;
+}
+
+function readRecordString(
+  metadata: Record<string, unknown>,
+  keys: string[],
+): string {
+  for (const key of keys) {
+    const value = metadata[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function escapeCsvCell(raw: string): string {
+  const safeValue = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(safeValue)) {
+    return `"${safeValue.replace(/"/g, '""')}"`;
+  }
+  return safeValue;
 }

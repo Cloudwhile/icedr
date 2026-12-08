@@ -4,13 +4,17 @@ import {
   Get,
   Headers,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
 import type {
   AuditActor,
+  AuditExportFormat,
   AuditResourceType,
   AuditResult,
+  AuditRiskLevel,
   AuditSortBy,
   AuditSortDirection,
 } from './audit-events';
@@ -24,6 +28,7 @@ type AuditEventsQuery = {
   actor?: AuditActor;
   action?: string;
   result?: AuditResult;
+  riskLevel?: AuditRiskLevel;
   resourceType?: AuditResourceType;
   ipAddress?: string;
   query?: string;
@@ -33,6 +38,10 @@ type AuditEventsQuery = {
   sortDirection?: AuditSortDirection;
   limit?: string;
   offset?: string;
+};
+
+type AuditExportQuery = Omit<AuditEventsQuery, 'limit' | 'offset'> & {
+  format?: AuditExportFormat;
 };
 
 @ApiTags('audit')
@@ -54,6 +63,24 @@ export class AuditController {
       limit: parseAuditQueryInt(query.limit, 'limit', 1),
       offset: parseAuditQueryInt(query.offset, 'offset', 0),
     });
+  }
+
+  @Get('events/export')
+  async exportEvents(
+    @Headers('authorization') authorization: string | undefined,
+    @Query() query: AuditExportQuery = {},
+    @Res() response: Response,
+  ) {
+    await this.adminGuard.requirePermission(authorization, 'audit', 'read');
+    const { format = 'csv', ...filters } = query;
+    const exported = await this.auditService.exportEvents(filters, format);
+    response.setHeader('Content-Type', exported.contentType);
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${exported.filename}"`,
+    );
+    response.setHeader('Cache-Control', 'no-store');
+    response.status(200).send(exported.body);
   }
 }
 
