@@ -62,8 +62,10 @@ sudo journalctl -u icedr -n 200 --no-pager
    ```
 2. 若 `apk add` 在 `openssl (no such package)` 之前输出了 `APKINDEX` 拉取失败或 `temporary error`，属于软件源网络问题而非包名无效。
 3. 修复 Docker Engine / Docker Desktop 的 `dns` 配置，或通过 `ICEDR_DOCKER_ALPINE_MIRROR`、`ICEDR_DOCKER_NPM_REGISTRY`、`ICEDR_DOCKER_COREPACK_NPM_REGISTRY` 切换镜像源。
-4. 使用无缓存命令重试：
+4. 使用无缓存命令重试（若使用了镜像源变量，重试时需先 `export` 或在同一命令前继续传入，避免回退到默认源）：
    ```bash
+   ICEDR_DOCKER_ALPINE_MIRROR=https://mirrors.aliyun.com/alpine \
+   ICEDR_DOCKER_NPM_REGISTRY=https://registry.npmmirror.com \
    docker compose -f deploy/docker-compose.yml build --no-cache --pull
    ```
 
