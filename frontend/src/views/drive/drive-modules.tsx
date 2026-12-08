@@ -578,7 +578,21 @@ export function LinksModule({
             const outcome = onBatchCloseLinks(tokensToClose);
             if (outcome && typeof (outcome as Promise<unknown>).then === "function") {
               void Promise.resolve(outcome).then((failedTokens) => {
-                setSelectedTokens(Array.isArray(failedTokens) ? failedTokens : []);
+                const attemptedSet = new Set(tokensToClose);
+                const failedSet = new Set(
+                  Array.isArray(failedTokens) ? failedTokens : [],
+                );
+                setSelectedTokens((current) => {
+                  const next = current.filter(
+                    (token) => !attemptedSet.has(token) || failedSet.has(token),
+                  );
+                  for (const failedToken of failedSet) {
+                    if (!next.includes(failedToken)) {
+                      next.push(failedToken);
+                    }
+                  }
+                  return next;
+                });
                 setDetailsRefreshKey((current) => current + 1);
               });
               return;

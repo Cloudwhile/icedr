@@ -244,6 +244,7 @@ export async function batchRevokeRegisteredShares(tokens: string[]) {
 
   const revoked: RegisteredShare[] = [];
   const failed: string[] = [];
+  let hadSuccessfulChunk = false;
 
   for (
     let offset = 0;
@@ -251,17 +252,26 @@ export async function batchRevokeRegisteredShares(tokens: string[]) {
     offset += BATCH_REVOKE_CHUNK_SIZE
   ) {
     const chunk = uniqueTokens.slice(offset, offset + BATCH_REVOKE_CHUNK_SIZE);
-    const response = await requestShareApi<{
-      failed: string[];
-      failedCount: number;
-      revoked: ShareApiResponse[];
-      revokedCount: number;
-    }>("/shares/batch-revoke", {
-      body: JSON.stringify({ tokens: chunk }),
-      method: "POST",
-    });
-    revoked.push(...response.revoked.map(mapShareApiResponse));
-    failed.push(...response.failed);
+    try {
+      const response = await requestShareApi<{
+        failed: string[];
+        failedCount: number;
+        revoked: ShareApiResponse[];
+        revokedCount: number;
+      }>("/shares/batch-revoke", {
+        body: JSON.stringify({ tokens: chunk }),
+        method: "POST",
+      });
+      hadSuccessfulChunk = true;
+      revoked.push(...response.revoked.map(mapShareApiResponse));
+      failed.push(...response.failed);
+    } catch (error) {
+      if (!hadSuccessfulChunk) {
+        throw error;
+      }
+      failed.push(...uniqueTokens.slice(offset));
+      break;
+    }
   }
 
   return {

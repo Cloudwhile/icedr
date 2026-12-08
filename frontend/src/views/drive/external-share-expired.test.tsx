@@ -160,4 +160,61 @@ describe("ExternalShareStandalone expired & revoked states", () => {
     expect(result.failedCount).toBe(1);
     expect(result.failed).toEqual(["s_tok_204"]);
   });
+
+  it("preserves prior batch revocation results and marks failed and remaining chunks for retry", async () => {
+    const { batchRevokeRegisteredShares } = await vi.importActual<
+      typeof import("@/features/share/registry")
+    >("@/features/share/registry");
+
+    const tokens = Array.from({ length: 205 }, (_, i) => `s_tok_${i}`);
+    let callCount = 0;
+    requestDriveApiMock.mockImplementation(
+      (_path: string, init?: RequestInit) => {
+        callCount += 1;
+        if (callCount === 2) {
+          return Promise.reject(new Error("second chunk failed"));
+        }
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          tokens: string[];
+        };
+        return Promise.resolve({
+          failed: [],
+          failedCount: 0,
+          revoked: parsed.tokens.map((token) => ({
+            allowDownload: true,
+            allowPreview: true,
+            allowedItemIds: [],
+            createdAt: "2026-07-01T00:00:00.000Z",
+            dynamicRootId: null,
+            expiresDays: 7,
+            mode: "single-file",
+            owner: "Mina",
+            policy: {
+              allowedDomain: "",
+              downloadLimit: "",
+              expiresUnit: "days",
+              expiresValue: 7,
+              speedUnit: "KB/s",
+              speedValue: 0,
+              waitUnit: "seconds",
+              waitValue: 0,
+            },
+            remark: "",
+            revokedAt: "2026-07-02T00:00:00.000Z",
+            rootItemIds: [],
+            title: token,
+            token,
+            url: `http://localhost:13000/share/s/${token}`,
+          })),
+          revokedCount: parsed.tokens.length,
+        });
+      },
+    );
+
+    const result = await batchRevokeRegisteredShares(tokens);
+    expect(callCount).toBe(2);
+    expect(result.revokedCount).toBe(100);
+    expect(result.failedCount).toBe(105);
+    expect(result.failed).toEqual(tokens.slice(100));
+  });
 });

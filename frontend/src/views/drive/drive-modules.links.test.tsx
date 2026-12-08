@@ -436,4 +436,53 @@ describe("LinksModule focused share", () => {
     );
     expect(inShanghai).toHaveLength(1);
   });
+
+  it("preserves newly checked selections added while an async batch close request is in flight", async () => {
+    const nowIso = new Date().toISOString();
+    const linkA = createShare("share-a", {
+      createdAt: nowIso,
+      status: "active",
+      title: "Alpha.pdf",
+    });
+    const linkB = createShare("share-b", {
+      createdAt: nowIso,
+      status: "active",
+      title: "Beta.pdf",
+    });
+
+    let resolveBatch!: (failed: string[]) => void;
+    const onBatchCloseLinks = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          resolveBatch = resolve;
+        }),
+    );
+
+    render(
+      <LinksModule
+        {...createProps([linkA, linkB])}
+        onBatchCloseLinks={onBatchCloseLinks}
+      />,
+    );
+
+    const checkboxes = screen.getAllByRole("checkbox");
+    // checkboxes[0] is selectAll, checkboxes[1] is linkA, checkboxes[2] is linkB
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getByRole("button", { name: "links.batchClose" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "links.batchClose" }).at(-1)!,
+    );
+    expect(onBatchCloseLinks).toHaveBeenCalledWith(["share-a"]);
+
+    // User selects linkB while batch close for linkA is still pending
+    fireEvent.click(checkboxes[2]);
+    expect(screen.getByText("links.selectedCount:2")).toBeInTheDocument();
+
+    resolveBatch([]);
+    await waitFor(() => {
+      expect(screen.getByText("links.selectedCount:1")).toBeInTheDocument();
+    });
+    expect(checkboxes[1]).not.toBeChecked();
+    expect(checkboxes[2]).toBeChecked();
+  });
 });

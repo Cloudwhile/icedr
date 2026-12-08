@@ -713,11 +713,64 @@ export function DriveWorkbench({
   const clearTransfersAttentionRequest = useCallback(() => {
     setTransfersAttentionRequestKey(0);
   }, []);
+  const applyCommittedShareUpdates = useCallback((updates: RegisteredShare[]) => {
+    if (updates.length === 0) return;
+    const updatesByToken = new Map(updates.map((share) => [share.token, share]));
+    const nextShares = registeredSharesRef.current.map((existing) => {
+      const updated = updatesByToken.get(existing.token);
+      if (!updated) return existing;
+      const nextRevokedAt = updated.revokedAt ?? existing.revokedAt ?? null;
+      const maxDownloads =
+        updated.downloadPolicy?.maxDownloads ??
+        existing.downloadPolicy?.maxDownloads ??
+        0;
+      const maxViews =
+        updated.policy?.maxViews ?? existing.policy?.maxViews ?? 0;
+      const downloadCount =
+        updated.downloadCount ?? existing.downloadCount ?? 0;
+      const visitCount = updated.visitCount ?? existing.visitCount ?? 0;
+      const exhausted =
+        (maxDownloads > 0 && downloadCount >= maxDownloads) ||
+        (maxViews > 0 && visitCount >= maxViews);
+      const nextStatus: RegisteredShare["status"] = nextRevokedAt
+        ? "revoked"
+        : updated.expiresDays > 0 &&
+            updated.expiresAt &&
+            Date.parse(updated.expiresAt) <= Date.now()
+          ? "expired"
+          : exhausted
+            ? "exhausted"
+            : "active";
+      return {
+        ...existing,
+        ...updated,
+        contentSummary: updated.contentSummary ?? existing.contentSummary,
+        creatorName: updated.creatorName ?? existing.creatorName,
+        creatorUserId: updated.creatorUserId ?? existing.creatorUserId,
+        downloadCount: updated.downloadCount ?? existing.downloadCount,
+        items: updated.items ?? existing.items,
+        lastAccessAt: updated.lastAccessAt ?? existing.lastAccessAt,
+        revokedAt: nextRevokedAt,
+        riskLevel: updated.riskLevel ?? existing.riskLevel,
+        status: updated.status ?? nextStatus,
+        visitCount: updated.visitCount ?? existing.visitCount,
+      };
+    });
+    registeredSharesRef.current = nextShares;
+    setRegisteredShares(nextShares);
+    setDriveItems((current) => withShareFlags(current, nextShares));
+    setArchivedItems((current) => withShareFlags(current, nextShares));
+  }, []);
   const closeShareLink = (id: string) =>
     revokeRegisteredShare(id)
-      .then(() => refreshShares())
-      .then(() => {
-        setLinksError(null);
+      .then(async (revokedShare) => {
+        applyCommittedShareUpdates([revokedShare]);
+        const refreshOutcome = await refreshShares();
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
         showFeedback(t("links.linkClosed"), "success");
         return true;
       })
@@ -729,8 +782,12 @@ export function DriveWorkbench({
       });
   const batchCloseShareLinks = (tokens: string[]) =>
     batchRevokeRegisteredShares(tokens)
-      .then((result) => refreshShares().then(() => result))
-      .then((result) => {
+      .then(async (result) => {
+        applyCommittedShareUpdates(result.revoked);
+        const refreshOutcome = await refreshShares();
+        return { refreshOutcome, result };
+      })
+      .then(({ refreshOutcome, result }) => {
         if (result.failedCount > 0) {
           const message =
             result.revokedCount > 0
@@ -746,7 +803,11 @@ export function DriveWorkbench({
           );
           return result.failed;
         }
-        setLinksError(null);
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
         showFeedback(
           t("links.batchClosed", { count: result.revokedCount }),
           "success",
@@ -761,9 +822,14 @@ export function DriveWorkbench({
       });
   const renewShareLink = (id: string, extendDays: number) =>
     renewRegisteredShare(id, extendDays)
-      .then(() => refreshShares())
-      .then(() => {
-        setLinksError(null);
+      .then(async (renewedShare) => {
+        applyCommittedShareUpdates([renewedShare]);
+        const refreshOutcome = await refreshShares();
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
         showFeedback(t("links.renewed"), "success");
         return true;
       })
