@@ -37,6 +37,7 @@ import { SharesRepository } from './shares.repository';
 import { SharesService } from './shares.service';
 import {
   isShareExpired,
+  resolveEffectiveShareExpiry,
   resolveShareDownloadPolicy,
   resolveShareExpiresAtMs,
 } from './share-download-policy';
@@ -122,6 +123,7 @@ export class SharesRepositorySpecDouble {
   private readonly downloadIntents = new Map<string, StoredIntent>();
   private claimSequence = 0;
   private readonly userNames = new Map<string, string>();
+  private readonly tokenMutationQueues = new Map<string, Promise<void>>();
   readonly auditEvents: Array<{
     action: string;
     createdAt: string;
@@ -221,32 +223,53 @@ export class SharesRepositorySpecDouble {
     return revoked;
   }
 
+  private runTokenMutation<T>(
+    token: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.tokenMutationQueues.get(token) ?? Promise.resolve();
+    const result = previous.then(() => operation());
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.tokenMutationQueues.set(token, settled);
+    void settled.then(() => {
+      if (this.tokenMutationQueues.get(token) === settled) {
+        this.tokenMutationQueues.delete(token);
+      }
+    });
+    return result;
+  }
+
   async revokeWithAudit(
     token: string,
     auditMetadata: Record<string, unknown> = {},
     options: { access?: ShareCreatorAccess } = {},
   ) {
-    const share = this.shares.get(token);
-    const isAdmin =
-      !options.access ||
-      options.access.actorRole === 'admin' ||
-      options.access.actorRole === 'owner';
-    if (
-      !share ||
-      (!isAdmin && share.creatorUserId !== options.access?.actorUserId)
-    ) {
-      return null;
-    }
-    if (share.revokedAt) {
-      return { newlyRevoked: false, share };
-    }
-    const revoked = {
-      ...share,
-      revokedAt: new Date().toISOString(),
-    };
-    await this.recordAudit('share.revoked', token, auditMetadata);
-    this.shares.set(token, revoked);
-    return { newlyRevoked: true, share: revoked };
+    return this.runTokenMutation(token, async () => {
+      const share = this.shares.get(token);
+      const isAdmin =
+        !options.access ||
+        options.access.actorRole === 'admin' ||
+        options.access.actorRole === 'owner';
+      if (
+        !share ||
+        (!isAdmin && share.creatorUserId !== options.access?.actorUserId)
+      ) {
+        return null;
+      }
+      if (share.revokedAt) {
+        return { newlyRevoked: false, share };
+      }
+      const revoked = {
+        ...share,
+        revokedAt: new Date().toISOString(),
+      };
+      await this.recordAudit('share.revoked', token, auditMetadata);
+      this.shares.set(token, revoked);
+      return { newlyRevoked: true, share: revoked };
+    });
   }
 
   renew(
@@ -281,72 +304,81 @@ export class SharesRepositorySpecDouble {
       settings?: { allowPermanent: boolean; maxExpiresDays: number } | null;
     },
   ) {
-    const share = this.shares.get(token);
-    const isAdmin =
-      !input.access ||
-      input.access.actorRole === 'admin' ||
-      input.access.actorRole === 'owner';
-    if (
-      !share ||
-      (!isAdmin && share.creatorUserId !== input.access?.actorUserId)
-    ) {
-      return { status: 'not_found' as const };
-    }
-    if (share.revokedAt) {
-      return { status: 'revoked' as const };
-    }
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const previousExpiresAtMs = resolveShareExpiresAtMs(share);
-    const previousExpiresAt =
-      previousExpiresAtMs === null
-        ? null
-        : new Date(previousExpiresAtMs).toISOString();
-
-    let nextExpiresDays = 0;
-    let nextExpiresAt: string | null = null;
-    if (input.extendDays > 0) {
-      const baseMs =
-        previousExpiresAtMs !== null && previousExpiresAtMs > nowMs
-          ? previousExpiresAtMs
-          : nowMs;
-      const rawNextMs = baseMs + input.extendDays * 86_400_000;
-      const cappedNextMs =
-        input.settings && input.settings.maxExpiresDays > 0
-          ? Math.min(
-              rawNextMs,
-              nowMs + input.settings.maxExpiresDays * 86_400_000,
-            )
-          : rawNextMs;
-      nextExpiresAt = new Date(cappedNextMs).toISOString();
-      nextExpiresDays = Math.max(
-        1,
-        Math.ceil((cappedNextMs - nowMs) / 86_400_000),
+    return this.runTokenMutation(token, async () => {
+      const share = this.shares.get(token);
+      const isAdmin =
+        !input.access ||
+        input.access.actorRole === 'admin' ||
+        input.access.actorRole === 'owner';
+      if (
+        !share ||
+        (!isAdmin && share.creatorUserId !== input.access?.actorUserId)
+      ) {
+        return { status: 'not_found' as const };
+      }
+      if (share.revokedAt) {
+        return { status: 'revoked' as const };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const previousExpiry = resolveEffectiveShareExpiry(
+        share,
+        input.settings,
+        nowMs,
       );
-    }
+      const previousExpiresAtMs = previousExpiry.effectiveExpiresAtMs;
+      const previousExpiresAt =
+        previousExpiresAtMs === null
+          ? null
+          : new Date(previousExpiresAtMs).toISOString();
 
-    const nextPolicy: SharePolicy = {
-      ...share.policy,
-      expiresAt: nextExpiresAt,
-      expiresUnit: 'days',
-      expiresValue: nextExpiresDays,
-      renewedAt: nowIso,
-    };
-    await this.recordAudit('share.renewed', token, {
-      ...(input.auditMetadata ?? {}),
-      expiresAt: nextExpiresAt,
-      extendDays: input.extendDays,
-      previousExpiresAt,
+      let nextExpiresDays = 0;
+      let nextExpiresAt: string | null = null;
+      if (input.extendDays > 0) {
+        const baseMs =
+          !previousExpiry.expired &&
+          previousExpiresAtMs !== null &&
+          previousExpiresAtMs > nowMs
+            ? previousExpiresAtMs
+            : nowMs;
+        const rawNextMs = baseMs + input.extendDays * 86_400_000;
+        const cappedNextMs =
+          input.settings && input.settings.maxExpiresDays > 0
+            ? Math.min(
+                rawNextMs,
+                nowMs + input.settings.maxExpiresDays * 86_400_000,
+              )
+            : rawNextMs;
+        nextExpiresAt = new Date(cappedNextMs).toISOString();
+        nextExpiresDays = Math.max(
+          1,
+          Math.ceil((cappedNextMs - nowMs) / 86_400_000),
+        );
+      }
+
+      const nextPolicy: SharePolicy = {
+        ...share.policy,
+        expiresAt: nextExpiresAt,
+        expiresUnit: 'days',
+        expiresValue: nextExpiresDays,
+        renewedAt: nowIso,
+      };
+      await this.recordAudit('share.renewed', token, {
+        ...(input.auditMetadata ?? {}),
+        expiresAt: nextExpiresAt,
+        extendDays: input.extendDays,
+        previousExpiresAt,
+      });
+      const renewed: StoredSpecShare = {
+        ...share,
+        expiresDays: nextExpiresDays,
+        expiresAt: nextExpiresAt,
+        policy: nextPolicy,
+        downloadPolicy: resolveShareDownloadPolicy(nextPolicy),
+      };
+      this.shares.set(token, renewed);
+      return { share: renewed, status: 'renewed' as const };
     });
-    const renewed: StoredSpecShare = {
-      ...share,
-      expiresDays: nextExpiresDays,
-      expiresAt: nextExpiresAt,
-      policy: nextPolicy,
-      downloadPolicy: resolveShareDownloadPolicy(nextPolicy),
-    };
-    this.shares.set(token, renewed);
-    return { share: renewed, status: 'renewed' as const };
   }
 
   private toManagementSpecShare(share: StoredSpecShare) {

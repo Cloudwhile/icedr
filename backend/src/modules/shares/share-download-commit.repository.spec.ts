@@ -353,4 +353,66 @@ describe('ShareDownloadCommitRepository', () => {
       jest.useRealTimers();
     }
   });
+
+  it('honors policySnapshot.expiresAt on a renewed share before and after the renewed deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      const renewedShare = {
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+        expiresDays: 2,
+        policySnapshot: JSON.stringify({
+          expiresAt: '2026-07-10T00:00:00.000Z',
+          expiresUnit: 'days',
+          expiresValue: 5,
+          renewedAt: '2026-07-05T00:00:00.000Z',
+        }),
+        revokedAt: null,
+        workspaceId: 'workspace-default',
+      };
+
+      const beforeDeadline = new Date('2026-07-09T12:00:00.000Z');
+      jest.setSystemTime(beforeDeadline);
+      const txBefore = createTransactionClient(
+        createIntent({
+          claimedAt: beforeDeadline,
+          expiresAt: new Date(beforeDeadline.getTime() + 60_000),
+        }),
+      );
+      txBefore.shareLink.findUnique.mockResolvedValue(renewedShare);
+      const { repository: repoBefore } = createRepository(txBefore);
+
+      await expect(
+        repoBefore.commit({
+          claimToken: 'claim-good',
+          downloadId: 'dl_test',
+          shareToken: 's_token',
+          nodeId: 'node-1',
+          metadataForDownloadCount: () => ({ nodeId: 'node-1' }),
+        }),
+      ).resolves.toMatchObject({ status: 'committed' });
+
+      const afterDeadline = new Date('2026-07-10T00:00:01.000Z');
+      jest.setSystemTime(afterDeadline);
+      const txAfter = createTransactionClient(
+        createIntent({
+          claimedAt: afterDeadline,
+          expiresAt: new Date(afterDeadline.getTime() + 60_000),
+        }),
+      );
+      txAfter.shareLink.findUnique.mockResolvedValue(renewedShare);
+      const { repository: repoAfter } = createRepository(txAfter);
+
+      await expect(
+        repoAfter.commit({
+          claimToken: 'claim-good',
+          downloadId: 'dl_test',
+          shareToken: 's_token',
+          nodeId: 'node-1',
+          metadataForDownloadCount: () => ({ nodeId: 'node-1' }),
+        }),
+      ).resolves.toEqual({ status: 'share-expired' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

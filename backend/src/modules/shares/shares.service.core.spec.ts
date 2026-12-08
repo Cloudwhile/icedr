@@ -505,4 +505,98 @@ describe('SharesService core', () => {
     ).rejects.toThrow('audit write failed');
     expect(repository.findByToken(created.token)?.revokedAt).toBeNull();
   });
+
+  it('returns committed renewal without failing if share content hydration would throw', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-01T00:00:00.000Z'));
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 2 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareContent = (
+      service as unknown as {
+        shareContent: { withContent: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).shareContent;
+    const withContentSpy = jest
+      .spyOn(shareContent, 'withContent')
+      .mockRejectedValueOnce(new Error('content read failed'));
+
+    const renewed = await service.renewShare(
+      created.token,
+      3,
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(withContentSpy).not.toHaveBeenCalled();
+    expect(renewed.expiresAt).toBe('2026-07-06T00:00:00.000Z');
+  });
+
+  it('preserves committed batch revocations and continues when one token rolls back', async () => {
+    const shareA = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareB = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareC = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    const originalRecordAudit = repository.recordAudit.bind(repository);
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockImplementation(async (action, token, metadata) => {
+        if (action === 'share.revoked' && token === shareB.token) {
+          throw new Error('transient audit failure');
+        }
+        return originalRecordAudit(action, token, metadata);
+      });
+
+    const result = await service.batchRevokeShares(
+      [shareA.token, shareB.token, shareC.token],
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(result.revokedCount).toBe(2);
+    expect(result.revoked.map((item) => item.token)).toEqual([
+      shareA.token,
+      shareC.token,
+    ]);
+    expect(result.failedCount).toBe(1);
+    expect(result.failed).toEqual([shareB.token]);
+    expect(repository.findByToken(shareB.token)?.revokedAt).toBeNull();
+  });
+
+  it('serializes concurrent revokeWithAudit and renewWithAudit on the same token in the spec harness', async () => {
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 3 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const originalRecordAudit = repository.recordAudit.bind(repository);
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockImplementation(async (action, token, metadata) => {
+        await Promise.resolve();
+        return originalRecordAudit(action, token, metadata);
+      });
+
+    const [revokeResult, renewResult] = await Promise.all([
+      repository.revokeWithAudit(created.token, {}),
+      repository.renewWithAudit(created.token, { extendDays: 5 }),
+    ]);
+
+    expect(revokeResult?.newlyRevoked).toBe(true);
+    expect(renewResult.status).toBe('revoked');
+    expect(repository.findByToken(created.token)?.revokedAt).not.toBeNull();
+  });
 });

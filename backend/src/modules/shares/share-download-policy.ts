@@ -117,7 +117,10 @@ export function resolveEffectiveShareExpiry(
       >
     > | null;
   },
-  workspaceSettings?: WorkspaceShareSettings | null,
+  workspaceSettings?: Pick<
+    WorkspaceShareSettings,
+    'allowPermanent' | 'maxExpiresDays'
+  > | null,
   nowMs = Date.now(),
 ): {
   effectiveExpiresAtMs: number | null;

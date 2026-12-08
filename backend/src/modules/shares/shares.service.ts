@@ -608,16 +608,33 @@ export class SharesService {
     const failed: string[] = [];
 
     for (const token of uniqueTokens) {
-      const result = await this.sharesRepository.revokeWithAudit(
-        token,
-        { ...auditMetadata, batch: true },
-        { access, actor: 'workspace' },
-      );
-      if (!result) {
-        failed.push(token);
-        continue;
+      try {
+        const result = await this.sharesRepository.revokeWithAudit(
+          token,
+          { ...auditMetadata, batch: true },
+          { access, actor: 'workspace' },
+        );
+        if (!result) {
+          failed.push(token);
+          continue;
+        }
+        revoked.push(this.toPublicShare(result.share));
+      } catch {
+        const current = await Promise.resolve(
+          this.sharesRepository.findByToken(token),
+        ).catch(() => null);
+        const canAccessCurrent =
+          Boolean(current) &&
+          (!access ||
+            access.actorRole === 'admin' ||
+            access.actorRole === 'owner' ||
+            current?.creatorUserId === access.actorUserId);
+        if (current && canAccessCurrent && current.revokedAt) {
+          revoked.push(this.toPublicShare(current));
+        } else {
+          failed.push(token);
+        }
       }
-      revoked.push(this.toPublicShare(result.share));
     }
 
     return {
@@ -685,7 +702,7 @@ export class SharesService {
       throw createShareError(SHARE_ERROR_CODES.REVOKED);
     }
 
-    return this.shareContent.withContent(this.toPublicShare(result.share));
+    return this.toPublicShare(result.share);
   }
 
   async createDownloadIntent(

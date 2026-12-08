@@ -727,4 +727,86 @@ describe('SharesRepository', () => {
     expect(second?.newlyRevoked).toBe(false);
     expect(auditCreates).toHaveLength(1);
   });
+
+  it('renews from current time when tightened workspace maxExpiresDays already expired the share', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-05T00:00:00.000Z'));
+    let storedExpiresDays = 20;
+    let storedPolicySnapshot: Record<string, unknown> = {
+      allowedDomain: '',
+      downloadLimit: '',
+      emailAllowlist: [],
+      expiresUnit: 'days',
+      expiresValue: 20,
+      maxDownloads: 0,
+      maxViews: 0,
+      rateLimitProfile: '',
+      speedUnit: 'KB/s',
+      speedValue: 0,
+      waitUnit: 'seconds',
+      waitValue: 0,
+    };
+    const baseRow = {
+      token: 's_policy_expired',
+      workspaceId: 'workspace-default',
+      creatorUserId: 'user-1',
+      title: 'Spec.pdf',
+      mode: 'single-file',
+      ownerName: 'Mina',
+      rootItemIds: ['node-1'],
+      allowedItemIds: ['node-1'],
+      dynamicRootId: null,
+      allowDownload: true,
+      allowPreview: true,
+      remark: '',
+      scopeMode: 'items',
+      createdAt: new Date('2026-07-01T00:00:00.000Z'),
+      revokedAt: null as Date | null,
+    };
+    const transaction = jest.fn((callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        shareLink: {
+          findUnique: jest.fn(() =>
+            Promise.resolve({
+              ...baseRow,
+              expiresDays: storedExpiresDays,
+              policySnapshot: storedPolicySnapshot,
+            }),
+          ),
+          update: jest.fn(
+            ({
+              data,
+            }: {
+              data: {
+                expiresDays: number;
+                policySnapshot: Record<string, unknown>;
+              };
+            }) => {
+              storedExpiresDays = data.expiresDays;
+              storedPolicySnapshot = data.policySnapshot;
+              return Promise.resolve({
+                ...baseRow,
+                expiresDays: storedExpiresDays,
+                policySnapshot: storedPolicySnapshot,
+              });
+            },
+          ),
+        },
+        auditEvent: {
+          create: jest.fn(() => Promise.resolve()),
+        },
+      }),
+    );
+
+    const repository = createRepository({ $transaction: transaction }, {});
+    const result = await repository.renewWithAudit('s_policy_expired', {
+      access: { actorRole: 'member', actorUserId: 'user-1' },
+      extendDays: 1,
+      settings: { allowPermanent: false, maxExpiresDays: 3 },
+    });
+
+    expect(result.status).toBe('renewed');
+    if (result.status !== 'renewed') throw new Error('Expected renewed share');
+    expect(result.share.expiresAt).toBe('2026-07-06T00:00:00.000Z');
+    expect(result.share.expiresDays).toBe(1);
+  });
 });

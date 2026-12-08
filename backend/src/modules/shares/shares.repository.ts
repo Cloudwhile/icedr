@@ -22,6 +22,7 @@ import {
 } from './share-access.dto';
 import {
   isShareExpired,
+  resolveEffectiveShareExpiry,
   resolveShareDownloadPolicy,
   resolveShareExpiresAtMs,
   type ShareDownloadPolicyDecision,
@@ -384,7 +385,12 @@ export class SharesRepository {
       const existing = this.mapRow(existingRow);
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
-      const previousExpiresAtMs = resolveShareExpiresAtMs(existing);
+      const previousExpiry = resolveEffectiveShareExpiry(
+        existing,
+        input.settings,
+        nowMs,
+      );
+      const previousExpiresAtMs = previousExpiry.effectiveExpiresAtMs;
       const previousExpiresAt =
         previousExpiresAtMs === null
           ? null
@@ -394,7 +400,9 @@ export class SharesRepository {
       let nextExpiresAt: string | null = null;
       if (input.extendDays > 0) {
         const baseMs =
-          previousExpiresAtMs !== null && previousExpiresAtMs > nowMs
+          !previousExpiry.expired &&
+          previousExpiresAtMs !== null &&
+          previousExpiresAtMs > nowMs
             ? previousExpiresAtMs
             : nowMs;
         const rawNextMs = baseMs + input.extendDays * 86_400_000;
