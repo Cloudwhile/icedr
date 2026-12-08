@@ -24,6 +24,17 @@ describe('SharesController', () => {
       identityType: 'ica',
     };
     const revokeShare = jest.fn(() => Promise.resolve(revokedShare));
+    const batchRevokeShares = jest.fn(() =>
+      Promise.resolve({
+        failed: [],
+        failedCount: 0,
+        revoked: [revokedShare],
+        revokedCount: 1,
+      }),
+    );
+    const renewShare = jest.fn(() =>
+      Promise.resolve({ expiresDays: 14, token: 'share-token' }),
+    );
     const createVerifiedAccountAccessSession = jest.fn(() =>
       Promise.resolve(accountSession),
     );
@@ -67,11 +78,13 @@ describe('SharesController', () => {
       Promise.resolve({ token: 'share-token' }),
     );
     const sharesService = {
+      batchRevokeShares,
       createVerifiedAccountAccessSession,
       getManagedShare,
       getPreviewStatus,
       getShare,
       listShares,
+      renewShare,
       revokeShare,
       sendEmailAccessCode,
       verifyEmailAccessCode,
@@ -84,12 +97,14 @@ describe('SharesController', () => {
 
     return {
       accountUser,
+      batchRevokeShares,
       controller: new SharesController(sharesService, adminGuard),
       createVerifiedAccountAccessSession,
       getPreviewStatus,
       getManagedShare,
       getShare,
       listShares,
+      renewShare,
       requireAdminSession,
       requirePermission,
       requireSession,
@@ -383,6 +398,36 @@ describe('SharesController', () => {
         userAgent: 'spec-agent',
       }),
       accountUser,
+    );
+  });
+
+  it('guards batch revocation and share renewal with share write permission', async () => {
+    const { batchRevokeShares, controller, renewShare, requirePermission } =
+      createController();
+    requirePermission.mockResolvedValue({
+      user: { id: 'user-admin', role: 'admin' },
+    });
+
+    await controller.batchRevokeShares(
+      { tokens: ['share-1', 'share-2'] },
+      'Bearer admin',
+    );
+    expect(batchRevokeShares).toHaveBeenCalledWith(
+      ['share-1', 'share-2'],
+      expect.objectContaining({ actorUserId: 'user-admin' }),
+      { actorRole: 'admin', actorUserId: 'user-admin' },
+    );
+
+    await controller.renewShare(
+      'share-token',
+      { extendDays: 7 },
+      'Bearer admin',
+    );
+    expect(renewShare).toHaveBeenCalledWith(
+      'share-token',
+      7,
+      expect.objectContaining({ actorUserId: 'user-admin' }),
+      { actorRole: 'admin', actorUserId: 'user-admin' },
     );
   });
 });

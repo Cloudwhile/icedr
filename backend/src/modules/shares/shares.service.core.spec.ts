@@ -281,4 +281,53 @@ describe('SharesService core', () => {
       BadRequestException,
     );
   });
+
+  it('renews active or expired shares and writes share.renewed audit events', async () => {
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 3 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const beforeExpiresMs = Date.parse(created.expiresAt ?? '');
+    expect(Number.isFinite(beforeExpiresMs)).toBe(true);
+
+    const renewed = await service.renewShare(
+      created.token,
+      7,
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    const afterExpiresMs = Date.parse(renewed.expiresAt ?? '');
+    expect(afterExpiresMs).toBeGreaterThan(beforeExpiresMs + 6 * 86_400_000);
+    expect(
+      repository.auditEvents.some(
+        (event) =>
+          event.action === 'share.renewed' && event.target === created.token,
+      ),
+    ).toBe(true);
+  });
+
+  it('batch revokes owned shares while reporting unauthorized tokens in failed', async () => {
+    const mine = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const others = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-other' },
+    );
+
+    const result = await service.batchRevokeShares(
+      [mine.token, others.token, 's_missing'],
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(result.revokedCount).toBe(1);
+    expect(result.revoked[0]?.token).toBe(mine.token);
+    expect(result.failed).toEqual([others.token, 's_missing']);
+  });
 });

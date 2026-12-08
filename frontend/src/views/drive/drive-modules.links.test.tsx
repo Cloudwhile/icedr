@@ -39,6 +39,7 @@ vi.mock("@/components/ui/confirmation-dialog", () => ({
     onClose,
     onConfirm,
     open,
+    supportingContent,
     title,
   }: {
     confirmLabel: string;
@@ -46,11 +47,13 @@ vi.mock("@/components/ui/confirmation-dialog", () => ({
     onClose: () => void;
     onConfirm: () => void;
     open: boolean;
+    supportingContent?: ReactNode;
     title: string;
   }) =>
     open ? (
       <div aria-label={title} role="dialog">
         <p>{description}</p>
+        {supportingContent}
         <button onClick={onClose} type="button">
           actions.cancel
         </button>
@@ -206,5 +209,81 @@ describe("LinksModule focused share", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "links.closeLink" }).at(-1)!);
     expect(props.onCloseLink).toHaveBeenCalledWith("share-download");
+  });
+
+  it("filters by status and creator, batch revokes selected links, and renews links", () => {
+    const nowIso = new Date().toISOString();
+    const linkA = createShare("share-1", {
+      createdAt: nowIso,
+      expiresDays: 3,
+      owner: "Mina",
+      status: "active",
+      title: "SpecA.pdf",
+    });
+    const linkB = createShare("share-2", {
+      createdAt: nowIso,
+      expiresDays: 20,
+      owner: "Alex",
+      status: "active",
+      title: "SpecB.pdf",
+    });
+    const linkExpired = createShare("share-3", {
+      expiresDays: 2,
+      owner: "Alex",
+      status: "expired",
+      title: "Expired.pdf",
+    });
+    const onBatchCloseLinks = vi.fn();
+    const onRenewLink = vi.fn();
+
+    render(
+      <LinksModule
+        {...createProps([linkA, linkB, linkExpired])}
+        isAdmin
+        maxExpiresDays={30}
+        onBatchCloseLinks={onBatchCloseLinks}
+        onRenewLink={onRenewLink}
+      />,
+    );
+
+    expect(screen.getByText("links.adminScope")).toBeInTheDocument();
+    expect(screen.getByText("links.expiringBanner:1")).toBeInTheDocument();
+
+    // Filter by creator = Alex
+    fireEvent.change(screen.getByLabelText("links.creator"), {
+      target: { value: "Alex" },
+    });
+    expect(screen.queryByText("SpecA.pdf")).not.toBeInTheDocument();
+    expect(screen.getByText("SpecB.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Expired.pdf")).toBeInTheDocument();
+
+    // Reset filter and select all active links for batch revoke
+    fireEvent.click(screen.getByRole("button", { name: "links.filterReset" }));
+    fireEvent.click(screen.getByLabelText("links.selectAll"));
+    fireEvent.click(screen.getByRole("button", { name: "links.batchClose" }));
+
+    const batchDialog = screen.getByRole("dialog", {
+      name: "links.batchCloseConfirmTitle",
+    });
+    expect(batchDialog).toBeInTheDocument();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "links.batchClose" }).at(-1)!,
+    );
+    expect(onBatchCloseLinks).toHaveBeenCalledWith(["share-1", "share-2"]);
+
+    // Renew the expired link for +30 days
+    const renewButtons = screen.getAllByRole("button", { name: "links.renew" });
+    fireEvent.click(renewButtons[2]);
+    const renewDialog = screen.getByRole("dialog", {
+      name: "links.renewTitle",
+    });
+    expect(renewDialog).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "links.renewPresetDays:30" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "links.renewConfirm" }),
+    );
+    expect(onRenewLink).toHaveBeenCalledWith("share-3", 30);
   });
 });

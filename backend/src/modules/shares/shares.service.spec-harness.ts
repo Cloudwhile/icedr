@@ -34,7 +34,11 @@ import {
 } from './share-rate-limit.repository';
 import { SharesRepository } from './shares.repository';
 import { SharesService } from './shares.service';
-import { resolveShareDownloadPolicy } from './share-download-policy';
+import {
+  isShareExpired,
+  resolveShareDownloadPolicy,
+  resolveShareExpiresAtMs,
+} from './share-download-policy';
 
 export const createDto = (): CreateShareDto => ({
   title: 'ICEDR Roadmap.docx',
@@ -129,6 +133,12 @@ export class SharesRepositorySpecDouble {
     members: ShareContentMemberSnapshot[] = [],
   ) {
     const token = `s_${Math.random().toString(36).slice(2, 14)}`;
+    const createdAt = new Date().toISOString();
+    const expiresAtMs = resolveShareExpiresAtMs({
+      createdAt,
+      expiresDays: dto.expiresDays,
+      policy: dto.policy,
+    });
     const share: StoredSpecShare = {
       token,
       url: `http://localhost:13000/share/s/${token}`,
@@ -143,11 +153,13 @@ export class SharesRepositorySpecDouble {
       allowDownload: dto.allowDownload,
       allowPreview: dto.allowPreview,
       expiresDays: dto.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
       remark: dto.remark,
       policy: dto.policy,
       downloadPolicy: resolveShareDownloadPolicy(dto.policy),
       scopeMode: dto.scopeMode,
-      createdAt: new Date().toISOString(),
+      createdAt,
       revokedAt: null,
     };
     this.shares.set(token, share);
@@ -192,13 +204,56 @@ export class SharesRepositorySpecDouble {
   revoke(token: string) {
     const share = this.shares.get(token);
     if (!share) return null;
-    const revoked = { ...share, revokedAt: new Date().toISOString() };
+    const revoked = {
+      ...share,
+      revokedAt: share.revokedAt ?? new Date().toISOString(),
+    };
     this.shares.set(token, revoked);
     return revoked;
   }
 
-  list() {
-    return [...this.shares.values()];
+  renew(
+    token: string,
+    input: { expiresDays: number; policy: ShareResponse['policy'] },
+  ) {
+    const share = this.shares.get(token);
+    if (!share) return null;
+    const expiresAtMs = resolveShareExpiresAtMs({
+      createdAt: share.createdAt,
+      expiresDays: input.expiresDays,
+      policy: input.policy,
+    });
+    const renewed: StoredSpecShare = {
+      ...share,
+      expiresDays: input.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
+      policy: input.policy,
+      downloadPolicy: resolveShareDownloadPolicy(input.policy),
+    };
+    this.shares.set(token, renewed);
+    return renewed;
+  }
+
+  list(workspaceId?: string, creatorUserId?: string) {
+    return [...this.shares.values()]
+      .filter(
+        (share) =>
+          (!workspaceId || share.workspaceId === workspaceId) &&
+          (!creatorUserId || share.creatorUserId === creatorUserId),
+      )
+      .map((share) => ({
+        ...share,
+        downloadCount: 0,
+        lastAccessAt: null,
+        riskLevel: 'normal' as const,
+        status: share.revokedAt
+          ? ('revoked' as const)
+          : isShareExpired(share)
+            ? ('expired' as const)
+            : ('active' as const),
+        visitCount: 0,
+      }));
   }
 
   recordAudit(
