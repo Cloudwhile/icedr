@@ -81,6 +81,27 @@ vi.mock("@/components/ui/app-pagination", () => ({
   AppPagination: () => null,
 }));
 
+vi.mock("@/components/ui/app-dialog-shell", () => ({
+  AppDialogBody: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AppDialogFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
+  AppDialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
+  AppDialogHeaderBadge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  AppDialogShell: ({
+    children,
+    open,
+  }: {
+    children: ReactNode;
+    open: boolean;
+  }) => (open ? <div role="dialog">{children}</div> : null),
+  AppDialogTitle: ({
+    children,
+    id,
+  }: {
+    children: ReactNode;
+    id?: string;
+  }) => <h2 id={id}>{children}</h2>,
+}));
+
 const data: AdminAuditEventsResponse = {
   facets: {
     actions: ["file.moved", "share.viewed"],
@@ -271,5 +292,107 @@ describe("AdminAuditPanel server-driven filtering", () => {
     ).toBeGreaterThan(0);
     expect(document.body.innerHTML).not.toContain(secret);
     expect(document.body.innerHTML).not.toContain("node-secret-id");
+  });
+
+  it("marks high-risk events and filters by riskLevel", () => {
+    const onFiltersChange = renderPanel(
+      { ...DEFAULT_ADMIN_AUDIT_FILTERS, offset: 50 },
+      vi.fn(),
+      {
+        ...data,
+        items: [
+          {
+            ...data.items[0],
+            action: "system.auth_policy_updated",
+            id: "risk-1",
+            resourceType: "system",
+            riskLevel: "high",
+          },
+        ],
+      },
+    );
+
+    expect(screen.getByText("audit.highRisk")).toBeInTheDocument();
+    expect(
+      screen.getByText("audit.highRiskRecordsValue:count=1"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "audit.riskLevel" }),
+      { target: { value: "high" } },
+    );
+    expect(onFiltersChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_ADMIN_AUDIT_FILTERS,
+      offset: 0,
+      riskLevel: "high",
+    });
+  });
+
+  it("opens single-event detail dialog with masked share reference and UA summary", () => {
+    const rawSecret = "shr_sensitive_token_9988";
+    renderPanel(DEFAULT_ADMIN_AUDIT_FILTERS, vi.fn(), {
+      ...data,
+      items: [
+        {
+          ...data.items[0],
+          action: "share.access_code_failed",
+          actor: "visitor",
+          actorDisplayName: null,
+          actorEmail: "guest@example.com",
+          id: "detail-1",
+          ipAddress: "198.51.100.22",
+          metadata: {
+            reason: "invalid_verification_code",
+            userAgent:
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/134.0.0.0",
+          },
+          resourceType: "share",
+          result: "failed",
+          riskLevel: "high",
+          shareToken: rawSecret,
+          target: rawSecret,
+        },
+      ],
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "audit.viewRowDetails:action=share.access_code_failed",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("detail-1")).toBeInTheDocument();
+    expect(
+      within(dialog).getAllByText(/invalid_verification_code/).length,
+    ).toBeGreaterThan(0);
+    expect(within(dialog).getByText(/Chrome \/ Windows/)).toBeInTheDocument();
+    expect(within(dialog).getByText("shr_••••9988")).toBeInTheDocument();
+    expect(dialog.innerHTML).not.toContain(rawSecret);
+  });
+
+  it("invokes onExport for CSV and JSON buttons", async () => {
+    const onExport = vi.fn();
+    render(
+      <AdminAuditPanel
+        data={data}
+        filters={DEFAULT_ADMIN_AUDIT_FILTERS}
+        onExport={onExport}
+        onFiltersChange={vi.fn()}
+        onRefresh={vi.fn()}
+        palette={palettes.light}
+        scope={{ kind: "all" }}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "audit.exportCsv" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "audit.exportJson" }));
+    });
+
+    expect(onExport).toHaveBeenNthCalledWith(1, "csv");
+    expect(onExport).toHaveBeenNthCalledWith(2, "json");
   });
 });

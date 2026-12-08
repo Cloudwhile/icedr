@@ -2,6 +2,8 @@ import { randomBytes } from 'crypto';
 
 export type AuditActor = 'workspace' | 'account' | 'visitor' | 'system';
 export type AuditResult = 'success' | 'failed';
+export type AuditRiskLevel = 'high' | 'normal';
+export type AuditExportFormat = 'csv' | 'json';
 export type AuditResourceType = 'file' | 'share' | 'transfer' | 'system';
 export type AuditSortBy = 'createdAt' | 'action' | 'actor';
 export type AuditSortDirection = 'asc' | 'desc';
@@ -26,6 +28,7 @@ export type AuditEventRecord = {
   ipAddress: string | null;
   resourceType: AuditResourceType;
   result: AuditResult;
+  riskLevel?: AuditRiskLevel;
 };
 
 export type AuditEventInput = {
@@ -46,6 +49,7 @@ export type AuditEventFilters = {
   actor?: AuditActor;
   action?: string;
   result?: AuditResult;
+  riskLevel?: AuditRiskLevel;
   resourceType?: AuditResourceType;
   ipAddress?: string;
   query?: string;
@@ -178,6 +182,8 @@ export function isAuthAuditAction(action: string) {
 }
 
 export function createAuditEvent(input: AuditEventInput): AuditEventRecord {
+  const metadata = input.metadata ?? {};
+  const result = resolveAuditResult(input.action, metadata);
   return {
     id: `audit_${randomBytes(12).toString('base64url')}`,
     action: input.action,
@@ -186,14 +192,15 @@ export function createAuditEvent(input: AuditEventInput): AuditEventRecord {
     workspaceId: input.workspaceId ?? null,
     shareToken: input.shareToken ?? null,
     nodeId: input.nodeId ?? null,
-    metadata: input.metadata ?? {},
+    metadata,
     createdAt: new Date().toISOString(),
     actorDisplayName: null,
     actorEmail: null,
     actorUserId: null,
     ipAddress: null,
     resourceType: resolveAuditResourceType(input.action),
-    result: resolveAuditResult(input.action, input.metadata ?? {}),
+    result,
+    riskLevel: resolveAuditRiskLevel(input.action, result, metadata),
   };
 }
 
@@ -225,6 +232,47 @@ export function resolveAuditResult(
   )
     ? 'failed'
     : 'success';
+}
+
+export function resolveAuditRiskLevel(
+  action: string,
+  result: AuditResult,
+  metadata: Record<string, unknown> = {},
+): AuditRiskLevel {
+  if (result === 'failed') return 'high';
+  if (metadata.riskLevel === 'high' || metadata.highRisk === true) {
+    return 'high';
+  }
+  if (
+    /(?:failed|failure|blocked|denied|rejected|locked|rate_limited|mismatch_detected|failure_detected)$/.test(
+      action,
+    )
+  ) {
+    return 'high';
+  }
+  if (
+    /(?:permanently_deleted|trash_cleaned|quota_updated|policy_updated)$/.test(
+      action,
+    )
+  ) {
+    return 'high';
+  }
+  if (
+    action === 'share.revoked' ||
+    action === 'share.batch_revoked' ||
+    action === 'auth.passkey_removed' ||
+    action === 'auth.recovery_code_used' ||
+    action === 'auth.password_reset_completed'
+  ) {
+    return 'high';
+  }
+  if (
+    action.startsWith('system.') &&
+    /(?:_updated|_created|_deleted|_activated)$/.test(action)
+  ) {
+    return 'high';
+  }
+  return 'normal';
 }
 
 export function normalizeAuditResultValue(value: string) {

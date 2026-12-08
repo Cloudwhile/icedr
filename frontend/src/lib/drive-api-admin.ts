@@ -1,7 +1,8 @@
-import { requestDriveApi } from "./drive-api-client";
+import { fetchDriveApiResponse, requestDriveApi } from "./drive-api-client";
 import type { AdminScope } from "@/features/admin/admin-scope";
 import type {
   AdminAuditEventsResponse,
+  AdminAuditExportFormat,
   AdminAuditFilters,
   AdminAuditRequestOptions,
   AdminHealthResponse,
@@ -49,18 +50,7 @@ export function fetchAdminAuditEvents(
   filters: AdminAuditFilters,
   options: AdminAuditRequestOptions = {},
 ) {
-  const query = createAdminScopeQuery(scope);
-
-  appendOptional(query, "actor", filters.actor);
-  appendOptional(query, "action", filters.action);
-  appendOptional(query, "result", filters.result);
-  appendOptional(query, "resourceType", filters.resourceType);
-  appendOptional(query, "ipAddress", filters.ipAddress);
-  appendOptional(query, "query", filters.query);
-  appendOptional(query, "createdFrom", filters.createdFrom);
-  appendOptional(query, "createdTo", filters.createdTo);
-  appendOptional(query, "sortBy", filters.sortBy);
-  appendOptional(query, "sortDirection", filters.sortDirection);
+  const query = createAdminAuditFilterQuery(scope, filters);
   query.set("limit", String(filters.limit));
   query.set("offset", String(filters.offset));
 
@@ -68,6 +58,60 @@ export function fetchAdminAuditEvents(
     `/audit/events?${query.toString()}`,
     { signal: options.signal },
   );
+}
+
+export async function downloadAdminAuditExport(
+  scope: AdminScope,
+  filters: AdminAuditFilters,
+  format: AdminAuditExportFormat,
+) {
+  const query = createAdminAuditFilterQuery(scope, filters);
+  query.set("format", format);
+  const response = await fetchDriveApiResponse(
+    `/audit/events/export?${query.toString()}`,
+    { method: "GET" },
+  );
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filenameMatch = /filename="([^"]+)"/i.exec(disposition);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const filename =
+    filenameMatch?.[1] || `icedr-audit-${dateStamp}.${format}`;
+  if (typeof window !== "undefined" && typeof URL.createObjectURL === "function") {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.rel = "noopener";
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+  }
+  return { filename };
+}
+
+function createAdminAuditFilterQuery(
+  scope: AdminScope,
+  filters: AdminAuditFilters,
+) {
+  const query = createAdminScopeQuery(scope);
+  appendOptional(query, "actor", filters.actor);
+  appendOptional(query, "action", filters.action);
+  appendOptional(query, "result", filters.result);
+  appendOptional(query, "riskLevel", filters.riskLevel);
+  appendOptional(query, "resourceType", filters.resourceType);
+  appendOptional(query, "ipAddress", filters.ipAddress);
+  appendOptional(query, "query", filters.query);
+  appendOptional(query, "createdFrom", filters.createdFrom);
+  appendOptional(query, "createdTo", filters.createdTo);
+  appendOptional(query, "sortBy", filters.sortBy);
+  appendOptional(query, "sortDirection", filters.sortDirection);
+  return query;
 }
 
 function createAdminScopeQuery(scope: AdminScope) {
