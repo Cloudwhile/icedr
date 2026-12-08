@@ -96,6 +96,30 @@ export class SharePolicyDto {
   @IsString()
   @IsOptional()
   rateLimitProfile = '';
+
+  @IsString()
+  @IsOptional()
+  expiresAt?: string | null;
+
+  @IsString()
+  @IsOptional()
+  renewedAt?: string | null;
+}
+
+export class RenewShareDto {
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  @Type(() => Number)
+  extendDays!: number;
+}
+
+export class BatchRevokeSharesDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  tokens!: string[];
 }
 
 export class ShareSelectionDto {
@@ -211,6 +235,7 @@ export type ShareResponse = {
   allowDownload: boolean;
   allowPreview: boolean;
   expiresDays: number;
+  expiresAt?: string | null;
   remark: string;
   policy: SharePolicyDto;
   downloadPolicy: ShareDownloadPolicy;

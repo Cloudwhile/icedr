@@ -129,6 +129,7 @@ export const auditedActivityActions = [
   'file.folder_storage_mount_updated',
   'share.created',
   'share.viewed',
+  'share.renewed',
   'share.revoked',
   'share.access_code_sent',
   'share.access_code_failed',

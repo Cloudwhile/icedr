@@ -6,6 +6,7 @@ import {
   Head,
   Header,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -31,7 +32,12 @@ import {
   SendShareEmailCodeDto,
   VerifyShareEmailCodeDto,
 } from './share-access.dto';
-import { CreateShareDownloadIntentDto, CreateShareDto } from './shares.dto';
+import {
+  BatchRevokeSharesDto,
+  CreateShareDownloadIntentDto,
+  CreateShareDto,
+  RenewShareDto,
+} from './shares.dto';
 import { SharesService } from './shares.service';
 
 @ApiTags('shares')
@@ -67,16 +73,85 @@ export class SharesController {
   async listShares(
     @Query('workspaceId') workspaceId?: string,
     @Headers('authorization') authorization?: string,
+    @Query()
+    query: {
+      createdFrom?: string;
+      createdTo?: string;
+      owner?: string;
+      scope?: 'all' | 'mine' | 'workspace';
+      status?: 'active' | 'exhausted' | 'expired' | 'expiring' | 'revoked';
+    } = {},
   ) {
     const session = await this.adminGuard.requirePermission(
       authorization,
       'share',
       'read',
     );
-    return this.sharesService.listShares(workspaceId, {
+    const access = {
       actorRole: session.user.role,
       actorUserId: session.user.id,
+    };
+    const hasFilters = Boolean(
+      query.scope ||
+      query.status ||
+      query.owner ||
+      query.createdFrom ||
+      query.createdTo,
+    );
+    if (!hasFilters) {
+      return this.sharesService.listShares(workspaceId, access);
+    }
+    return this.sharesService.listShares(workspaceId, access, {
+      createdFrom: query.createdFrom,
+      createdTo: query.createdTo,
+      owner: query.owner,
+      scope: query.scope,
+      status: query.status,
     });
+  }
+
+  @Post('batch-revoke')
+  async batchRevokeShares(
+    @Body() dto: BatchRevokeSharesDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'share',
+      'write',
+    );
+    return this.sharesService.batchRevokeShares(
+      dto.tokens,
+      createRequestAuditMetadata(session, request),
+      {
+        actorRole: session.user.role,
+        actorUserId: session.user.id,
+      },
+    );
+  }
+
+  @Patch(':token/renew')
+  async renewShare(
+    @Param('token') token: string,
+    @Body() dto: RenewShareDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'share',
+      'write',
+    );
+    return this.sharesService.renewShare(
+      token,
+      dto.extendDays,
+      createRequestAuditMetadata(session, request),
+      {
+        actorRole: session.user.role,
+        actorUserId: session.user.id,
+      },
+    );
   }
 
   @Get(':token/management')

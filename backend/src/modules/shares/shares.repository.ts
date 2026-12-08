@@ -22,6 +22,7 @@ import {
 import {
   isShareExpired,
   resolveShareDownloadPolicy,
+  resolveShareExpiresAtMs,
   type ShareDownloadPolicyDecision,
 } from './share-download-policy';
 import {
@@ -69,6 +70,7 @@ export type ShareManagementResponse = ShareResponse & {
 export type ShareAuditAction =
   | 'share.created'
   | 'share.viewed'
+  | 'share.renewed'
   | 'share.revoked'
   | 'share.download_intent_created'
   | 'share.download_started'
@@ -225,6 +227,24 @@ export class SharesRepository {
       data: { revokedAt: existing.revokedAt ?? new Date() },
     });
 
+    return this.mapRow(row);
+  }
+
+  async renew(
+    token: string,
+    input: { expiresDays: number; policy: ShareResponse['policy'] },
+  ): Promise<StoredShare | null> {
+    const existing = await this.prisma.shareLink.findUnique({
+      where: { token },
+    });
+    if (!existing) return null;
+    const row = await this.prisma.shareLink.update({
+      where: { token },
+      data: {
+        expiresDays: input.expiresDays,
+        policySnapshot: this.toPolicyJson(input.policy),
+      },
+    });
     return this.mapRow(row);
   }
 
@@ -720,6 +740,11 @@ export class SharesRepository {
 
   private mapRow(row: ShareLink): StoredShare {
     const policy = this.parsePolicy(row.policySnapshot);
+    const expiresAtMs = resolveShareExpiresAtMs({
+      createdAt: row.createdAt,
+      expiresDays: row.expiresDays,
+      policy,
+    });
     return {
       token: row.token,
       url: this.buildShareUrl(row.token),
@@ -734,6 +759,8 @@ export class SharesRepository {
       allowDownload: row.allowDownload,
       allowPreview: row.allowPreview,
       expiresDays: row.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
       remark: row.remark ?? '',
       policy,
       downloadPolicy: resolveShareDownloadPolicy(policy),
@@ -1072,11 +1099,17 @@ export class SharesRepository {
         : {}),
       downloadLimit: policy.downloadLimit,
       emailAllowlist: [...(policy.emailAllowlist ?? [])],
+      ...(policy.expiresAt !== undefined
+        ? { expiresAt: policy.expiresAt }
+        : {}),
       expiresUnit: policy.expiresUnit,
       expiresValue: policy.expiresValue,
       maxDownloads: policy.maxDownloads ?? 0,
       maxViews: policy.maxViews ?? 0,
       rateLimitProfile: policy.rateLimitProfile ?? '',
+      ...(policy.renewedAt !== undefined
+        ? { renewedAt: policy.renewedAt }
+        : {}),
       speedUnit: policy.speedUnit,
       speedValue: policy.speedValue,
       waitUnit: policy.waitUnit,

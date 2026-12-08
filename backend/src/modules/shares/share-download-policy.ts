@@ -120,16 +120,22 @@ export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
 
   let expiredByPolicy = false;
   const createdAtMs = new Date(share.createdAt).getTime();
+  const renewedAtMs = share.policy?.renewedAt
+    ? Date.parse(share.policy.renewedAt)
+    : Number.NaN;
+  const policyAnchorMs = Number.isFinite(renewedAtMs)
+    ? renewedAtMs
+    : createdAtMs;
   if (!workspaceSettings.allowPermanent && share.expiresDays === 0) {
     expiredByPolicy = true;
   } else if (
     share.expiresDays > 0 &&
     workspaceSettings.maxExpiresDays > 0 &&
-    Number.isFinite(createdAtMs)
+    Number.isFinite(policyAnchorMs)
   ) {
     const shareExpiresAtMs = resolveShareExpiresAtMs(share);
     const policyMaxExpiresAtMs =
-      createdAtMs + workspaceSettings.maxExpiresDays * 86_400_000;
+      policyAnchorMs + workspaceSettings.maxExpiresDays * 86_400_000;
     const effectiveExpiresAtMs =
       shareExpiresAtMs !== null
         ? Math.min(shareExpiresAtMs, policyMaxExpiresAtMs)
@@ -365,12 +371,22 @@ export function assertValidShareAccessPolicy(
 
 export function resolveShareExpiresAtMs(share: {
   createdAt: Date | string;
+  expiresAt?: string | null;
   expiresDays: number;
-  policy?: Partial<Pick<SharePolicyDto, 'expiresUnit' | 'expiresValue'>> | null;
+  policy?: Partial<
+    Pick<SharePolicyDto, 'expiresAt' | 'expiresUnit' | 'expiresValue'>
+  > | null;
 }): number | null {
   const expiresDays = Math.trunc(Number(share.expiresDays));
   if (!Number.isFinite(expiresDays) || expiresDays <= 0) {
     return null;
+  }
+  const explicitIso = share.expiresAt ?? share.policy?.expiresAt ?? null;
+  if (typeof explicitIso === 'string' && explicitIso.trim()) {
+    const explicitMs = Date.parse(explicitIso);
+    if (Number.isFinite(explicitMs)) {
+      return explicitMs;
+    }
   }
   const createdAtMs =
     share.createdAt instanceof Date
