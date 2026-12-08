@@ -7,8 +7,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import type { FileTag } from '../../generated/prisma/client';
+import { Prisma, type FileTag } from '../../generated/prisma/client';
+import { retryPrismaSerializableTransaction } from '../../common/database/serializable-transaction-retry';
 import { getFileNameConflictKey } from '../../common/security/file-name-policy';
+import { isSqliteBusyPrismaError } from './file-node-versions.repository';
 import type { FileNodeResponse, FileNodeSpaceScope } from './file-nodes.dto';
 import { FileNodesRepository } from './file-nodes.repository';
 import { FileNodesService } from './file-nodes.service';
@@ -220,7 +222,14 @@ export class FileTagsService {
     access: TagAccessOptions = {},
   ): Promise<{ deleted: true; id: string }> {
     const existing = await this.requireAccessibleTag(tagId, access);
-    await this.prisma.$transaction(async (tx) => {
+    await this.runSerializableTagTransaction(async (tx) => {
+      await this.lockFileTagRowsIfSupported(tx, [existing.id]);
+      const current = await tx.fileTag.findUnique({
+        where: { id: existing.id },
+      });
+      if (!current) {
+        throw new NotFoundException('File tag not found');
+      }
       await tx.fileNodeTag.deleteMany({ where: { tagId: existing.id } });
       await tx.fileTag.delete({ where: { id: existing.id } });
     });
@@ -269,8 +278,22 @@ export class FileTagsService {
       );
     }
 
-    const { movedCount, updatedTarget } = await this.prisma.$transaction(
-      async (tx) => {
+    const { movedCount, updatedTarget } =
+      await this.runSerializableTagTransaction(async (tx) => {
+        const locked = await this.lockFileTagRowsIfSupported(tx, [
+          source.id,
+          target.id,
+        ]);
+        if (!locked) {
+          throw new NotFoundException('File tag not found');
+        }
+        const [lockedSource, lockedTarget] = await Promise.all([
+          tx.fileTag.findUnique({ where: { id: source.id } }),
+          tx.fileTag.findUnique({ where: { id: target.id } }),
+        ]);
+        if (!lockedSource || !lockedTarget) {
+          throw new NotFoundException('File tag not found');
+        }
         const [sourceLinks, targetLinks] = await Promise.all([
           tx.fileNodeTag.findMany({
             where: { tagId: source.id },
@@ -304,8 +327,7 @@ export class FileTagsService {
           movedCount: nodesToInsert.length,
           updatedTarget: touched,
         };
-      },
-    );
+      });
 
     await this.fileNodesRepository.recordAudit(
       'file.tag_merged',
@@ -358,36 +380,66 @@ export class FileTagsService {
 
     const ownerScopeKey =
       node.spaceScope === 'personal' ? (node.ownerUserId ?? '') : '';
-    const matchingTags =
-      uniqueTagIds.length > 0
-        ? await this.prisma.fileTag.findMany({
-            where: {
-              id: { in: uniqueTagIds },
-              workspaceId: node.workspaceId,
-              spaceScope: node.spaceScope,
-              ownerScopeKey,
-            },
-            orderBy: [{ nameKey: 'asc' }],
-          })
-        : [];
 
-    if (matchingTags.length !== uniqueTagIds.length) {
-      throw new BadRequestException(
-        'One or more tags do not belong to this file scope',
-      );
-    }
+    const matchingTags = await this.runSerializableTagTransaction(
+      async (tx) => {
+        const nodeLocked = await this.lockNodeRowIfSupported(tx, node.id);
+        if (!nodeLocked) {
+          throw new NotFoundException('File node not found');
+        }
+        if (typeof tx.fileNode?.findUnique === 'function') {
+          const freshNode = await tx.fileNode.findUnique({
+            where: { id: node.id },
+            select: { archivedAt: true, id: true },
+          });
+          if (!freshNode) {
+            throw new NotFoundException('File node not found');
+          }
+          if (freshNode.archivedAt) {
+            throw new ForbiddenException('File node is archived');
+          }
+        }
+        if (uniqueTagIds.length > 0) {
+          const tagsLocked = await this.lockFileTagRowsIfSupported(
+            tx,
+            uniqueTagIds,
+          );
+          if (!tagsLocked) {
+            throw new BadRequestException(
+              'One or more tags do not belong to this file scope',
+            );
+          }
+        }
+        const verifiedTags =
+          uniqueTagIds.length > 0
+            ? await tx.fileTag.findMany({
+                where: {
+                  id: { in: uniqueTagIds },
+                  workspaceId: node.workspaceId,
+                  spaceScope: node.spaceScope,
+                  ownerScopeKey,
+                },
+                orderBy: [{ nameKey: 'asc' }],
+              })
+            : [];
+        if (verifiedTags.length !== uniqueTagIds.length) {
+          throw new BadRequestException(
+            'One or more tags do not belong to this file scope',
+          );
+        }
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.fileNodeTag.deleteMany({ where: { nodeId: node.id } });
-      if (uniqueTagIds.length > 0) {
-        await tx.fileNodeTag.createMany({
-          data: uniqueTagIds.map((tagId) => ({
-            nodeId: node.id,
-            tagId,
-          })),
-        });
-      }
-    });
+        await tx.fileNodeTag.deleteMany({ where: { nodeId: node.id } });
+        if (uniqueTagIds.length > 0) {
+          await tx.fileNodeTag.createMany({
+            data: uniqueTagIds.map((tagId) => ({
+              nodeId: node.id,
+              tagId,
+            })),
+          });
+        }
+        return verifiedTags;
+      },
+    );
 
     await this.fileNodesRepository.recordAudit('file.tags_updated', node.id, {
       metadata: {
@@ -406,11 +458,7 @@ export class FileTagsService {
     });
     return {
       ...refreshed,
-      tags: matchingTags.map((tag) => ({
-        id: tag.id,
-        name: tag.name,
-        color: normalizeFileTagColor(tag.color),
-      })),
+      tags: refreshed.tags ?? [],
     };
   }
 
@@ -555,6 +603,71 @@ export class FileTagsService {
     if (!workspace) {
       throw new NotFoundException('Workspace not found');
     }
+  }
+
+  private async runSerializableTagTransaction<T>(
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const isSqlite =
+      typeof this.prisma.isSqlite === 'function' && this.prisma.isSqlite();
+    return retryPrismaSerializableTransaction(
+      () =>
+        this.prisma.$transaction(operation, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        }),
+      {
+        isRetryableError: (error) => isSqlite && isSqliteBusyPrismaError(error),
+      },
+    );
+  }
+
+  private async lockNodeRowIfSupported(
+    tx: Prisma.TransactionClient,
+    nodeId: string,
+  ): Promise<boolean> {
+    const isSqlite =
+      typeof this.prisma.isSqlite === 'function' && this.prisma.isSqlite();
+    if (isSqlite) {
+      if (typeof tx.$executeRaw !== 'function') return true;
+      const locked = await tx.$executeRaw(Prisma.sql`
+        UPDATE file_nodes SET id = id
+        WHERE id = ${nodeId}
+      `);
+      return locked === 1;
+    }
+    if (typeof tx.$queryRaw !== 'function') return true;
+    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM file_nodes
+      WHERE id = ${nodeId}
+      FOR UPDATE
+    `);
+    return locked.length === 1;
+  }
+
+  private async lockFileTagRowsIfSupported(
+    tx: Prisma.TransactionClient,
+    tagIds: string[],
+  ): Promise<boolean> {
+    const orderedIds = [...new Set(tagIds)].sort();
+    if (orderedIds.length === 0) return true;
+    const isSqlite =
+      typeof this.prisma.isSqlite === 'function' && this.prisma.isSqlite();
+    if (isSqlite) {
+      if (typeof tx.$executeRaw !== 'function') return true;
+      const locked = await tx.$executeRaw(Prisma.sql`
+        UPDATE file_tags SET id = id
+        WHERE id IN (${Prisma.join(orderedIds)})
+      `);
+      return locked === orderedIds.length;
+    }
+    if (typeof tx.$queryRaw !== 'function') return true;
+    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM file_tags
+      WHERE id IN (${Prisma.join(orderedIds)})
+      ORDER BY id
+      FOR UPDATE
+    `);
+    return locked.length === orderedIds.length;
   }
 
   private async executeTagWrite<T>(write: () => Promise<T>): Promise<T> {

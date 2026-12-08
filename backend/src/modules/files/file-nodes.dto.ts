@@ -340,6 +340,13 @@ export class ListFileNodesQueryDto {
   @IsString()
   @IsOptional()
   tagId?: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  @IsOptional()
+  tagged?: boolean;
 }
 
 export class SearchFileNodesQueryDto {
@@ -374,6 +381,13 @@ export class SearchFileNodesQueryDto {
   @IsString()
   @IsOptional()
   tagId?: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  @IsOptional()
+  tagged?: boolean;
 
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,

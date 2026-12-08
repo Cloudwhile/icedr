@@ -324,6 +324,7 @@ function createFileTagsHarness() {
           .filter((entry) => entry.nodeId === id)
           .map((entry) => tags.get(entry.tagId))
           .filter((tag): tag is FileTag => Boolean(tag))
+          .sort((left, right) => left.nameKey.localeCompare(right.nameKey))
           .map((tag) => ({
             color: tag.color as 'blue',
             id: tag.id,
@@ -358,8 +359,11 @@ function createFileTagsHarness() {
 
   return {
     audits,
-    nodes,
+    fileNodeTagModel,
+    fileTagModel,
     getNodeTags: () => nodeTags,
+    nodes,
+    prisma,
     service,
   };
 }
@@ -568,6 +572,191 @@ describe('FileTagsService', () => {
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('replaces node tags sequentially [A] -> [B] -> [] and returns refreshed.tags accurately', async () => {
+    const { getNodeTags, service } = createFileTagsHarness();
+    const tagA = await service.createTag({
+      color: 'blue',
+      name: 'Alpha',
+      workspaceId: 'workspace-default',
+    });
+    const tagB = await service.createTag({
+      color: 'green',
+      name: 'Beta',
+      workspaceId: 'workspace-default',
+    });
+
+    const stepA = await service.updateNodeTags('doc-1', { tagIds: [tagA.id] });
+    expect(stepA.tags?.map((t) => t.id)).toEqual([tagA.id]);
+    expect(
+      getNodeTags()
+        .filter((link) => link.nodeId === 'doc-1')
+        .map((link) => link.tagId),
+    ).toEqual([tagA.id]);
+
+    const stepB = await service.updateNodeTags('doc-1', { tagIds: [tagB.id] });
+    expect(stepB.tags?.map((t) => t.id)).toEqual([tagB.id]);
+    expect(
+      getNodeTags()
+        .filter((link) => link.nodeId === 'doc-1')
+        .map((link) => link.tagId),
+    ).toEqual([tagB.id]);
+
+    const stepEmpty = await service.updateNodeTags('doc-1', { tagIds: [] });
+    expect(stepEmpty.tags).toEqual([]);
+    expect(
+      getNodeTags().filter((link) => link.nodeId === 'doc-1'),
+    ).toHaveLength(0);
+  });
+
+  it('acquires FOR UPDATE locks on file_nodes and file_tags and rejects concurrent assignment of a merged source tag', async () => {
+    const { fileNodeTagModel, fileTagModel, getNodeTags, prisma, service } =
+      createFileTagsHarness();
+    const sourceTag = await service.createTag({
+      color: 'slate',
+      name: 'Legacy',
+      workspaceId: 'workspace-default',
+    });
+    const targetTag = await service.createTag({
+      color: 'green',
+      name: 'Current',
+      workspaceId: 'workspace-default',
+    });
+
+    const lockQueries: string[] = [];
+    const queryRaw = jest.fn(
+      (sql: { strings?: readonly string[]; values?: readonly unknown[] }) => {
+        const text = (sql.strings ?? []).join('?');
+        lockQueries.push(text);
+        if (text.includes('FROM file_nodes')) {
+          return Promise.resolve([{ id: 'doc-1' }]);
+        }
+        if (text.includes('FROM file_tags')) {
+          // Return matching existing tag IDs from the live store
+          const requestedIds = Array.isArray(sql.values?.[0])
+            ? (sql.values?.[0] as string[])
+            : (sql.values ?? []).filter(
+                (val): val is string => typeof val === 'string',
+              );
+          return Promise.all(
+            requestedIds.map((id) =>
+              fileTagModel.findUnique({ where: { id } }),
+            ),
+          ).then((found) =>
+            found
+              .filter((item): item is FileTag => Boolean(item))
+              .map((item) => ({ id: item.id })),
+          );
+        }
+        return Promise.resolve([]);
+      },
+    );
+
+    // Serialize transactions through a promise queue so locking order simulates PostgreSQL row locks
+    let txQueue = Promise.resolve();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      <T>(callback: (tx: unknown) => Promise<T>) => {
+        const run = txQueue.then(() =>
+          callback({
+            $queryRaw: queryRaw,
+            fileNodeTag: fileNodeTagModel,
+            fileTag: fileTagModel,
+          }),
+        );
+        txQueue = run.then(
+          () => undefined,
+          () => undefined,
+        );
+        return run;
+      },
+    );
+
+    // Ordering A: updateNodeTags enters $transaction first (1 pre-tx await) while mergeTag enters second (2 pre-tx awaits) -> both succeed AND doc-1's tag is migrated to targetTag without being lost!
+    const [mergeFirstPair, assignFirstPair] = await Promise.allSettled([
+      service.mergeTag(sourceTag.id, { targetTagId: targetTag.id }),
+      service.updateNodeTags('doc-1', { tagIds: [sourceTag.id] }),
+    ]);
+    expect(mergeFirstPair.status).toBe('fulfilled');
+    expect(assignFirstPair.status).toBe('fulfilled');
+    expect(
+      getNodeTags()
+        .filter((link) => link.nodeId === 'doc-1')
+        .map((link) => link.tagId),
+    ).toEqual([targetTag.id]);
+    expect(lockQueries.some((q) => q.includes('FOR UPDATE'))).toBe(true);
+
+    // Ordering B: mergeTag acquires the transaction lock right after updateNodeTags read getFileNode -> updateNodeTags re-verifies inside the locked tx and cleanly rejects with BadRequestException!
+    const secondSource = await service.createTag({
+      color: 'red',
+      name: 'Obsolete',
+      workspaceId: 'workspace-default',
+    });
+    let releaseMergeHold!: () => void;
+    const mergeHold = new Promise<void>((resolve) => {
+      releaseMergeHold = resolve;
+    });
+    let notifyMergeInTx!: () => void;
+    const mergeInTx = new Promise<void>((resolve) => {
+      notifyMergeInTx = resolve;
+    });
+    let pauseFirstTx = true;
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      <T>(callback: (tx: unknown) => Promise<T>) => {
+        const run = txQueue.then(async () => {
+          if (pauseFirstTx) {
+            pauseFirstTx = false;
+            notifyMergeInTx();
+            await mergeHold;
+          }
+          return callback({
+            $queryRaw: queryRaw,
+            fileNodeTag: fileNodeTagModel,
+            fileTag: fileTagModel,
+          });
+        });
+        txQueue = run.then(
+          () => undefined,
+          () => undefined,
+        );
+        return run;
+      },
+    );
+
+    const mergePromise = service.mergeTag(secondSource.id, {
+      targetTagId: targetTag.id,
+    });
+    await mergeInTx;
+    const assignAfterMergePromise = service.updateNodeTags('doc-1', {
+      tagIds: [secondSource.id],
+    });
+    releaseMergeHold();
+
+    const [mergeSecondResult, assignSecondResult] = await Promise.allSettled([
+      mergePromise,
+      assignAfterMergePromise,
+    ]);
+    expect(mergeSecondResult.status).toBe('fulfilled');
+    expect(assignSecondResult.status).toBe('rejected');
+    expect((assignSecondResult as PromiseRejectedResult).reason).toBeInstanceOf(
+      BadRequestException,
+    );
+
+    // Case C: two concurrent tag replacements on doc-1 serialize cleanly without interleaving into [targetTag, extraTag]
+    const extraTag = await service.createTag({
+      color: 'amber',
+      name: 'Extra',
+      workspaceId: 'workspace-default',
+    });
+    await Promise.all([
+      service.updateNodeTags('doc-1', { tagIds: [targetTag.id] }),
+      service.updateNodeTags('doc-1', { tagIds: [extraTag.id] }),
+    ]);
+    expect(
+      getNodeTags()
+        .filter((link) => link.nodeId === 'doc-1')
+        .map((link) => link.tagId),
+    ).toEqual([extraTag.id]);
+  });
 });
 
 describe('FileNodesRepository tag filtering and hydration', () => {
@@ -658,5 +847,16 @@ describe('FileNodesRepository tag filtering and hydration', () => {
     expect(searched.items[0]?.tags).toEqual([
       { color: 'green', id: 'tag-1', name: 'Approved' },
     ]);
+
+    await repository.search({
+      spaceScope: 'workspace',
+      tagged: true,
+      workspaceId: 'workspace-default',
+    });
+    expect(countNodes.mock.calls[1]?.[0]).toMatchObject({
+      where: {
+        nodeTags: { some: {} },
+      },
+    });
   });
 });

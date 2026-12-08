@@ -109,7 +109,7 @@ export class FileNodesRepository {
     workspaceId?: string,
     parentNodeId?: string | null,
     state: FileNodeListState = 'active',
-    filter: FileNodeSpaceFilter & { tagId?: string } = {},
+    filter: FileNodeSpaceFilter & { tagId?: string; tagged?: boolean } = {},
   ) {
     const tagId = filter.tagId?.trim() || undefined;
     const rows = await this.prisma.fileNode.findMany({
@@ -122,7 +122,13 @@ export class FileNodesRepository {
         ...(parentNodeId !== undefined ? { parentNodeId } : {}),
         ...(state === 'active' ? { archivedAt: null } : {}),
         ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
-        ...(tagId ? { nodeTags: { some: { tagId } } } : {}),
+        ...(tagId
+          ? { nodeTags: { some: { tagId } } }
+          : filter.tagged === true
+            ? { nodeTags: { some: {} } }
+            : filter.tagged === false
+              ? { nodeTags: { none: {} } }
+              : {}),
       },
       orderBy: [{ parentNodeId: 'asc' }, { name: 'asc' }],
     });
@@ -829,7 +835,13 @@ export class FileNodesRepository {
       ...(state === 'active' ? { archivedAt: null } : {}),
       ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
       ...(input.starred !== undefined ? { starred: input.starred } : {}),
-      ...(tagId ? { nodeTags: { some: { tagId } } } : {}),
+      ...(tagId
+        ? { nodeTags: { some: { tagId } } }
+        : input.tagged === true
+          ? { nodeTags: { some: {} } }
+          : input.tagged === false
+            ? { nodeTags: { none: {} } }
+            : {}),
       ...(input.type && input.type !== 'other' ? { kind: input.type } : {}),
       ...(createdFrom || createdTo
         ? {
