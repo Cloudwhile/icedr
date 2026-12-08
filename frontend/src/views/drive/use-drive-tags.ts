@@ -380,6 +380,7 @@ export function useDriveTags({
     handleMergeTag,
     handleUpdateItemTags,
     handleUpdateTag,
+    loadedTagsScopeKey: tagState.scopeKey,
     refreshFileTags,
     setActiveTagId,
     setTagManageOpen,

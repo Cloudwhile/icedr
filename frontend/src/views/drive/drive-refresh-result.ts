@@ -4,6 +4,7 @@ export const driveRefreshTargets = [
   "shareSettings",
   "transfers",
   "storage",
+  "tags",
 ] as const;
 
 export type DriveRefreshTarget = (typeof driveRefreshTargets)[number];

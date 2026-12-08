@@ -144,9 +144,10 @@ export function DriveWorkbench({
     (
       targetWorkspaceId?: string | null,
       targetSpaceScope?: DriveSpaceScope,
-      options?: { throwOnError?: boolean },
+      options?: { dedupeInFlight?: boolean; throwOnError?: boolean },
     ) => Promise<unknown>
   >(() => Promise.resolve([]));
+  const fileTagsLoadedContextRef = useRef("");
   const workspaceIdRef = useRef<string | null>(null);
   const spaceScopeRef = useRef<DriveSpaceScope>("workspace");
   const registeredSharesRef = useRef<RegisteredShare[]>([]);
@@ -398,6 +399,7 @@ export function DriveWorkbench({
   const refreshDriveItems = useCallback(async (
     targetWorkspaceId = workspaceIdRef.current,
     targetSpaceScope = spaceScopeRef.current,
+    options?: { skipTagsRefresh?: boolean },
   ) => {
     if (!targetWorkspaceId) return driveRefreshSkipped("files");
     const targetContext = `${targetWorkspaceId}:${targetSpaceScope}`;
@@ -411,12 +413,15 @@ export function DriveWorkbench({
       workspaceId: targetWorkspaceId,
       spaceScope: targetSpaceScope,
       state: "archived"
-    }), refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope, { throwOnError: true })]), ([activeNodes, archivedNodes]) => {
+    })]), ([activeNodes, archivedNodes]) => {
       const latestShares = registeredSharesRef.current;
       setDriveItems(withShareFlags(activeNodes.map(mapFileNodeToDriveItem), latestShares));
       setArchivedItems(withShareFlags(archivedNodes.map(mapFileNodeToDriveItem), latestShares));
       driveItemsContextRef.current = targetContext;
       setFilesError(null);
+      if (stale && !options?.skipTagsRefresh) {
+        void refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope);
+      }
       if (stale && serverSearchActiveRef.current) {
         retrySearchRef.current();
       }
@@ -510,6 +515,7 @@ export function DriveWorkbench({
     handleMergeTag,
     handleUpdateItemTags,
     handleUpdateTag,
+    loadedTagsScopeKey,
     refreshFileTags,
     setTagManageOpen,
     tagManageOpen,
@@ -529,6 +535,9 @@ export function DriveWorkbench({
   useEffect(() => {
     refreshFileTagsRef.current = refreshFileTags;
   }, [refreshFileTags]);
+  useEffect(() => {
+    fileTagsLoadedContextRef.current = loadedTagsScopeKey;
+  }, [loadedTagsScopeKey]);
   const {
     cancelUploadTransfer,
     cancelUploadConflictDiscard,
@@ -630,14 +639,36 @@ export function DriveWorkbench({
     setFocusedItemId, setRenamingItemId, setSelected, showFeedback, showStorageInsufficient,
     spaceScope, startUploadFile, uploadActor, workspaceId,
   });
+  const refreshTags = useCallback(async (
+    targetWorkspaceId = workspaceIdRef.current,
+    targetSpaceScope = spaceScopeRef.current,
+  ) => {
+    if (!targetWorkspaceId) return driveRefreshSkipped("tags");
+    const targetContext = `${targetWorkspaceId}:${targetSpaceScope}`;
+    const stale = fileTagsLoadedContextRef.current === targetContext;
+    try {
+      await refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope, {
+        throwOnError: true,
+      });
+      fileTagsLoadedContextRef.current = targetContext;
+      return driveRefreshSucceeded("tags");
+    } catch (error) {
+      return driveRefreshFailed(
+        "tags",
+        getApiFeedback(error, "errors.unknown"),
+        stale,
+      );
+    }
+  }, [getApiFeedback]);
   const handleWorkspaceRefreshComplete = useDriveRefreshFeedback(locale);
   const refreshTasks = useMemo(() => ({
-    files: () => refreshDriveItems(),
+    files: () => refreshDriveItems(undefined, undefined, { skipTagsRefresh: true }),
     shares: () => refreshShares(),
     shareSettings: () => refreshShareSettings(),
     storage: () => refreshStorageUsage(),
+    tags: () => refreshTags(),
     transfers: () => refreshTransfers(),
-  }), [refreshDriveItems, refreshShareSettings, refreshShares, refreshStorageUsage, refreshTransfers]);
+  }), [refreshDriveItems, refreshShareSettings, refreshShares, refreshStorageUsage, refreshTags, refreshTransfers]);
   const {
     lastSummary: workspaceRefreshSummary,
     refreshing: workspaceRefreshing,
