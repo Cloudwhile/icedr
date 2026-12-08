@@ -154,6 +154,71 @@ PUBLIC_SHARE_BASE_URL=https://drive.example.net/share/s
 
 删除容器不会删除绑定到宿主机的 `/opt/icedr/data`，但执行前仍应确认备份。
 
+## 本地构建镜像与镜像源配置
+
+需要基于源码自行构建镜像时，在仓库根目录执行：
+
+```bash
+pnpm docker:build
+```
+
+该命令等价于 `docker compose -f deploy/docker-compose.yml build`。
+
+### 可选镜像源构建参数
+
+本地构建期间，`deploy/Dockerfile` 需要访问 Alpine 软件源（`dl-cdn.alpinelinux.org`）与 npm Registry（`registry.npmjs.org`，含 Corepack 下载 `pnpm@10.18.1`）。当默认源访问缓慢或受限时，可通过构建参数按需替换镜像源，无需修改 `Dockerfile`：
+
+| Dockerfile `ARG` | `deploy/docker-compose.yml` 变量 | 用途 | 示例值 |
+| --- | --- | --- | --- |
+| `ALPINE_MIRROR` | `ICEDR_DOCKER_ALPINE_MIRROR` | 替换 `/etc/apk/repositories` 中的 `https://dl-cdn.alpinelinux.org/alpine` 完整前缀 | `https://mirrors.aliyun.com/alpine` |
+| `NPM_REGISTRY` | `ICEDR_DOCKER_NPM_REGISTRY` | 指定 `pnpm install` 使用的 npm 源 | `https://registry.npmmirror.com` |
+| `COREPACK_NPM_REGISTRY` | `ICEDR_DOCKER_COREPACK_NPM_REGISTRY` | 指定 Corepack 下载 `pnpm` 时使用的源（未设置时自动回退到 `NPM_REGISTRY`） | `https://registry.npmmirror.com` |
+
+使用 `docker compose` 构建时通过环境变量传入：
+
+```bash
+ICEDR_DOCKER_ALPINE_MIRROR=https://mirrors.aliyun.com/alpine \
+ICEDR_DOCKER_NPM_REGISTRY=https://registry.npmmirror.com \
+docker compose -f deploy/docker-compose.yml build
+```
+
+或直接使用 `docker build`：
+
+```bash
+docker build -f deploy/Dockerfile \
+  --build-arg ALPINE_MIRROR=https://mirrors.aliyun.com/alpine \
+  --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
+  --build-arg COREPACK_NPM_REGISTRY=https://registry.npmmirror.com \
+  -t icedr:local .
+```
+
+### 构建期 DNS 与网络排查
+
+若构建过程中出现 `DNS: transient error`、`getaddrinfo EAI_AGAIN registry.npmjs.org` 或长时间卡在下载阶段，先在最小临时容器中验证 Docker 内部 DNS 解析：
+
+```bash
+docker run --rm alpine nslookup dl-cdn.alpinelinux.org
+docker run --rm node:24-alpine nslookup registry.npmjs.org
+```
+
+- **宿主机可解析但容器内解析失败**：检查 Docker Desktop -> **Settings -> Docker Engine**（或 Linux `/etc/docker/daemon.json`），显式配置可用 DNS 后重启 Docker：
+
+  ```json
+  {
+    "dns": ["223.5.5.5", "119.29.29.29", "8.8.8.8"]
+  }
+  ```
+
+- **Corepack 下载 `pnpm` 失败**：报错通常出现在 `corepack prepare pnpm@10.18.1 --activate` 阶段，属于访问默认 npm 源超时或 DNS 抖动。配置 `COREPACK_NPM_REGISTRY`（或同时配置 `NPM_REGISTRY`）后重试即可。
+- **区分 Alpine `apk add` 网络故障与包名错误**：当 `apk add --no-cache openssl` 拉取 `APKINDEX` 索引失败时，Alpine 可能连带输出 `ERROR: unable to select packages: openssl (no such package)`。若输出上方伴随 `temporary error (try again later)`、`DNS: transient error` 或 `fetch https://.../APKINDEX.tar.gz` 失败，本质仍是网络或源不可达，而非 `openssl` 包名错误；配置 `ALPINE_MIRROR` 或修复容器 DNS 后即可恢复。
+- **清理失败缓存后重试**：网络恢复或更换镜像源后，建议使用 `--no-cache --pull` 重新拉取基础镜像并跳过半成品缓存层（注意继续携带或先 `export` 镜像源环境变量，否则构建参数会回退为空默认源）：
+
+  ```bash
+  export ICEDR_DOCKER_ALPINE_MIRROR=https://mirrors.aliyun.com/alpine
+  export ICEDR_DOCKER_NPM_REGISTRY=https://registry.npmmirror.com
+  docker compose -f deploy/docker-compose.yml build --no-cache --pull
+  ```
+
 ## 常见问题
 
 ### 启动后立即退出

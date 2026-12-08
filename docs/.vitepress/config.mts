@@ -127,6 +127,7 @@ export default defineConfig({
             text: "环境变量速查表",
             link: "/reference/environment-variables",
           },
+          { text: "API 接口与示例", link: "/reference/api" },
           {
             text: "传输任务状态机",
             link: "/reference/transfer-state-machine",
