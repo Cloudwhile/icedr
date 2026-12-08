@@ -351,6 +351,10 @@ async function mockScopeApi(page: Page, options: ScopeMockOptions = {}) {
       );
       return;
     }
+    if (method === "GET" && path === "/file-tags") {
+      await fulfillJson(route, []);
+      return;
+    }
     if (method === "GET" && path === "/shares") {
       await fulfillJson(route, state.shareCreated ? [managementShare()] : []);
       return;

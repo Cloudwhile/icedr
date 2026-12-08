@@ -376,6 +376,9 @@ async function mockApplicationApi(page: Page) {
     if (method === "GET" && path === "/file-nodes") {
       return json(route, []);
     }
+    if (method === "GET" && path === "/file-tags") {
+      return json(route, []);
+    }
     if (method === "GET" && path === "/transfers") {
       return json(route, []);
     }

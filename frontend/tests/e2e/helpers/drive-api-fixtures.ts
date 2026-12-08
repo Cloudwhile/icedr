@@ -217,6 +217,10 @@ export async function mockDriveApi(
       await fulfillJson(route, []);
       return;
     }
+    if (method === "GET" && path === "/file-tags") {
+      await fulfillJson(route, []);
+      return;
+    }
     if (method === "GET" && path === "/shares") {
       if (state.failNextShares) {
         state.failNextShares = false;
