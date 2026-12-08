@@ -22,6 +22,9 @@ import type {
   FilePreviewCapability,
   PreviewRenderMode,
 } from './file-preview-policy';
+import type { FileTagSummary } from './file-tags.dto';
+
+export type { FileTagSummary } from './file-tags.dto';
 
 export type FileNodeKind =
   | 'folder'
@@ -333,6 +336,10 @@ export class ListFileNodesQueryDto {
   @IsIn(['workspace', 'personal'])
   @IsOptional()
   spaceScope?: FileNodeSpaceScope;
+
+  @IsString()
+  @IsOptional()
+  tagId?: string;
 }
 
 export class SearchFileNodesQueryDto {
@@ -363,6 +370,10 @@ export class SearchFileNodesQueryDto {
   @IsIn(['shared', 'unshared', 'all'])
   @IsOptional()
   shared?: 'shared' | 'unshared' | 'all';
+
+  @IsString()
+  @IsOptional()
+  tagId?: string;
 
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,
@@ -443,6 +454,7 @@ export type FileNodeResponse = {
   owner: string;
   ownerUserId: string | null;
   starred: boolean;
+  tags?: FileTagSummary[];
   archivedAt: string | null;
   archivedBy: string | null;
   originalParentNodeId: string | null;

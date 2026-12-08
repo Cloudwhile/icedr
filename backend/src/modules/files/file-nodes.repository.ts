@@ -22,9 +22,11 @@ import {
   FileNodeKind,
   FileNodeSpaceScope,
   FileNodeResponse,
+  FileTagSummary,
   SearchFileNodesQueryDto,
   type UploadConflictStrategy,
 } from './file-nodes.dto';
+import { normalizeFileTagColor } from './file-tags.dto';
 import { resolveFilePreviewCapability } from './file-preview-policy';
 import { createFileNodeStorageKeys } from '../../common/security/file-name-policy';
 import { FileDownloadIntentsRepository } from './file-download-intents.repository';
@@ -72,6 +74,11 @@ export type FileAuditAction =
   | 'file.version_downloaded'
   | 'file.version_restored'
   | 'file.starred_updated'
+  | 'file.tags_updated'
+  | 'file.tag_created'
+  | 'file.tag_updated'
+  | 'file.tag_deleted'
+  | 'file.tag_merged'
   | 'file.archived'
   | 'file.restored'
   | 'file.permanently_deleted'
@@ -102,8 +109,9 @@ export class FileNodesRepository {
     workspaceId?: string,
     parentNodeId?: string | null,
     state: FileNodeListState = 'active',
-    filter: FileNodeSpaceFilter = {},
+    filter: FileNodeSpaceFilter & { tagId?: string } = {},
   ) {
+    const tagId = filter.tagId?.trim() || undefined;
     const rows = await this.prisma.fileNode.findMany({
       where: {
         ...(workspaceId ? { workspaceId } : {}),
@@ -114,15 +122,18 @@ export class FileNodesRepository {
         ...(parentNodeId !== undefined ? { parentNodeId } : {}),
         ...(state === 'active' ? { archivedAt: null } : {}),
         ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
+        ...(tagId ? { nodeTags: { some: { tagId } } } : {}),
       },
       orderBy: [{ parentNodeId: 'asc' }, { name: 'asc' }],
     });
-    return rows.map((row) => this.mapRow(row));
+    return this.attachNodeTags(rows.map((row) => this.mapRow(row)));
   }
 
   async findById(id: string) {
     const row = await this.prisma.fileNode.findUnique({ where: { id } });
-    return row ? this.mapRow(row) : null;
+    if (!row) return null;
+    const [mapped] = await this.attachNodeTags([this.mapRow(row)]);
+    return mapped ?? null;
   }
 
   async findByIds(ids: string[]) {
@@ -143,10 +154,11 @@ export class FileNodesRepository {
       rows.forEach((row) => rowsById.set(row.id, row));
     }
 
-    return uniqueIds.flatMap((id) => {
+    const mapped = uniqueIds.flatMap((id) => {
       const row = rowsById.get(id);
       return row ? [this.mapRow(row)] : [];
     });
+    return this.attachNodeTags(mapped);
   }
 
   getPolicy() {
@@ -808,6 +820,7 @@ export class FileNodesRepository {
       });
     }
 
+    const tagId = input.tagId?.trim() || undefined;
     const where: Prisma.FileNodeWhereInput = {
       ...(workspaceId ? { workspaceId } : {}),
       spaceScope: input.spaceScope ?? 'workspace',
@@ -816,6 +829,7 @@ export class FileNodesRepository {
       ...(state === 'active' ? { archivedAt: null } : {}),
       ...(state === 'archived' ? { archivedAt: { not: null } } : {}),
       ...(input.starred !== undefined ? { starred: input.starred } : {}),
+      ...(tagId ? { nodeTags: { some: { tagId } } } : {}),
       ...(input.type && input.type !== 'other' ? { kind: input.type } : {}),
       ...(createdFrom || createdTo
         ? {
@@ -879,11 +893,14 @@ export class FileNodesRepository {
       ]);
     }
     const paths = await this.versionsRepository.buildPathsForRows(rows);
-    return {
-      items: rows.map((row) => ({
+    const items = await this.attachNodeTags(
+      rows.map((row) => ({
         ...this.mapRow(row),
         path: paths.get(row.id) ?? row.name,
       })),
+    );
+    return {
+      items,
       limit,
       offset,
       total,
@@ -1180,6 +1197,66 @@ export class FileNodesRepository {
       }
       throw error;
     }
+  }
+
+  private async attachNodeTags<T extends FileNodeResponse>(
+    nodes: T[],
+  ): Promise<T[]> {
+    if (nodes.length === 0) return nodes;
+    const fileNodeTagModel = (
+      this.prisma as unknown as {
+        fileNodeTag?: {
+          findMany?: (args: {
+            include: { tag: true };
+            orderBy: Array<{ tag: { nameKey: 'asc' } }>;
+            where: { nodeId: { in: string[] } };
+          }) => Promise<
+            Array<{
+              nodeId: string;
+              tag: { color: string; id: string; name: string };
+            }>
+          >;
+        };
+      }
+    ).fileNodeTag;
+    if (typeof fileNodeTagModel?.findMany !== 'function') {
+      return nodes;
+    }
+
+    const uniqueNodeIds = [...new Set(nodes.map((node) => node.id))];
+    const tagsByNodeId = new Map<string, FileTagSummary[]>();
+    for (
+      let offset = 0;
+      offset < uniqueNodeIds.length;
+      offset += fileNodeLookupBatchSize
+    ) {
+      const batchIds = uniqueNodeIds.slice(
+        offset,
+        offset + fileNodeLookupBatchSize,
+      );
+      const links = await fileNodeTagModel.findMany({
+        where: { nodeId: { in: batchIds } },
+        include: { tag: true },
+        orderBy: [{ tag: { nameKey: 'asc' } }],
+      });
+      for (const link of links) {
+        const list = tagsByNodeId.get(link.nodeId) ?? [];
+        list.push({
+          id: link.tag.id,
+          name: link.tag.name,
+          color: normalizeFileTagColor(link.tag.color),
+        });
+        tagsByNodeId.set(link.nodeId, list);
+      }
+    }
+
+    if (tagsByNodeId.size === 0) {
+      return nodes;
+    }
+    return nodes.map((node) => {
+      const tags = tagsByNodeId.get(node.id);
+      return tags && tags.length > 0 ? { ...node, tags } : node;
+    });
   }
 
   private mapRow(row: FileNode): FileNodeResponse {
