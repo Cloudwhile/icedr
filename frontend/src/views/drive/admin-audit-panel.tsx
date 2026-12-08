@@ -1300,6 +1300,46 @@ function summarizeUserAgent(rawUa: string): string {
   return prefix ? `${prefix} (${rawUa})` : rawUa;
 }
 
+function sanitizeDetailMetadataValue(
+  key: string,
+  value: unknown,
+  rawShareToken: string | null,
+): unknown {
+  if (/(?:secret|password|authorization|cookie|claimtoken)/i.test(key)) {
+    return "[REDACTED]";
+  }
+  if (typeof value === "string") {
+    if (rawShareToken && value === rawShareToken) {
+      return maskShareToken(rawShareToken);
+    }
+    if (/^(?:shareToken|token)$/i.test(key)) {
+      return maskShareToken(value);
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (/^(?:shareTokens|tokens)$/i.test(key)) {
+      return value.map((entry) =>
+        typeof entry === "string"
+          ? maskShareToken(entry)
+          : sanitizeDetailMetadataValue(key, entry, rawShareToken),
+      );
+    }
+    return value.map((entry) =>
+      sanitizeDetailMetadataValue(key, entry, rawShareToken),
+    );
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([nestedKey, nestedVal]) => [
+        nestedKey,
+        sanitizeDetailMetadataValue(nestedKey, nestedVal, rawShareToken),
+      ]),
+    );
+  }
+  return value;
+}
+
 function sanitizeDetailMetadata(
   row: AdminAuditEventResponse,
 ): Record<string, unknown> {
@@ -1322,16 +1362,10 @@ function sanitizeDetailMetadata(
       ].includes(key),
   );
   return Object.fromEntries(
-    entries.map(([key, value]) => {
-      if (
-        typeof value === "string" &&
-        row.shareToken &&
-        value === row.shareToken
-      ) {
-        return [key, maskShareToken(row.shareToken)];
-      }
-      return [key, value];
-    }),
+    entries.map(([key, value]) => [
+      key,
+      sanitizeDetailMetadataValue(key, value, row.shareToken),
+    ]),
   );
 }
 
@@ -1394,9 +1428,11 @@ function AuditEventDetailDialog({
 
   const handleCopyId = () => {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(row.id);
+      void navigator.clipboard
+        .writeText(row.id)
+        .then(() => setCopiedId(row.id))
+        .catch(() => undefined);
     }
-    setCopiedId(row.id);
   };
 
   return (
