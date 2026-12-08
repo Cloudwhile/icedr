@@ -85,6 +85,8 @@ const copyModels = [
   'storageSetting',
   'storagePolicy',
   'fileNode',
+  'fileTag',
+  'fileNodeTag',
   'fileVersion',
   'previewArtifact',
   'fileDownloadIntent',
@@ -255,6 +257,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   get fileNode(): PrismaClient['fileNode'] {
     return this.activeClient.fileNode as PrismaClient['fileNode'];
+  }
+
+  get fileTag(): PrismaClient['fileTag'] {
+    return this.activeClient.fileTag as PrismaClient['fileTag'];
+  }
+
+  get fileNodeTag(): PrismaClient['fileNodeTag'] {
+    return this.activeClient.fileNodeTag as PrismaClient['fileNodeTag'];
   }
 
   get fileVersion(): PrismaClient['fileVersion'] {
