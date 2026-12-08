@@ -676,8 +676,10 @@ describe('AuditService', () => {
           shareToken: 'shr_secret_token_9876',
           nodeId: 'node-1',
           metadata: {
+            clientSecret: 'super-secret-value',
             ip: '203.0.113.42',
-            reason: '=CMD|calc',
+            reason: ' =CMD|calc',
+            shareToken: 'shr_secret_token_9876',
             userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
           },
           createdAt: new Date('2026-08-12T03:00:00.000Z'),
@@ -692,6 +694,7 @@ describe('AuditService', () => {
     expect(csv.contentType).toBe('text/csv; charset=utf-8');
     expect(csv.filename).toMatch(/^icedr-audit-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(csv.body).not.toContain('shr_secret_token_9876');
+    expect(csv.body).not.toContain('super-secret-value');
     expect(csv.body).toContain('shr_••••9876');
     expect(csv.body).toContain("'=CMD|calc");
 
@@ -699,10 +702,16 @@ describe('AuditService', () => {
     expect(json.contentType).toBe('application/json; charset=utf-8');
     const parsed = JSON.parse(json.body) as {
       exportedCount: number;
-      items: Array<{ shareToken: string; riskLevel: string }>;
+      items: Array<{
+        metadata: Record<string, unknown>;
+        riskLevel: string;
+        shareToken: string;
+      }>;
     };
     expect(parsed.exportedCount).toBe(1);
     expect(parsed.items[0]?.shareToken).toBe('shr_••••9876');
+    expect(parsed.items[0]?.metadata.shareToken).toBe('shr_••••9876');
+    expect(parsed.items[0]?.metadata.clientSecret).toBe('[REDACTED]');
     expect(parsed.items[0]?.riskLevel).toBe('high');
   });
 });

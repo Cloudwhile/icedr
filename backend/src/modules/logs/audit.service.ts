@@ -36,12 +36,15 @@ type AuditOverviewAggregateRow = {
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listEvents(filters: AuditEventFilters = {}): Promise<AuditEventPage> {
+  async listEvents(
+    filters: AuditEventFilters = {},
+    options: { snapshotAt?: Date } = {},
+  ): Promise<AuditEventPage> {
     this.validateFilters(filters);
     const limit = clampAuditLimit(filters.limit);
     const offset = clampAuditOffset(filters.offset);
     const scope = this.resolveScope(filters);
-    const snapshotAt = new Date();
+    const snapshotAt = options.snapshotAt ?? new Date();
     const generatedAt = snapshotAt.toISOString();
     const actionFilter = this.resolveActionFilter(
       filters.action,
@@ -240,15 +243,19 @@ export class AuditService {
     let offset = 0;
     let total = 0;
     let scope: AuditScope = { kind: 'all' };
-    let generatedAt = new Date().toISOString();
+    const exportSnapshotAt = new Date();
+    let generatedAt = exportSnapshotAt.toISOString();
 
     while (exportedItems.length < maxExportRows) {
       const remaining = maxExportRows - exportedItems.length;
-      const page = await this.listEvents({
-        ...filters,
-        limit: Math.min(batchSize, remaining),
-        offset,
-      });
+      const page = await this.listEvents(
+        {
+          ...filters,
+          limit: Math.min(batchSize, remaining),
+          offset,
+        },
+        { snapshotAt: exportSnapshotAt },
+      );
       total = page.total;
       scope = page.scope;
       generatedAt = page.generatedAt;
@@ -1034,6 +1041,56 @@ function maskAuditShareToken(token: string | null): string | null {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
+function sanitizeAuditMetadataValue(
+  key: string,
+  value: unknown,
+  rawShareToken: string | null,
+): unknown {
+  if (/(?:secret|password|authorization|cookie|claimtoken)/i.test(key)) {
+    return '[REDACTED]';
+  }
+  if (typeof value === 'string') {
+    if (rawShareToken && value === rawShareToken) {
+      return maskAuditShareToken(rawShareToken) ?? '••••';
+    }
+    if (/^(?:shareToken|token)$/i.test(key)) {
+      return maskAuditShareToken(value) ?? '••••';
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (/^(?:shareTokens|tokens)$/i.test(key)) {
+      return value.map((entry) =>
+        typeof entry === 'string'
+          ? (maskAuditShareToken(entry) ?? '••••')
+          : sanitizeAuditMetadataValue(key, entry, rawShareToken),
+      );
+    }
+    return value.map((entry) =>
+      sanitizeAuditMetadataValue(key, entry, rawShareToken),
+    );
+  }
+  if (value && typeof value === 'object') {
+    return sanitizeAuditMetadataObject(
+      value as Record<string, unknown>,
+      rawShareToken,
+    );
+  }
+  return value;
+}
+
+function sanitizeAuditMetadataObject(
+  metadata: Record<string, unknown>,
+  rawShareToken: string | null,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(metadata).map(([key, value]) => [
+      key,
+      sanitizeAuditMetadataValue(key, value, rawShareToken),
+    ]),
+  );
+}
+
 function sanitizeExportAuditRecord(item: AuditEventRecord): AuditEventRecord {
   const maskedToken = maskAuditShareToken(item.shareToken);
   const target =
@@ -1042,6 +1099,7 @@ function sanitizeExportAuditRecord(item: AuditEventRecord): AuditEventRecord {
       : item.target;
   return {
     ...item,
+    metadata: sanitizeAuditMetadataObject(item.metadata ?? {}, item.shareToken),
     shareToken: maskedToken,
     target,
   };
@@ -1119,7 +1177,7 @@ function readRecordString(
 }
 
 function escapeCsvCell(raw: string): string {
-  const safeValue = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safeValue = /^[\t\r\n ]*[=+\-@]|^[\t\r\n]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(safeValue)) {
     return `"${safeValue.replace(/"/g, '""')}"`;
   }
