@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   palettes,
+  type LocalIconName,
   type Palette,
   type ThemeMode,
 } from "@/features/file/model";
@@ -31,6 +32,7 @@ export type ApiErrorStateProps = {
   detail?: string;
   fillViewport?: boolean;
   homeLabel?: string;
+  icon?: LocalIconName;
   message: string;
   onHome?: () => void;
   onRetry?: () => void;
@@ -110,6 +112,7 @@ export function ApiErrorState({
   detail,
   fillViewport = false,
   homeLabel,
+  icon = "exclamation",
   message,
   onHome,
   onRetry,
@@ -144,7 +147,7 @@ export function ApiErrorState({
       <div className="icedr-api-error-content">
         <div className="icedr-app-error-heading">
           <span className="icedr-app-error-symbol">
-            <LocalIcon color={palette.danger} name="exclamation" size={32} />
+            <LocalIcon color={palette.danger} name={icon} size={32} />
           </span>
           <div className="icedr-app-error-copy">
             {fillViewport ? (

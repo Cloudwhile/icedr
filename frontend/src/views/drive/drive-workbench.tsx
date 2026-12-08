@@ -713,38 +713,66 @@ export function DriveWorkbench({
   const clearTransfersAttentionRequest = useCallback(() => {
     setTransfersAttentionRequestKey(0);
   }, []);
-  const closeShareLink = (id: string) => {
-    void revokeRegisteredShare(id).then(() => refreshShares()).then(() => showFeedback(t("links.linkClosed"), "success")).catch((error) => {
-      const message = getApiFeedback(error, "links.closeFailed");
-      setLinksError(message);
-      showFeedback(message, "error");
-    });
-  };
-  const batchCloseShareLinks = (tokens: string[]) => {
-    void batchRevokeRegisteredShares(tokens)
-      .then((result) => refreshShares().then(() => result))
-      .then((result) =>
-        showFeedback(
-          t("links.batchClosed", { count: result.revokedCount }),
-          "success",
-        ),
-      )
+  const closeShareLink = (id: string) =>
+    revokeRegisteredShare(id)
+      .then(() => refreshShares())
+      .then(() => {
+        setLinksError(null);
+        showFeedback(t("links.linkClosed"), "success");
+        return true;
+      })
       .catch((error) => {
         const message = getApiFeedback(error, "links.closeFailed");
         setLinksError(message);
         showFeedback(message, "error");
+        return false;
       });
-  };
-  const renewShareLink = (id: string, extendDays: number) => {
-    void renewRegisteredShare(id, extendDays)
+  const batchCloseShareLinks = (tokens: string[]) =>
+    batchRevokeRegisteredShares(tokens)
+      .then((result) => refreshShares().then(() => result))
+      .then((result) => {
+        if (result.failedCount > 0) {
+          const message =
+            result.revokedCount > 0
+              ? t("links.batchClosedPartial", {
+                  closed: result.revokedCount,
+                  failed: result.failedCount,
+                })
+              : t("links.closeFailed");
+          setLinksError(message);
+          showFeedback(
+            message,
+            result.revokedCount > 0 ? "warning" : "error",
+          );
+          return result.failed;
+        }
+        setLinksError(null);
+        showFeedback(
+          t("links.batchClosed", { count: result.revokedCount }),
+          "success",
+        );
+        return [];
+      })
+      .catch((error) => {
+        const message = getApiFeedback(error, "links.closeFailed");
+        setLinksError(message);
+        showFeedback(message, "error");
+        return tokens;
+      });
+  const renewShareLink = (id: string, extendDays: number) =>
+    renewRegisteredShare(id, extendDays)
       .then(() => refreshShares())
-      .then(() => showFeedback(t("links.renewed"), "success"))
+      .then(() => {
+        setLinksError(null);
+        showFeedback(t("links.renewed"), "success");
+        return true;
+      })
       .catch((error) => {
         const message = getApiFeedback(error, "links.renewFailed");
         setLinksError(message);
         showFeedback(message, "error");
+        return false;
       });
-  };
   const copyShareLink = async (id: string) => {
     const link = linkRows.find(candidate => candidate.token === id);
     if (!link) return;
@@ -1020,7 +1048,7 @@ export function DriveWorkbench({
                         allowPermanent={shareSettings?.allowPermanent ?? true}
                         error={linksError}
                         isAdmin={isAdminUser(activeUser)}
-                        links={linkRows}
+                        links={registeredShares}
                         maxExpiresDays={shareSettings?.maxExpiresDays ?? 365}
                         onBatchCloseLinks={batchCloseShareLinks}
                         onCloseLink={closeShareLink}

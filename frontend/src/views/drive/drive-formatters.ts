@@ -44,6 +44,19 @@ export function formatAbsoluteDate(value: string, locale: Locale, timeZone?: str
   }).format(date);
 }
 
+export function formatAbsoluteDateTime(value: string, locale: Locale, timeZone?: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(getIntlLocale(locale), {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(timeZone ? { timeZone } : {}),
+  }).format(date);
+}
+
 export function formatAuditAction(action: string, t: DriveTranslator) {
   const translationKey = `audit.actions.${action}`;
   const mapped = t(translationKey);

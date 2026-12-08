@@ -9,7 +9,7 @@ import {
   type RegisteredShareItem,
 } from "@/features/share/registry";
 import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
-import { formatAbsoluteDate } from "@/views/drive/drive-formatters";
+import { formatAbsoluteDateTime } from "@/views/drive/drive-formatters";
 import { LocalIcon, StatusPill, ToolButton } from "@/views/drive/drive-primitives";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
 import "@/styles/share-details-panel.css";
@@ -119,11 +119,13 @@ export function ShareDetailsPanel({
               value={formatFileSize(share.contentSummary?.totalSizeBytes ?? null, locale)}
             />
             <DetailMetric label={t("share.unavailableItems")} value={String(share.contentSummary?.unavailableCount ?? 0)} />
+            <DetailMetric label={t("links.visits")} value={String(share.visitCount ?? 0)} />
+            <DetailMetric label={t("links.downloads")} value={String(share.downloadCount ?? 0)} />
           </section>
 
           <div className="share-details-scope-row">
             <span>{t("links.creator")}</span>
-            <strong>{share.owner}</strong>
+            <strong>{share.creatorName?.trim() || share.owner}</strong>
           </div>
 
           <div className="share-details-scope-row">
@@ -139,7 +141,13 @@ export function ShareDetailsPanel({
           {share.expiresAt ? (
             <div className="share-details-scope-row">
               <span>{t("share.expires")}</span>
-              <span>{formatAbsoluteDate(share.expiresAt, locale, timeZone)}</span>
+              <span>{formatAbsoluteDateTime(share.expiresAt, locale, timeZone)}</span>
+            </div>
+          ) : null}
+
+          {share.lastAccessAt ? (
+            <div className="share-details-scope-row">
+              <span>{t("links.lastAccessValue", { value: formatAbsoluteDateTime(share.lastAccessAt, locale, timeZone) })}</span>
             </div>
           ) : null}
 

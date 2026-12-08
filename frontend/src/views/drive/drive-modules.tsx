@@ -8,7 +8,7 @@ import { MotionList } from "@/components/ui/motion";
 import { findDriveItem, type DriveItem, type Locale, type LocalIconName, type Palette } from "@/features/file/model";
 import type { AuditEventResponse } from "@/lib/drive-api";
 import type { RegisteredShare } from "@/features/share/registry";
-import { formatAbsoluteDate } from "./drive-formatters";
+import { formatAbsoluteDate, formatAbsoluteDateTime } from "./drive-formatters";
 import { ItemIcon, LocalIcon, StatusPill, ToolButton } from "./drive-primitives";
 
 /* Refactoring UI brief:
@@ -27,10 +27,10 @@ export type LinksModuleProps = {
   isAdmin?: boolean;
   links: RegisteredShare[];
   maxExpiresDays?: number;
-  onBatchCloseLinks?: (tokens: string[]) => void;
-  onCloseLink: (id: string) => void;
+  onBatchCloseLinks?: (tokens: string[]) => void | Promise<string[] | void>;
+  onCloseLink: (id: string) => void | Promise<boolean | void>;
   onCopyLink: (id: string) => void;
-  onRenewLink?: (id: string, extendDays: number) => void;
+  onRenewLink?: (id: string, extendDays: number) => void | Promise<boolean | void>;
   palette: Palette;
   sourceItems: DriveItem[];
 };
@@ -81,7 +81,9 @@ export function LinksModule({
     () => selectedTokens.filter((token) => activeTokenSet.has(token)),
     [activeTokenSet, selectedTokens],
   );
-  const riskLinks = links.filter((link) => link.riskLevel === "high");
+  const riskLinks = links.filter(
+    (link) => link.riskLevel === "high" && resolveLinkStatus(link) !== "revoked",
+  );
   const expiringSoonLinks = useMemo(
     () => activeLinks.filter((link) => isLinkExpiringSoon(link)),
     [activeLinks],
@@ -96,10 +98,14 @@ export function LinksModule({
   const totalDownloads = links.reduce((sum, link) => sum + (link.downloadCount ?? 0), 0);
 
   const creatorOptions = useMemo(() => {
-    const owners = Array.from(
-      new Set(links.map((link) => link.owner?.trim()).filter((owner): owner is string => Boolean(owner))),
+    const creators = Array.from(
+      new Set(
+        links
+          .map((link) => resolveShareCreator(link))
+          .filter((creator): creator is string => Boolean(creator)),
+      ),
     ).sort((left, right) => left.localeCompare(right));
-    return owners;
+    return creators;
   }, [links]);
 
   const filteredLinks = useMemo(
@@ -109,8 +115,9 @@ export function LinksModule({
         expiringTokenSet,
         statusFilter,
         timeFilter,
+        timeZone,
       }),
-    [creatorFilter, expiringTokenSet, links, statusFilter, timeFilter],
+    [creatorFilter, expiringTokenSet, links, statusFilter, timeFilter, timeZone],
   );
 
   const visibleActiveTokens = useMemo(
@@ -394,7 +401,7 @@ export function LinksModule({
                                   ? t("links.expiringSoon")
                                   : t(`links.status.${status}`)}
                             </StatusPill>
-                            <MetaIcon icon="user_avatar">{link.owner}</MetaIcon>
+                            <MetaIcon icon="user_avatar">{resolveShareCreator(link)}</MetaIcon>
                             <MetaIcon icon="calendar">{formatAbsoluteDate(link.createdAt, locale, timeZone)}</MetaIcon>
                           </div>
                         </div>
@@ -423,9 +430,9 @@ export function LinksModule({
                       <div className="drive-link-date-cell" role="cell">
                         <MetaIcon icon="clock">{formatRemainingValidity(link, t)}</MetaIcon>
                         {link.expiresAt ? (
-                          <MetaIcon icon="calendar">{formatAbsoluteDate(link.expiresAt, locale, timeZone)}</MetaIcon>
+                          <MetaIcon icon="calendar">{formatAbsoluteDateTime(link.expiresAt, locale, timeZone)}</MetaIcon>
                         ) : null}
-                        {link.lastAccessAt ? <MetaIcon icon="restore">{t("links.lastAccessValue", { value: formatAbsoluteDate(link.lastAccessAt, locale, timeZone) })}</MetaIcon> : null}
+                        {link.lastAccessAt ? <MetaIcon icon="restore">{t("links.lastAccessValue", { value: formatAbsoluteDateTime(link.lastAccessAt, locale, timeZone) })}</MetaIcon> : null}
                       </div>
 
                       <div className="drive-module-row-actions" role="cell">
@@ -539,9 +546,18 @@ export function LinksModule({
           if (!pendingCloseLink) return;
           const token = pendingCloseLink.token;
           setPendingCloseLink(null);
-          setSelectedTokens((current) => current.filter((item) => item !== token));
-          onCloseLink(token);
-          setDetailsRefreshKey((current) => current + 1);
+          const outcome = onCloseLink(token);
+          if (outcome && typeof (outcome as Promise<unknown>).then === "function") {
+            void Promise.resolve(outcome).then((ok) => {
+              if (ok !== false) {
+                setSelectedTokens((current) => current.filter((item) => item !== token));
+                setDetailsRefreshKey((current) => current + 1);
+              }
+            });
+          } else {
+            setSelectedTokens((current) => current.filter((item) => item !== token));
+            setDetailsRefreshKey((current) => current + 1);
+          }
         }}
         open={Boolean(pendingCloseLink)}
         palette={palette}
@@ -557,13 +573,22 @@ export function LinksModule({
         onConfirm={() => {
           const tokensToClose = [...validSelectedTokens];
           setPendingBatchClose(false);
-          setSelectedTokens([]);
           if (tokensToClose.length === 0) return;
           if (onBatchCloseLinks) {
-            onBatchCloseLinks(tokensToClose);
+            const outcome = onBatchCloseLinks(tokensToClose);
+            if (outcome && typeof (outcome as Promise<unknown>).then === "function") {
+              void Promise.resolve(outcome).then((failedTokens) => {
+                setSelectedTokens(Array.isArray(failedTokens) ? failedTokens : []);
+                setDetailsRefreshKey((current) => current + 1);
+              });
+              return;
+            }
           } else {
-            tokensToClose.forEach((token) => onCloseLink(token));
+            tokensToClose.forEach((token) => {
+              void onCloseLink(token);
+            });
           }
+          setSelectedTokens([]);
           setDetailsRefreshKey((current) => current + 1);
         }}
         open={pendingBatchClose}
@@ -585,8 +610,16 @@ export function LinksModule({
               ? 0
               : Math.min(effectiveMaxDays, Math.max(1, Math.trunc(renewDays) || defaultRenewDays));
           setPendingRenewLink(null);
-          onRenewLink(token, normalizedDays);
-          setDetailsRefreshKey((current) => current + 1);
+          const outcome = onRenewLink(token, normalizedDays);
+          if (outcome && typeof (outcome as Promise<unknown>).then === "function") {
+            void Promise.resolve(outcome).then((ok) => {
+              if (ok !== false) {
+                setDetailsRefreshKey((current) => current + 1);
+              }
+            });
+          } else {
+            setDetailsRefreshKey((current) => current + 1);
+          }
         }}
         open={Boolean(pendingRenewLink)}
         palette={palette}
@@ -649,16 +682,45 @@ function resolveLinkStatus(link: RegisteredShare) {
   return link.status ?? (link.revokedAt ? "revoked" : "active");
 }
 
-function filterLinksByCriteria(
+function resolveShareCreator(link: RegisteredShare) {
+  return link.creatorName?.trim() || link.owner?.trim() || "";
+}
+
+function formatCalendarDayKey(timestampMs: number, timeZone?: string): string {
+  const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      ...(timeZone ? { timeZone } : {}),
+    }).formatToParts(date);
+    const year = parts.find((part) => part.type === "year")?.value;
+    const month = parts.find((part) => part.type === "month")?.value;
+    const day = parts.find((part) => part.type === "day")?.value;
+    if (year && month && day) return `${year}-${month}-${day}`;
+  } catch {
+    // Fallback to UTC ISO day when an invalid IANA timeZone is passed
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+export function filterLinksByCriteria(
   links: RegisteredShare[],
   criteria: {
     creatorFilter: string;
     expiringTokenSet: ReadonlySet<string>;
     statusFilter: LinkStatusFilter;
     timeFilter: LinkTimeFilter;
+    timeZone?: string;
   },
   nowMs = Date.now(),
 ) {
+  const todayKey =
+    criteria.timeFilter === "today"
+      ? formatCalendarDayKey(nowMs, criteria.timeZone)
+      : "";
   return links.filter((link) => {
     const status = resolveLinkStatus(link);
     if (criteria.statusFilter !== "all") {
@@ -668,16 +730,21 @@ function filterLinksByCriteria(
         return false;
       }
     }
-    if (criteria.creatorFilter !== "all" && link.owner !== criteria.creatorFilter) {
+    if (criteria.creatorFilter !== "all" && resolveShareCreator(link) !== criteria.creatorFilter) {
       return false;
     }
     if (criteria.timeFilter !== "all") {
       const createdMs = Date.parse(link.createdAt);
       if (Number.isFinite(createdMs)) {
-        const ageMs = nowMs - createdMs;
-        if (criteria.timeFilter === "today" && ageMs > 24 * 60 * 60 * 1000) return false;
-        if (criteria.timeFilter === "7d" && ageMs > 7 * 24 * 60 * 60 * 1000) return false;
-        if (criteria.timeFilter === "30d" && ageMs > 30 * 24 * 60 * 60 * 1000) return false;
+        if (criteria.timeFilter === "today") {
+          if (formatCalendarDayKey(createdMs, criteria.timeZone) !== todayKey) {
+            return false;
+          }
+        } else {
+          const ageMs = nowMs - createdMs;
+          if (criteria.timeFilter === "7d" && ageMs > 7 * 24 * 60 * 60 * 1000) return false;
+          if (criteria.timeFilter === "30d" && ageMs > 30 * 24 * 60 * 60 * 1000) return false;
+        }
       }
     }
     return true;
