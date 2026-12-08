@@ -79,6 +79,16 @@
   gap: 12px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--ui-border-default);
+  font-size: var(--text-ui-xs);
+}
+
+.share-details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ui-border-default);
 }
 
 .share-details-members {

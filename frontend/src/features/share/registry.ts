@@ -223,6 +223,33 @@ export async function revokeRegisteredShare(token: string) {
   return mapShareApiResponse(response);
 }
 
+export async function batchRevokeRegisteredShares(tokens: string[]) {
+  const response = await requestShareApi<{
+    failed: string[];
+    failedCount: number;
+    revoked: ShareApiResponse[];
+    revokedCount: number;
+  }>("/shares/batch-revoke", {
+    body: JSON.stringify({ tokens }),
+    method: "POST",
+  });
+  return {
+    ...response,
+    revoked: response.revoked.map(mapShareApiResponse),
+  };
+}
+
+export async function renewRegisteredShare(token: string, extendDays: number) {
+  const response = await requestShareApi<ShareApiResponse>(
+    `/shares/${encodeURIComponent(token)}/renew`,
+    {
+      body: JSON.stringify({ extendDays }),
+      method: "PATCH",
+    },
+  );
+  return mapShareApiResponse(response);
+}
+
 export function getShareItems(record: RegisteredShare, sourceItems?: DriveItem[]) {
   const allowedIds = record.items === undefined
     ? record.allowedItemIds

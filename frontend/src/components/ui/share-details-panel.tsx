@@ -8,7 +8,8 @@ import {
   type RegisteredShare,
   type RegisteredShareItem,
 } from "@/features/share/registry";
-import { useLocale, useTranslations } from "@/i18n/react";
+import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
+import { formatAbsoluteDate } from "@/views/drive/drive-formatters";
 import { LocalIcon, StatusPill, ToolButton } from "@/views/drive/drive-primitives";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
 import "@/styles/share-details-panel.css";
@@ -17,15 +18,22 @@ const memberPageSize = 100;
 
 export function ShareDetailsPanel({
   onClose,
+  onRenew,
+  onRevoke,
   palette,
+  refreshKey = 0,
   token,
 }: {
   onClose: () => void;
+  onRenew?: (share: RegisteredShare) => void;
+  onRevoke?: (share: RegisteredShare) => void;
   palette: Palette;
+  refreshKey?: number;
   token: string;
 }) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
+  const timeZone = useTimeZone();
   const [reloadNonce, setReloadNonce] = useState(0);
   const [state, setState] = useState<{
     error: boolean;
@@ -37,7 +45,8 @@ export function ShareDetailsPanel({
     count: memberPageSize,
     token: "",
   });
-  const loading = state.token !== token || state.nonce !== reloadNonce;
+  const effectiveNonce = reloadNonce + refreshKey;
+  const loading = state.token !== token || state.nonce !== effectiveNonce;
   const share = loading ? null : state.share;
   const visibleMemberCount =
     memberLimit.token === token ? memberLimit.count : memberPageSize;
@@ -53,16 +62,16 @@ export function ShareDetailsPanel({
     void fetchRegisteredShareManagement(token)
       .then((result) => {
         if (!cancelled) {
-          setState({ error: !result, nonce: reloadNonce, share: result ?? null, token });
+          setState({ error: !result, nonce: effectiveNonce, share: result ?? null, token });
         }
       })
       .catch(() => {
-        if (!cancelled) setState({ error: true, nonce: reloadNonce, share: null, token });
+        if (!cancelled) setState({ error: true, nonce: effectiveNonce, share: null, token });
       });
     return () => {
       cancelled = true;
     };
-  }, [reloadNonce, token]);
+  }, [effectiveNonce, token]);
 
   return (
     <aside
@@ -113,11 +122,63 @@ export function ShareDetailsPanel({
           </section>
 
           <div className="share-details-scope-row">
+            <span>{t("links.creator")}</span>
+            <strong>{share.owner}</strong>
+          </div>
+
+          <div className="share-details-scope-row">
+            <span>{t("links.remainingValidity")}</span>
+            <StatusPill
+              palette={palette}
+              tone={getShareValidityTone(share)}
+            >
+              {formatShareRemainingLabel(share, t)}
+            </StatusPill>
+          </div>
+
+          {share.expiresAt ? (
+            <div className="share-details-scope-row">
+              <span>{t("share.expires")}</span>
+              <span>{formatAbsoluteDate(share.expiresAt, locale, timeZone)}</span>
+            </div>
+          ) : null}
+
+          <div className="share-details-scope-row">
             <span>{t("share.visibleScope")}</span>
             <StatusPill palette={palette} tone="accent">
               {t(`share.scopeMode.${share.scopeMode ?? "legacy"}`)}
             </StatusPill>
           </div>
+
+          {onRenew || onRevoke ? (
+            <div className="share-details-actions">
+              {onRenew && (share.status ?? (share.revokedAt ? "revoked" : "active")) !== "revoked" ? (
+                <ToolButton
+                  label={t("links.renew")}
+                  onClick={() => onRenew(share)}
+                  palette={palette}
+                  showLabel
+                  size="sm"
+                  visual="surface"
+                >
+                  <LocalIcon name="clock" size={15} />
+                </ToolButton>
+              ) : null}
+              {onRevoke && (share.status ?? (share.revokedAt ? "revoked" : "active")) === "active" ? (
+                <ToolButton
+                  label={t("links.closeLink")}
+                  onClick={() => onRevoke(share)}
+                  palette={palette}
+                  showLabel
+                  size="sm"
+                  tone="danger"
+                  visual="surface"
+                >
+                  <LocalIcon name="link_off" size={15} />
+                </ToolButton>
+              ) : null}
+            </div>
+          ) : null}
 
           <section className="share-details-members" aria-label={t("share.collection")}>
             {visibleMembers.length > 0 ? (
@@ -161,6 +222,53 @@ function DetailMetric({ label, value }: { label: string; value: string }) {
       <strong className="icedr-truncate">{value}</strong>
     </span>
   );
+}
+
+function resolveShareExpiryMs(share: RegisteredShare): number | null {
+  if (share.expiresDays <= 0) return null;
+  if (share.expiresAt) {
+    const parsed = Date.parse(share.expiresAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const createdMs = Date.parse(share.createdAt);
+  if (!Number.isFinite(createdMs)) return null;
+  const durationMs =
+    share.policy.expiresUnit === "hours" && share.policy.expiresValue > 0
+      ? share.policy.expiresValue * 3_600_000
+      : share.expiresDays * 86_400_000;
+  return createdMs + durationMs;
+}
+
+function formatShareRemainingLabel(
+  share: RegisteredShare,
+  t: ReturnType<typeof useTranslations>,
+  nowMs = Date.now(),
+) {
+  const status = share.status ?? (share.revokedAt ? "revoked" : "active");
+  if (status === "revoked") return t("links.status.revoked");
+  if (status === "expired") return t("links.status.expired");
+  if (share.expiresDays <= 0) return t("links.never");
+  const expiresMs = resolveShareExpiryMs(share);
+  if (expiresMs === null) return t("links.daysValue", { count: share.expiresDays });
+  const remainingMs = expiresMs - nowMs;
+  if (remainingMs <= 0) return t("links.status.expired");
+  const remainingHours = Math.max(1, Math.ceil(remainingMs / 3_600_000));
+  if (remainingHours < 24) {
+    return t("links.remainingHours", { count: remainingHours });
+  }
+  return t("links.remainingDays", {
+    count: Math.max(1, Math.ceil(remainingMs / 86_400_000)),
+  });
+}
+
+function getShareValidityTone(share: RegisteredShare, nowMs = Date.now()) {
+  const status = share.status ?? (share.revokedAt ? "revoked" : "active");
+  if (status === "revoked" || status === "expired") return "risk" as const;
+  const expiresMs = resolveShareExpiryMs(share);
+  if (expiresMs !== null && expiresMs - nowMs <= 7 * 86_400_000) {
+    return "risk" as const;
+  }
+  return "secure" as const;
 }
 
 function ShareMemberRow({
