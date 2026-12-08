@@ -21,6 +21,7 @@
 | PostgreSQL 无法启动 | 连接、权限或迁移失败 | 应用与数据库日志 | 恢复连接，必要时从备份回滚 |
 | 频繁出现 `429` | 访问或验证码限流 | 时间、身份、IP 和审计 | 停止重试，评估策略是否过严 |
 | 审计没有记录 | 权限、筛选或短暂延迟 | 重置筛选并刷新 | 确认管理员权限和数据库状态 |
+| 本地 `docker build` 失败 | 容器 DNS 异常、Alpine / npm 源超时 | 容器内 `nslookup` 与构建日志首条报错 | 配置 Docker DNS 或传入 `ALPINE_MIRROR` / `NPM_REGISTRY` 后 `--no-cache --pull` 重试 |
 
 ## 启动失败
 
@@ -49,6 +50,24 @@ sudo journalctl -u icedr -n 200 --no-pager
 ```
 
 确认 `EnvironmentFile` 可读、`ExecStart` 路径正确、运行用户能访问数据目录。
+
+## 本地构建镜像失败
+
+源码执行 `pnpm docker:build` 时若出现 `DNS: transient error`、`getaddrinfo EAI_AGAIN registry.npmjs.org`、Corepack 下载 `pnpm` 失败或 `apk add` 提示 `openssl (no such package)`：
+
+1. 验证容器 DNS：
+   ```bash
+   docker run --rm alpine nslookup dl-cdn.alpinelinux.org
+   docker run --rm node:24-alpine nslookup registry.npmjs.org
+   ```
+2. 若 `apk add` 在 `openssl (no such package)` 之前输出了 `APKINDEX` 拉取失败或 `temporary error`，属于软件源网络问题而非包名无效。
+3. 修复 Docker Engine / Docker Desktop 的 `dns` 配置，或通过 `ICEDR_DOCKER_ALPINE_MIRROR`、`ICEDR_DOCKER_NPM_REGISTRY`、`ICEDR_DOCKER_COREPACK_NPM_REGISTRY` 切换镜像源。
+4. 使用无缓存命令重试：
+   ```bash
+   docker compose -f deploy/docker-compose.yml build --no-cache --pull
+   ```
+
+完整参数与示例见 [Docker 部署：本地构建镜像与镜像源配置](/guide/docker#本地构建镜像与镜像源配置)。
 
 ## 初始化向导重复出现
 
