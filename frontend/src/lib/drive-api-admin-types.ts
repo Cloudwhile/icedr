@@ -10,6 +10,8 @@ import type {
 
 export type AdminAuditActor = AuditEventResponse["actor"];
 export type AdminAuditResult = "success" | "failed";
+export type AdminAuditRiskLevel = "high" | "normal";
+export type AdminAuditExportFormat = "csv" | "json";
 export type AdminAuditResourceType =
   | "file"
   | "share"
@@ -29,6 +31,7 @@ export type AdminAuditFilters = {
   query?: string;
   resourceType?: AdminAuditResourceType;
   result?: AdminAuditResult;
+  riskLevel?: AdminAuditRiskLevel;
   sortBy: AdminAuditSortBy;
   sortDirection: AdminAuditSortDirection;
 };
@@ -40,6 +43,7 @@ export type AdminAuditEventResponse = AuditEventResponse & {
   ipAddress: string | null;
   resourceType: AdminAuditResourceType;
   result: AdminAuditResult;
+  riskLevel?: AdminAuditRiskLevel;
 };
 
 export type AdminAuditEventsResponse = {

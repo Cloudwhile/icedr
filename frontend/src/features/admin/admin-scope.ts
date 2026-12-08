@@ -3,6 +3,7 @@ import type {
   AdminAuditFilters,
   AdminAuditResourceType,
   AdminAuditResult,
+  AdminAuditRiskLevel,
   AdminAuditSortBy,
   AdminAuditSortDirection,
 } from "@/lib/drive-api-admin-types";
@@ -31,6 +32,7 @@ const adminAuditFilterKeys = [
   "query",
   "resourceType",
   "result",
+  "riskLevel",
   "sortBy",
   "sortDirection",
 ] as const;
@@ -48,6 +50,7 @@ const auditResourceTypes = new Set<AdminAuditResourceType>([
   "transfer",
 ]);
 const auditResults = new Set<AdminAuditResult>(["failed", "success"]);
+const auditRiskLevels = new Set<AdminAuditRiskLevel>(["high", "normal"]);
 const auditSortFields = new Set<AdminAuditSortBy>([
   "action",
   "actor",
@@ -101,6 +104,7 @@ export function parseAdminAuditFilters(
       auditResourceTypes,
     ),
     result: readEnum(searchParams, "result", auditResults),
+    riskLevel: readEnum(searchParams, "riskLevel", auditRiskLevels),
     sortBy:
       readEnum(searchParams, "sortBy", auditSortFields) ?? defaults.sortBy,
     sortDirection:
@@ -158,6 +162,7 @@ export function writeAdminStateSearchParams(
   setOptional(next, "query", normalized.query);
   setOptional(next, "resourceType", normalized.resourceType);
   setOptional(next, "result", normalized.result);
+  setOptional(next, "riskLevel", normalized.riskLevel);
   next.set("sortBy", normalized.sortBy);
   next.set("sortDirection", normalized.sortDirection);
   next.set("limit", String(normalized.limit));
@@ -183,6 +188,9 @@ function copyNonBlankAuditFilters(filters: AdminAuditFilters) {
   }
   if (filters.result && auditResults.has(filters.result)) {
     optional.result = filters.result;
+  }
+  if (filters.riskLevel && auditRiskLevels.has(filters.riskLevel)) {
+    optional.riskLevel = filters.riskLevel;
   }
   return optional;
 }

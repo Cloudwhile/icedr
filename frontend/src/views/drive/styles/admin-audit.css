@@ -306,12 +306,17 @@
 }
 
 .admin-shell table.admin-audit-table th:nth-child(1) { width: 13%; }
-.admin-shell table.admin-audit-table th:nth-child(2) { width: 19%; }
+.admin-shell table.admin-audit-table th:nth-child(2) { width: 18%; }
 .admin-shell table.admin-audit-table th:nth-child(3) { width: 14%; }
-.admin-shell table.admin-audit-table th:nth-child(4) { width: 14%; }
-.admin-shell table.admin-audit-table th:nth-child(5) { width: 18%; }
-.admin-shell table.admin-audit-table th:nth-child(6) { width: 13%; }
+.admin-shell table.admin-audit-table th:nth-child(4) { width: 13%; }
+.admin-shell table.admin-audit-table th:nth-child(5) { width: 17%; }
+.admin-shell table.admin-audit-table th:nth-child(6) { width: 11%; }
 .admin-shell table.admin-audit-table th:nth-child(7) { width: 9%; }
+.admin-shell table.admin-audit-table th:nth-child(8) { width: 5%; text-align: right; }
+
+.admin-shell table.admin-audit-table td:nth-child(8) {
+  text-align: right;
+}
 
 .admin-shell table.admin-audit-table tbody tr:last-child td {
   border-bottom: 0;
@@ -334,8 +339,27 @@
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-accent) 48%, transparent);
 }
 
-.admin-shell .drive-audit-row[data-result="failed"] td:first-child {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-danger) 38%, transparent);
+.admin-shell .drive-audit-row[data-result="failed"] td:first-child,
+.admin-shell .drive-audit-row[data-risk="high"] td:first-child {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ui-danger) 42%, transparent);
+}
+
+.admin-shell .drive-audit-high-risk-count {
+  color: var(--ui-danger-text);
+  font-weight: var(--font-weight-bold);
+}
+
+.admin-shell .drive-audit-status-stack {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-shell .drive-audit-risk-pill {
+  gap: 4px;
+  padding-inline: 8px;
 }
 
 .admin-shell .drive-audit-row[data-result="failed"]:hover {
@@ -706,4 +730,153 @@
 .admin-shell .drive-audit-time-cell,
 .admin-shell .drive-audit-ip-cell {
   font-variant-numeric: tabular-nums;
+}
+
+.drive-audit-detail-header {
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 16px 20px;
+}
+
+.drive-audit-detail-heading {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.drive-audit-detail-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drive-audit-detail-subtitle {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.drive-audit-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.drive-audit-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drive-audit-detail-section h3 {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.drive-audit-detail-grid {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 12px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 12px 14px;
+}
+
+.drive-audit-detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.drive-audit-detail-grid > div[data-span="full"] {
+  grid-column: 1 / -1;
+}
+
+.drive-audit-detail-grid dt {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.drive-audit-detail-grid dd {
+  color: var(--ui-text-primary);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-semibold);
+  gap: 2px;
+  line-height: 1.5;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drive-audit-detail-grid dd small {
+  color: var(--ui-text-secondary);
+  font-size: var(--text-ui-xs);
+}
+
+.drive-audit-detail-pills {
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  gap: 6px !important;
+}
+
+.drive-audit-detail-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-ui-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-audit-detail-ua {
+  font-size: var(--text-ui-xs) !important;
+  font-weight: var(--font-weight-medium, 500) !important;
+}
+
+.drive-audit-detail-json {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-md);
+  color: var(--ui-text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-ui-xs);
+  line-height: 1.5;
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.drive-audit-detail-empty {
+  color: var(--ui-text-tertiary);
+  font-size: var(--text-ui-xs);
+  margin: 0;
+}
+
+.drive-audit-detail-footer {
+  border-top: 1px solid var(--ui-border-subtle);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 20px;
+}
+
+@media (max-width: 560px) {
+  .drive-audit-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
