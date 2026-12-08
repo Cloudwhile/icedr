@@ -98,6 +98,24 @@ describe("runDriveRefreshTasks", () => {
       target: "shares",
     });
   });
+
+  it("reports tag refresh failure as partial rather than full refresh success", async () => {
+    const tasks = createTasks({
+      tags: vi.fn(async () => {
+        throw new Error("标签加载失败");
+      }),
+    });
+
+    const summary = await runDriveRefreshTasks(tasks);
+
+    expect(summary.status).toBe("partial");
+    expect(summary.failed).toContainEqual({
+      message: "标签加载失败",
+      stale: false,
+      status: "failed",
+      target: "tags",
+    });
+  });
 });
 
 function createTasks(overrides: Partial<DriveRefreshTasks> = {}): DriveRefreshTasks {
@@ -107,6 +125,7 @@ function createTasks(overrides: Partial<DriveRefreshTasks> = {}): DriveRefreshTa
     shares: overrides.shares ?? createSuccessTask("shares"),
     shareSettings: overrides.shareSettings ?? createSuccessTask("shareSettings"),
     storage: overrides.storage ?? createSuccessTask("storage"),
+    tags: overrides.tags ?? createSuccessTask("tags"),
     transfers: overrides.transfers ?? createSuccessTask("transfers"),
   };
 }

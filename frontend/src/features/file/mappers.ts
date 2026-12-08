@@ -18,6 +18,7 @@ export function mapFileNodeToDriveItem(node: FileNodeResponse): DriveItem {
     sizeBytes: node.sizeBytes,
     shared: false,
     starred: node.starred,
+    ...(node.tags && node.tags.length > 0 ? { tags: node.tags } : {}),
     archivedAt: node.archivedAt,
     archivedBy: node.archivedBy,
     originalParentNodeId: node.originalParentNodeId,

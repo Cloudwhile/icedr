@@ -87,6 +87,7 @@ export class FileNodesService {
       ownerUserId?: string | null;
       spaceScope?: string;
       state?: string;
+      tagId?: string;
     } = {},
   ) {
     const state = this.normalizeListState(options.state);
@@ -94,6 +95,7 @@ export class FileNodesService {
     return this.fileNodesRepository.list(workspaceId, parentNodeId, state, {
       ownerUserId: spaceScope === 'personal' ? options.ownerUserId : undefined,
       spaceScope,
+      ...(options.tagId?.trim() ? { tagId: options.tagId.trim() } : {}),
     });
   }
 

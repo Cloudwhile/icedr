@@ -243,6 +243,11 @@ async function mockIcedrApi(
       return;
     }
 
+    if (method === "GET" && path === "/file-tags") {
+      await fulfillJson(route, []);
+      return;
+    }
+
     if (method === "GET" && path === "/shares") {
       await fulfillJson(route, state.shareCreated ? [registeredShare()] : []);
       return;

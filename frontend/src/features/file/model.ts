@@ -1,4 +1,4 @@
-import type { FilePreviewCapability } from "@/lib/drive-api";
+import type { FilePreviewCapability, FileTagSummary } from "@/lib/drive-api";
 
 export type Locale = string;
 export type LanguageOption = {
@@ -8,7 +8,7 @@ export type LanguageOption = {
 export type ThemeMode = "dark" | "light";
 export type ThemePreference = "system" | ThemeMode;
 export type DriveModule = "drive" | "links" | "transfers";
-export type DriveShortcutNav = "shared" | "recent" | "starred" | "trash";
+export type DriveShortcutNav = "shared" | "recent" | "starred" | "tags" | "trash";
 export type DriveWorkspaceNav = DriveModule | DriveShortcutNav;
 export type DriveUserNav = DriveWorkspaceNav | "settings";
 export type DriveItemKind = "folder" | "doc" | "sheet" | "image" | "video" | "archive" | "other";
@@ -89,6 +89,7 @@ export type LocalIconName =
   | "stop"
   | "storage"
   | "sun"
+  | "tag"
   | "terminal"
   | "tick"
   | "time"
@@ -118,6 +119,7 @@ export type DriveItem = {
   sizeBytes: number | null;
   shared: boolean;
   starred: boolean;
+  tags?: FileTagSummary[];
   archivedAt?: string | null;
   archivedBy?: string | null;
   originalParentNodeId?: string | null;
@@ -257,6 +259,7 @@ export const navItems: Array<{ id: DriveWorkspaceNav; icon: LocalIconName }> = [
   { id: "links", icon: "link" },
   { id: "transfers", icon: "transfer" },
   { id: "starred", icon: "star" },
+  { id: "tags", icon: "tag" },
   { id: "trash", icon: "trash" },
 ];
 

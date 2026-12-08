@@ -855,6 +855,28 @@ export type FilePreviewCapability = {
   downloadOnly: boolean;
 };
 
+export type FileTagColor =
+  | "blue"
+  | "green"
+  | "amber"
+  | "red"
+  | "purple"
+  | "slate";
+
+export type FileTagSummary = {
+  id: string;
+  name: string;
+  color: FileTagColor;
+};
+
+export type FileTagItem = FileTagSummary & {
+  workspaceId: string;
+  spaceScope: DriveSpaceScope;
+  itemCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type FileNodeResponse = {
   id: string;
   workspaceId: string;
@@ -870,6 +892,7 @@ export type FileNodeResponse = {
   ownerUserId: string | null;
   spaceScope: DriveSpaceScope;
   starred: boolean;
+  tags?: FileTagSummary[];
   archivedAt: string | null;
   archivedBy: string | null;
   originalParentNodeId: string | null;
@@ -891,6 +914,8 @@ export type FileNodeSearchQuery = Partial<{
   state: FileNodeListState;
   shared: "shared" | "unshared" | "all";
   starred: boolean;
+  tagId: string;
+  tagged: boolean;
   createdFrom: string;
   createdTo: string;
   updatedFrom: string;

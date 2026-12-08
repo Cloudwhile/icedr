@@ -263,6 +263,7 @@ model Workspace {
 
   shareSetting   WorkspaceShareSetting?
   fileNodes      FileNode[]
+  fileTags       FileTag[]
   uploadSessions UploadSession[]
   transferTasks  TransferTask[]
   shareLinks     ShareLink[]
@@ -334,6 +335,7 @@ model FileNode {
   parent    FileNode?     @relation("FileNodeHierarchy", fields: [parentNodeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   children  FileNode[]    @relation("FileNodeHierarchy")
   versions  FileVersion[]
+  nodeTags  FileNodeTag[]
 
   @@index([workspaceId, spaceScope])
   @@index([workspaceId, spaceScope, parentNodeId], map: "file_nodes_workspace_scope_parent_idx")
@@ -343,6 +345,39 @@ model FileNode {
   @@index([mountedStoragePolicyId], map: "file_nodes_mounted_storage_policy_id_idx")
   @@unique([workspaceId, spaceScope, ownerScopeKey, directoryKey, nameKey], map: "file_nodes_scope_directory_name_key")
   @@map("file_nodes")
+}
+
+model FileTag {
+  id            String   @id
+  workspaceId   String   @map("workspace_id")
+  spaceScope    String   @default("workspace") @map("space_scope")
+  ownerScopeKey String   @map("owner_scope_key")
+  ownerUserId   String?  @map("owner_user_id")
+  name          String
+  nameKey       String   @map("name_key")
+  color         String   @default("blue")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  nodeTags  FileNodeTag[]
+
+  @@unique([workspaceId, spaceScope, ownerScopeKey, nameKey], map: "file_tags_scope_name_key")
+  @@index([workspaceId, spaceScope, ownerScopeKey], map: "file_tags_workspace_scope_idx")
+  @@map("file_tags")
+}
+
+model FileNodeTag {
+  nodeId    String   @map("node_id")
+  tagId     String   @map("tag_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  node FileNode @relation(fields: [nodeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tag  FileTag  @relation(fields: [tagId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([nodeId, tagId])
+  @@index([tagId], map: "file_node_tags_tag_id_idx")
+  @@map("file_node_tags")
 }
 
 model FileVersion {

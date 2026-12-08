@@ -24,6 +24,7 @@ const driveRouteNavs: Record<string, DriveUserNav> = {
   "/settings": "settings",
   "/shared": "shared",
   "/starred": "starred",
+  "/tags": "tags",
   "/transfers": "transfers",
   "/trash": "trash",
 };

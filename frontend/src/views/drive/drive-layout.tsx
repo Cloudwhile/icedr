@@ -21,7 +21,7 @@ const buttonTypeAttr: { type?: "button" } = {
   type: "button",
 };
 
-const workspaceShortcutNavIds = ["shared", "recent", "starred", "trash"] as const;
+const workspaceShortcutNavIds = ["shared", "recent", "starred", "tags", "trash"] as const;
 const userFunctionNavIds = ["links", "transfers"] as const;
 
 export type DriveViewMode = "list" | "grid";

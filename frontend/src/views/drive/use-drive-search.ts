@@ -20,6 +20,7 @@ const searchPageSize = 100;
 
 type UseDriveSearchOptions = {
   activeNav: DriveUserNav;
+  activeTagId?: string | null;
   allKnownItems: DriveItem[];
   archivedItems: DriveItem[];
   currentFolderId: string | null;
@@ -35,6 +36,7 @@ type UseDriveSearchOptions = {
 
 export function useDriveSearch({
   activeNav,
+  activeTagId = null,
   allKnownItems,
   archivedItems,
   currentFolderId,
@@ -61,21 +63,23 @@ export function useDriveSearch({
 
   const hasSearchFilters = useMemo(() => hasActiveDriveSearchFilters(searchFilters), [searchFilters]);
   const serverSearchActive = Boolean(workspaceId && searchEnabled && (query.trim().length > 0 || hasSearchFilters));
+  const effectiveTagId = activeNav === "tags" ? (activeTagId ?? null) : null;
   const searchScopeKey = useMemo(
-    () => JSON.stringify({ activeNav, spaceScope, workspaceId }),
-    [activeNav, spaceScope, workspaceId],
+    () => JSON.stringify({ activeNav, effectiveTagId, spaceScope, workspaceId }),
+    [activeNav, effectiveTagId, spaceScope, workspaceId],
   );
   const searchContextParentNodeId = searchFilters.state === "context" && activeNav === "drive" && currentFolderId
     ? currentFolderId
     : undefined;
   const searchRequestKey = useMemo(() => JSON.stringify({
     activeNavForView: activeNav,
+    effectiveTagId,
     filters: searchFilters,
     parentNodeId: searchContextParentNodeId ?? null,
     query: query.trim(),
     spaceScope,
     workspaceId,
-  }), [activeNav, query, searchContextParentNodeId, searchFilters, spaceScope, workspaceId]);
+  }), [activeNav, effectiveTagId, query, searchContextParentNodeId, searchFilters, spaceScope, workspaceId]);
   const [searchCursor, setSearchCursor] = useState({ key: searchRequestKey, offset: 0 });
   if (searchCursor.key !== searchRequestKey) {
     setSearchCursor({ key: searchRequestKey, offset: 0 });
@@ -99,14 +103,25 @@ export function useDriveSearch({
     if (serverSearchActive) {
       let scope = scopedSearchItems;
       if (activeNav === "starred") scope = scope.filter((item) => item.starred);
+      if (activeNav === "tags") {
+        scope = effectiveTagId
+          ? scope.filter((item) => item.tags?.some((tag) => tag.id === effectiveTagId))
+          : scope.filter((item) => (item.tags?.length ?? 0) > 0);
+      }
       return sortForView(scope);
     }
     if (activeNav === "shared") return sortForView(driveItems.filter((item) => item.shared));
     if (activeNav === "starred") return sortForView(driveItems.filter((item) => item.starred));
+    if (activeNav === "tags") {
+      const taggedItems = effectiveTagId
+        ? driveItems.filter((item) => item.tags?.some((tag) => tag.id === effectiveTagId))
+        : driveItems.filter((item) => (item.tags?.length ?? 0) > 0);
+      return sortForView(taggedItems);
+    }
     if (activeNav === "recent") return sortForView(driveItems);
     if (activeNav === "trash") return sortForView(archivedItems);
     return sortForView(getChildItems(currentFolderId, driveItems));
-  }, [activeNav, archivedItems, currentFolderId, driveItems, scopedSearchItems, searchFilters, serverSearchActive]);
+  }, [activeNav, archivedItems, currentFolderId, driveItems, effectiveTagId, scopedSearchItems, searchFilters, serverSearchActive]);
   const searchScopeLabel = useMemo(() => {
     if (activeNav === "drive") return currentFolderName ?? currentSpaceRootLabel;
     if (activeNav === "settings") return t("app.settings");
@@ -143,6 +158,11 @@ export function useDriveSearch({
         state,
         shared,
         ...(activeNav === "starred" ? { starred: true } : {}),
+        ...(effectiveTagId
+          ? { tagId: effectiveTagId }
+          : activeNav === "tags"
+            ? { tagged: true }
+            : {}),
         ...(searchContextParentNodeId !== undefined ? { parentNodeId: searchContextParentNodeId } : {}),
         spaceScope,
         ...(searchFilters.type !== "all" ? { type: searchFilters.type } : {}),
@@ -177,7 +197,7 @@ export function useDriveSearch({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeNav, getApiFeedback, query, registeredSharesRef, searchContextParentNodeId, searchExecutionKey, searchFilters, searchOffset, searchRequestKey, searchScopeKey, serverSearchActive, spaceScope, workspaceId]);
+  }, [activeNav, effectiveTagId, getApiFeedback, query, registeredSharesRef, searchContextParentNodeId, searchExecutionKey, searchFilters, searchOffset, searchRequestKey, searchScopeKey, serverSearchActive, spaceScope, workspaceId]);
 
   const applyDriveSort = (sortBy: DriveSortBy, sortDirection: DriveSortDirection) => {
     setSearchFilters((filters) => ({

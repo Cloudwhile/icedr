@@ -16,6 +16,8 @@ import { DriveUploadHud } from "@/components/ui/drive-upload-hud";
 import { DriveHiddenFileInput } from "@/components/ui/drive-hidden-file-input";
 import { DriveDestructiveDialogs } from "@/components/drive/drive-destructive-dialogs";
 import { DriveFilterPanel } from "@/components/drive/drive-filter-panel";
+import { DriveTagsBar } from "@/components/drive/drive-tags-bar";
+import { FileTagManageDialog } from "@/components/drive/file-tag-manage-dialog";
 import { UploadConflictDialogs } from "@/components/drive/upload-conflict-dialogs";
 import { WorkspaceRefreshStatus } from "@/components/drive/workspace-refresh-status";
 import { AppLoading, LdrsLoadingState, WorkspaceSkeleton } from "@/components/common/ui/loading-state";
@@ -47,6 +49,7 @@ import { DriveSettingsWorkspace } from "./drive-settings";
 import { defaultDriveSearchFilters } from "./drive-search-model";
 import { useDriveTransfers } from "./use-drive-transfers";
 import { useDriveSearch } from "./use-drive-search";
+import { useDriveTagSelection, useDriveTags } from "./use-drive-tags";
 import { useDriveFileActions } from "./use-drive-file-actions";
 import { useDriveDetailsPanel } from "./use-drive-details-panel";
 import { createLatestDriveItemsRequestRunner } from "./drive-items-refresh";
@@ -137,6 +140,14 @@ export function DriveWorkbench({
   const initialPreviewOpenedRef = useRef<string | null>(null);
   const serverSearchActiveRef = useRef(false);
   const retrySearchRef = useRef<() => void>(() => undefined);
+  const refreshFileTagsRef = useRef<
+    (
+      targetWorkspaceId?: string | null,
+      targetSpaceScope?: DriveSpaceScope,
+      options?: { dedupeInFlight?: boolean; throwOnError?: boolean },
+    ) => Promise<unknown>
+  >(() => Promise.resolve([]));
+  const fileTagsLoadedContextRef = useRef("");
   const workspaceIdRef = useRef<string | null>(null);
   const spaceScopeRef = useRef<DriveSpaceScope>("workspace");
   const registeredSharesRef = useRef<RegisteredShare[]>([]);
@@ -202,6 +213,7 @@ export function DriveWorkbench({
   ) => {
     return getDriveApiErrorMessage(error, t, { fallbackKey, scope });
   }, [t]);
+  const { selectedTagId, setActiveTagId } = useDriveTagSelection(workspaceId, spaceScope);
   const {
     applyDriveSort,
     clearSearchFilters,
@@ -226,6 +238,7 @@ export function DriveWorkbench({
     toggleFilters,
   } = useDriveSearch({
     activeNav: activeNavForView,
+    activeTagId: selectedTagId,
     allKnownItems,
     archivedItems,
     currentFolderId,
@@ -256,6 +269,7 @@ export function DriveWorkbench({
     shared: searchFilters.shared,
     size: searchFilters.size,
     state: searchFilters.state,
+    tagId: activeNavForView === "tags" ? selectedTagId : null,
     type: searchFilters.type,
     updated: searchFilters.updated,
   });
@@ -385,6 +399,7 @@ export function DriveWorkbench({
   const refreshDriveItems = useCallback(async (
     targetWorkspaceId = workspaceIdRef.current,
     targetSpaceScope = spaceScopeRef.current,
+    options?: { skipTagsRefresh?: boolean },
   ) => {
     if (!targetWorkspaceId) return driveRefreshSkipped("files");
     const targetContext = `${targetWorkspaceId}:${targetSpaceScope}`;
@@ -404,6 +419,9 @@ export function DriveWorkbench({
       setArchivedItems(withShareFlags(archivedNodes.map(mapFileNodeToDriveItem), latestShares));
       driveItemsContextRef.current = targetContext;
       setFilesError(null);
+      if (stale && !options?.skipTagsRefresh) {
+        void refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope);
+      }
       if (stale && serverSearchActiveRef.current) {
         retrySearchRef.current();
       }
@@ -487,6 +505,39 @@ export function DriveWorkbench({
       tone,
     });
   }, []);
+  const {
+    activeTagId,
+    allTaggedCount,
+    fileTags,
+    handleCreateAndAssignTag,
+    handleCreateTag,
+    handleDeleteTag,
+    handleMergeTag,
+    handleUpdateItemTags,
+    handleUpdateTag,
+    loadedTagsScopeKey,
+    refreshFileTags,
+    setTagManageOpen,
+    tagManageOpen,
+  } = useDriveTags({
+    driveItems,
+    getApiFeedback,
+    refreshDriveItems,
+    retrySearch,
+    selectedTagId,
+    serverSearchActive,
+    setActiveTagId,
+    setDriveItems,
+    showFeedback,
+    spaceScope,
+    workspaceId,
+  });
+  useEffect(() => {
+    refreshFileTagsRef.current = refreshFileTags;
+  }, [refreshFileTags]);
+  useEffect(() => {
+    fileTagsLoadedContextRef.current = loadedTagsScopeKey;
+  }, [loadedTagsScopeKey]);
   const {
     cancelUploadTransfer,
     cancelUploadConflictDiscard,
@@ -588,14 +639,36 @@ export function DriveWorkbench({
     setFocusedItemId, setRenamingItemId, setSelected, showFeedback, showStorageInsufficient,
     spaceScope, startUploadFile, uploadActor, workspaceId,
   });
+  const refreshTags = useCallback(async (
+    targetWorkspaceId = workspaceIdRef.current,
+    targetSpaceScope = spaceScopeRef.current,
+  ) => {
+    if (!targetWorkspaceId) return driveRefreshSkipped("tags");
+    const targetContext = `${targetWorkspaceId}:${targetSpaceScope}`;
+    const stale = fileTagsLoadedContextRef.current === targetContext;
+    try {
+      await refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope, {
+        throwOnError: true,
+      });
+      fileTagsLoadedContextRef.current = targetContext;
+      return driveRefreshSucceeded("tags");
+    } catch (error) {
+      return driveRefreshFailed(
+        "tags",
+        getApiFeedback(error, "errors.unknown"),
+        stale,
+      );
+    }
+  }, [getApiFeedback]);
   const handleWorkspaceRefreshComplete = useDriveRefreshFeedback(locale);
   const refreshTasks = useMemo(() => ({
-    files: () => refreshDriveItems(),
+    files: () => refreshDriveItems(undefined, undefined, { skipTagsRefresh: true }),
     shares: () => refreshShares(),
     shareSettings: () => refreshShareSettings(),
     storage: () => refreshStorageUsage(),
+    tags: () => refreshTags(),
     transfers: () => refreshTransfers(),
-  }), [refreshDriveItems, refreshShareSettings, refreshShares, refreshStorageUsage, refreshTransfers]);
+  }), [refreshDriveItems, refreshShareSettings, refreshShares, refreshStorageUsage, refreshTags, refreshTransfers]);
   const {
     lastSummary: workspaceRefreshSummary,
     refreshing: workspaceRefreshing,
@@ -980,6 +1053,17 @@ export function DriveWorkbench({
             <div className="drive-workspace-content" data-details-open={showDetailsPanel ? "true" : undefined}>
               <MotionSurface key={`${activeModule}-${currentFolderId ?? "root"}`} preset="surface" aria-busy={workspaceBusy} className="drive-workspace-body">
                 {showSettingsSkeleton ? <WorkspaceSkeleton activeModule={activeModule} palette={palette} viewMode={viewMode} /> : showWorkspaceLoader ? activeModule === "drive" ? <DriveFileCollectionSkeleton palette={palette} viewMode={viewMode} /> : <LdrsLoadingState label={t("app.syncing")} palette={palette} minHeight="min(420px, calc(100dvh - 180px))" size={30} /> : <>
+                    {activeModule === "drive" && activeNavForView === "tags" ? (
+                      <DriveTagsBar
+                        activeTagId={activeTagId}
+                        allTaggedCount={allTaggedCount}
+                        onOpenCreate={() => setTagManageOpen(true)}
+                        onOpenManage={() => setTagManageOpen(true)}
+                        onSelectTag={setActiveTagId}
+                        palette={palette}
+                        tags={fileTags}
+                      />
+                    ) : null}
                     {activeModule === "drive" ? <FilesModule onKeyboardAction={(action, items) => { if (action === "copy") copyItems(items); else if (action === "cut") cutItems(items); else if (activeNavForView === "trash") deletePermanentlyItems(items); else archiveItems(items); }} activeNav={activeNavForView} canLoadMore={searchCanLoadMore} canPaste={canPasteClipboard} createMenuItems={createMenuItems} destructivePending={{ archive: archivePending, delete: permanentDeletePending, restore: restorePending }} currentFolderId={currentFolderId} error={serverSearchActive ? searchError : filesError} hasQuery={query.trim().length > 0 || hasSearchFilters} items={filteredFiles} loadingMore={searchLoadingMore} onArchiveItem={item => archiveItems([item])} onBlankGoRoot={openRoot} onBlankGoUp={goUp} onBlankPaste={pasteClipboard} onBlankRefresh={refreshWorkspace} onBlankSelect={clearSelection} onCancelRenameItem={cancelRenameItem} onClearSearch={clearSearchContext} onCommitRenameItem={commitRenameItem} onDeletePermanentlyItem={item => deletePermanentlyItems([item])} onLoadMore={loadMoreSearchResults} onRestoreItem={item => restoreItems([item])} onCopyItem={item => copyItemsLink([item])} onCopyNodeItem={copyItem} onDownloadItem={item => downloadItems([item])} onEditItem={editItem} onCutItem={moveItem} onRenameItem={requestRenameItem} onRetrySearch={retrySearch} onSetViewMode={setDirectoryViewMode} onShareItem={item => {
                 setSelected([item.id]);
                 setShareOpen(true);
@@ -1008,7 +1092,7 @@ export function DriveWorkbench({
               {showDetailsPanel && workspaceLoading ? <div className="drive-details-panel">
                   <LdrsLoadingState compact label={t("app.syncing")} palette={palette} minHeight="100%" size={24} />
                 </div> : null}
-              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} isAdmin={isAdminUser(activeUser)} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onDownloadItems={downloadItems} onFolderMountUpdated={() => void refreshDriveItems()} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} workspaceId={workspaceId} /> : null}
+              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} availableTags={fileTags} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} isAdmin={isAdminUser(activeUser)} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onCreateAndAssignTag={handleCreateAndAssignTag} onDownloadItems={downloadItems} onFolderMountUpdated={() => void refreshDriveItems()} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} onUpdateItemTags={handleUpdateItemTags} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} workspaceId={workspaceId} /> : null}
             </div>
           </div>
           <WorkspaceNotificationStack closeLabel={t("app.close")} palette={palette} />
@@ -1051,6 +1135,17 @@ export function DriveWorkbench({
         open={Boolean(openWithDialogItem)}
         options={openWithOptions}
         palette={palette}
+      />
+      <FileTagManageDialog
+        onClose={() => setTagManageOpen(false)}
+        onCreateTag={handleCreateTag}
+        onDeleteTag={handleDeleteTag}
+        onMergeTag={handleMergeTag}
+        onUpdateTag={handleUpdateTag}
+        open={tagManageOpen}
+        palette={palette}
+        tags={fileTags}
+        themeMode={themeMode}
       />
       {activeModule !== "transfers" && activeNav !== "settings" ? (
         <DriveUploadHud

@@ -5,6 +5,7 @@ import {
   Get,
   Head,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
@@ -45,6 +46,8 @@ import {
 } from './file-nodes.dto';
 import { toPublicFileNode } from './file-node-public-response';
 import { FileNodesService } from './file-nodes.service';
+import { UpdateFileNodeTagsDto } from './file-tags.dto';
+import { FileTagsService } from './file-tags.service';
 
 @ApiTags('file-nodes')
 @Controller('file-nodes')
@@ -52,6 +55,7 @@ export class FileNodesController {
   constructor(
     private readonly fileNodesService: FileNodesService,
     private readonly adminGuard: AdminGuardService,
+    @Optional() private readonly fileTagsService?: FileTagsService,
   ) {}
 
   private getSessionActor(
@@ -87,6 +91,7 @@ export class FileNodesController {
           query.spaceScope === 'personal' ? session.user.id : undefined,
         spaceScope: query.spaceScope,
         state: query.state,
+        ...(query.tagId ? { tagId: query.tagId } : {}),
       },
     );
     return nodes.map(toPublicFileNode);
@@ -260,6 +265,32 @@ export class FileNodesController {
       this.getFileAccess(session),
     );
     return toPublicFileNode(node);
+  }
+
+  @Put(':id/tags')
+  async updateFileNodeTags(
+    @Param('id') id: string,
+    @Body() dto: UpdateFileNodeTagsDto,
+    @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'file',
+      'write',
+    );
+    if (!this.fileTagsService) {
+      const node = await this.fileNodesService.getFileNode(
+        id,
+        this.getFileAccess(session),
+      );
+      return toPublicFileNode(node);
+    }
+    const updated = await this.fileTagsService.updateNodeTags(id, dto, {
+      ...this.getFileAccess(session),
+      auditMetadata: createRequestAuditMetadata(session, request),
+    });
+    return toPublicFileNode(updated);
   }
 
   @Post('upload-intents')

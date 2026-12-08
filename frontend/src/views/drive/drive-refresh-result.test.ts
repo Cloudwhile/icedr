@@ -15,12 +15,13 @@ describe("summarizeDriveRefresh", () => {
       driveRefreshSucceeded("shareSettings"),
       driveRefreshSucceeded("transfers"),
       driveRefreshSucceeded("storage"),
+      driveRefreshSucceeded("tags"),
     ]);
 
     expect(summary.status).toBe("success");
     expect(summary.failed).toEqual([]);
     expect(summary.incomplete).toEqual([]);
-    expect(summary.succeeded).toHaveLength(5);
+    expect(summary.succeeded).toHaveLength(6);
   });
 
   it("部分模块失败时返回 partial 并保留失败信息", () => {

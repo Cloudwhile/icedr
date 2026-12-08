@@ -185,6 +185,10 @@ async function mockUploadRecoveryApi(page: Page) {
       await fulfillJson(route, []);
       return;
     }
+    if (method === "GET" && path === "/file-tags") {
+      await fulfillJson(route, []);
+      return;
+    }
     if (method === "GET" && path === "/transfers") {
       await fulfillJson(route, []);
       return;

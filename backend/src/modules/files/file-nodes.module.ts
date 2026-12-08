@@ -11,13 +11,15 @@ import { FilePreviewArtifactsRepository } from './file-preview-artifacts.reposit
 import { FileRetentionSweeperService } from './file-retention-sweeper.service';
 import { FileNodesService } from './file-nodes.service';
 import { FileStorageUsageRepository } from './file-storage-usage.repository';
+import { FileTagsController } from './file-tags.controller';
+import { FileTagsService } from './file-tags.service';
 import { FileUploadPolicyService } from './file-upload-policy.service';
 import { FileUploadService } from './file-upload.service';
 import { UploadSessionsRepository } from './upload-sessions.repository';
 
 @Module({
   imports: [AuthCoreModule, StorageModule, TransfersModule],
-  controllers: [FileNodesController],
+  controllers: [FileNodesController, FileTagsController],
   providers: [
     FileDownloadIntentsRepository,
     FileNodeVersionsRepository,
@@ -29,8 +31,9 @@ import { UploadSessionsRepository } from './upload-sessions.repository';
     FileUploadService,
     FileDownloadPreviewService,
     FileNodesService,
+    FileTagsService,
     FileRetentionSweeperService,
   ],
-  exports: [FileNodesService],
+  exports: [FileNodesService, FileTagsService],
 })
 export class FileNodesModule {}
