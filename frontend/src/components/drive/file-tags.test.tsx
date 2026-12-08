@@ -1,9 +1,19 @@
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { palettes, type DriveItem } from "@/features/file/model";
-import { searchFileNodes, type FileTagItem } from "@/lib/drive-api";
+import {
+  createFileTag,
+  fetchFileTags,
+  searchFileNodes,
+  updateFileNodeTags,
+  type DriveSpaceScope,
+  type FileNodeResponse,
+  type FileTagItem,
+} from "@/lib/drive-api";
 import { Sidebar } from "@/views/drive/drive-layout";
 import { useDriveSearch } from "@/views/drive/use-drive-search";
+import { useDriveTags } from "@/views/drive/use-drive-tags";
 import { DriveTagsBar } from "./drive-tags-bar";
 import { FileNodeTagsEditor } from "./file-node-tags-editor";
 import { FileTagManageDialog } from "./file-tag-manage-dialog";
@@ -25,12 +35,16 @@ vi.mock("@/lib/drive-api", async () => {
   );
   return {
     ...actual,
+    createFileTag: vi.fn(),
+    fetchFileTags: vi.fn(),
     searchFileNodes: vi.fn(),
+    updateFileNodeTags: vi.fn(),
   };
 });
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
 });
 
 const sampleTags: FileTagItem[] = [
@@ -335,6 +349,172 @@ describe("useDriveSearch tag filtering", () => {
         workspaceId: "workspace-default",
       }),
     );
+
+    rerender({ activeTagId: null });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(180);
+    });
+    expect(searchFileNodes).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        query: "Inc",
+        tagged: true,
+        workspaceId: "workspace-default",
+      }),
+    );
     vi.useRealTimers();
+  });
+});
+
+describe("useDriveTags concurrency and state consistency", () => {
+  it("ignores stale cross-scope refresh responses, preserves concurrent starred updates, and refreshes tags when quick-assign fails after tag creation", async () => {
+    let resolveWorkspaceTags!: (tags: FileTagItem[]) => void;
+    const workspaceTagsPromise = new Promise<FileTagItem[]>((resolve) => {
+      resolveWorkspaceTags = resolve;
+    });
+    const personalTag: FileTagItem = {
+      color: "purple",
+      createdAt: "2026-12-08T00:00:00.000Z",
+      id: "tag-personal",
+      itemCount: 1,
+      name: "Personal",
+      spaceScope: "personal",
+      updatedAt: "2026-12-08T00:00:00.000Z",
+      workspaceId: "workspace-default",
+    };
+
+    vi.mocked(fetchFileTags).mockImplementation((params) => {
+      if (params?.spaceScope === "workspace") {
+        return workspaceTagsPromise;
+      }
+      return Promise.resolve([personalTag]);
+    });
+
+    const getApiFeedback = () => "Error";
+    const refreshDriveItems = () => Promise.resolve();
+    const retrySearch = vi.fn();
+    const setActiveTagId = vi.fn();
+    const showFeedback = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ scope }: { scope: DriveSpaceScope }) => {
+        const [items, setItems] = useState<DriveItem[]>([sampleItem]);
+        const tagsHook = useDriveTags({
+          driveItems: items,
+          getApiFeedback,
+          refreshDriveItems,
+          retrySearch,
+          selectedTagId: null,
+          serverSearchActive: false,
+          setActiveTagId,
+          setDriveItems: setItems,
+          showFeedback,
+          spaceScope: scope,
+          workspaceId: "workspace-default",
+        });
+        return { items, setItems, ...tagsHook };
+      },
+      { initialProps: { scope: "workspace" as DriveSpaceScope } },
+    );
+
+    // Switch to personal space BEFORE workspace tag fetch resolves
+    rerender({ scope: "personal" });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.fileTags.map((t) => t.id)).toEqual(["tag-personal"]);
+
+    // Late workspace response resolves — must NOT overwrite personal tags
+    await act(async () => {
+      resolveWorkspaceTags(sampleTags);
+      await Promise.resolve();
+    });
+    expect(result.current.fileTags.map((t) => t.id)).toEqual(["tag-personal"]);
+
+    // Simulate concurrent starred toggle happening while updateFileNodeTags is in flight
+    let resolveNodeTags!: (node: FileNodeResponse) => void;
+    vi.mocked(updateFileNodeTags).mockImplementationOnce(
+      () =>
+        new Promise<FileNodeResponse>((resolve) => {
+          resolveNodeTags = resolve;
+        }),
+    );
+
+    let updatePromise!: Promise<boolean>;
+    act(() => {
+      updatePromise = result.current.handleUpdateItemTags(sampleItem, [
+        "tag-personal",
+      ]);
+      // Concurrent star update marks doc-1 starred = true while tag update is still pending
+      result.current.setItems((current) =>
+        current.map((item) =>
+          item.id === "doc-1" ? { ...item, starred: true } : item,
+        ),
+      );
+    });
+
+    await act(async () => {
+      resolveNodeTags({
+        archivedAt: null,
+        archivedBy: null,
+        createdAt: "2026-12-08T00:00:00.000Z",
+        hasContent: true,
+        id: "doc-1",
+        kind: "doc",
+        mimeType: "text/markdown",
+        name: "Architecture.md",
+        originalParentNodeId: null,
+        originalPath: null,
+        owner: "Alice",
+        ownerUserId: null,
+        parentNodeId: null,
+        previewCapability: {
+          downloadOnly: false,
+          maxPreviewBytes: 1024,
+          reason: "previewable",
+          renderMode: "markdown",
+          sanitized: false,
+          supported: true,
+        },
+        sizeBytes: 512,
+        spaceScope: "personal",
+        starred: false, // Stale starred=false from server response must NOT clobber concurrent starred=true!
+        tags: [{ color: "purple", id: "tag-personal", name: "Personal" }],
+        updatedAt: "2026-12-08T01:00:00.000Z",
+        workspaceId: "workspace-default",
+      });
+      await updatePromise;
+    });
+
+    expect(result.current.items[0]?.starred).toBe(true);
+    expect(result.current.items[0]?.tags).toEqual([
+      { color: "purple", id: "tag-personal", name: "Personal" },
+    ]);
+
+    // Quick-create succeeds (201) then assign fails -> fileTags must still refresh to include newly created tag
+    const createdQuickTag: FileTagItem = {
+      ...personalTag,
+      id: "tag-quick",
+      name: "Quick",
+    };
+    vi.mocked(createFileTag).mockResolvedValueOnce(createdQuickTag);
+    vi.mocked(updateFileNodeTags).mockRejectedValueOnce(
+      new Error("assign failed"),
+    );
+    vi.mocked(fetchFileTags).mockResolvedValueOnce([
+      personalTag,
+      createdQuickTag,
+    ]);
+
+    let quickOk = true;
+    await act(async () => {
+      quickOk = await result.current.handleCreateAndAssignTag(sampleItem, {
+        name: "Quick",
+      });
+    });
+    expect(quickOk).toBe(false);
+    expect(result.current.fileTags.map((t) => t.id)).toEqual([
+      "tag-personal",
+      "tag-quick",
+    ]);
   });
 });

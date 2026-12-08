@@ -4,11 +4,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { mapFileNodeToDriveItem } from "@/features/file/mappers";
 import type { DriveItem } from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
 import {
@@ -82,13 +82,45 @@ export function useDriveTags({
   workspaceId,
 }: UseDriveTagsOptions) {
   const t = useTranslations();
-  const [fileTags, setFileTags] = useState<FileTagItem[]>([]);
+  const currentScopeKey = `${workspaceId ?? ""}:${spaceScope}`;
+  const [tagState, setTagState] = useState<{
+    scopeKey: string;
+    tags: FileTagItem[];
+  }>({
+    scopeKey: "",
+    tags: [],
+  });
   const [tagManageOpen, setTagManageOpen] = useState(false);
 
-  const activeTagId =
-    selectedTagId && fileTags.some((tag) => tag.id === selectedTagId)
-      ? selectedTagId
-      : null;
+  const latestScopeKeyRef = useRef(currentScopeKey);
+  const selectedTagIdRef = useRef(selectedTagId);
+  const setActiveTagIdRef = useRef(setActiveTagId);
+  const requestIdRef = useRef(0);
+  const inFlightRef = useRef<{
+    promise: Promise<FileTagItem[]>;
+    requestId: number;
+    scopeKey: string;
+  } | null>(null);
+
+  useEffect(() => {
+    latestScopeKeyRef.current = currentScopeKey;
+  }, [currentScopeKey]);
+
+  useEffect(() => {
+    selectedTagIdRef.current = selectedTagId;
+  }, [selectedTagId]);
+
+  useEffect(() => {
+    setActiveTagIdRef.current = setActiveTagId;
+  }, [setActiveTagId]);
+
+  const fileTags = useMemo(
+    () => (tagState.scopeKey === currentScopeKey ? tagState.tags : []),
+    [currentScopeKey, tagState],
+  );
+
+  // Keep DriveTagsBar and useDriveSearch aligned on the exact same activeTagId
+  const activeTagId = selectedTagId;
 
   const allTaggedCount = useMemo(
     () => driveItems.filter((item) => (item.tags?.length ?? 0) > 0).length,
@@ -97,48 +129,70 @@ export function useDriveTags({
 
   const refreshFileTags = useCallback(
     async (
-      targetWorkspaceId = workspaceId,
-      targetSpaceScope = spaceScope,
+      targetWorkspaceId: string | null = workspaceId,
+      targetSpaceScope: DriveSpaceScope = spaceScope,
+      options: { dedupeInFlight?: boolean; throwOnError?: boolean } = {},
     ) => {
+      const targetScopeKey = `${targetWorkspaceId ?? ""}:${targetSpaceScope}`;
       if (!targetWorkspaceId) {
-        setFileTags([]);
+        if (targetScopeKey === latestScopeKeyRef.current) {
+          setTagState({ scopeKey: targetScopeKey, tags: [] });
+        }
         return [];
       }
-      try {
-        const nextTags = await fetchFileTags({
-          spaceScope: targetSpaceScope,
-          workspaceId: targetWorkspaceId,
-        });
-        setFileTags(nextTags);
-        return nextTags;
-      } catch {
-        return [];
+      if (
+        options.dedupeInFlight &&
+        inFlightRef.current?.scopeKey === targetScopeKey
+      ) {
+        return inFlightRef.current.promise;
       }
+      const requestId = ++requestIdRef.current;
+      const run = (async () => {
+        try {
+          const nextTags = await fetchFileTags({
+            spaceScope: targetSpaceScope,
+            workspaceId: targetWorkspaceId,
+          });
+          if (
+            requestId !== requestIdRef.current ||
+            targetScopeKey !== latestScopeKeyRef.current
+          ) {
+            return nextTags;
+          }
+          setTagState({ scopeKey: targetScopeKey, tags: nextTags });
+          if (
+            selectedTagIdRef.current &&
+            !nextTags.some((tag) => tag.id === selectedTagIdRef.current)
+          ) {
+            setActiveTagIdRef.current(null);
+          }
+          return nextTags;
+        } catch (error) {
+          if (options.throwOnError) {
+            throw error;
+          }
+          return [];
+        } finally {
+          if (inFlightRef.current?.requestId === requestId) {
+            inFlightRef.current = null;
+          }
+        }
+      })();
+      inFlightRef.current = {
+        promise: run,
+        requestId,
+        scopeKey: targetScopeKey,
+      };
+      return run;
     },
     [spaceScope, workspaceId],
   );
 
   useEffect(() => {
     if (!workspaceId) return;
-    let cancelled = false;
-    void fetchFileTags({ spaceScope, workspaceId })
-      .then((nextTags) => {
-        if (cancelled) return;
-        setFileTags(nextTags);
-        if (
-          selectedTagId &&
-          !nextTags.some((tag) => tag.id === selectedTagId)
-        ) {
-          setActiveTagId(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setFileTags([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTagId, setActiveTagId, spaceScope, workspaceId]);
+    latestScopeKeyRef.current = `${workspaceId}:${spaceScope}`;
+    void refreshFileTags(workspaceId, spaceScope, { dedupeInFlight: true });
+  }, [refreshFileTags, spaceScope, workspaceId]);
 
   const handleCreateTag = useCallback(
     async (input: { color: FileTagColor; name: string }): Promise<boolean> => {
@@ -231,12 +285,16 @@ export function useDriveTags({
     ],
   );
 
-  const applyUpdatedNode = useCallback(
-    (updatedItem: DriveItem, previousShared: boolean) => {
+  const applyUpdatedNodeTags = useCallback(
+    (nodeId: string, tags: DriveItem["tags"], updatedAt?: string) => {
       setDriveItems((current) =>
         current.map((candidate) =>
-          candidate.id === updatedItem.id
-            ? { ...updatedItem, shared: previousShared }
+          candidate.id === nodeId
+            ? {
+                ...candidate,
+                ...(updatedAt ? { modifiedAt: updatedAt } : {}),
+                tags: tags ?? [],
+              }
             : candidate,
         ),
       );
@@ -251,13 +309,10 @@ export function useDriveTags({
     async (item: DriveItem, tagIds: string[]): Promise<boolean> => {
       try {
         const updatedNode = await updateFileNodeTags(item.id, tagIds);
-        const mapped = mapFileNodeToDriveItem(updatedNode);
-        applyUpdatedNode(
-          {
-            ...mapped,
-            tags: updatedNode.tags ?? [],
-          },
-          item.shared,
+        applyUpdatedNodeTags(
+          updatedNode.id,
+          updatedNode.tags ?? [],
+          updatedNode.updatedAt,
         );
         await refreshFileTags();
         showFeedback(t("tags.itemUpdated"), "success");
@@ -267,7 +322,7 @@ export function useDriveTags({
         return false;
       }
     },
-    [applyUpdatedNode, getApiFeedback, refreshFileTags, showFeedback, t],
+    [applyUpdatedNodeTags, getApiFeedback, refreshFileTags, showFeedback, t],
   );
 
   const handleCreateAndAssignTag = useCallback(
@@ -276,6 +331,7 @@ export function useDriveTags({
       input: { color?: FileTagColor; name: string },
     ): Promise<boolean> => {
       if (!workspaceId) return false;
+      let createdTag = false;
       try {
         const created = await createFileTag({
           color: input.color ?? "blue",
@@ -283,27 +339,28 @@ export function useDriveTags({
           spaceScope,
           workspaceId,
         });
+        createdTag = true;
         const currentIds = (item.tags ?? []).map((tag) => tag.id);
         const nextIds = [...new Set([...currentIds, created.id])];
         const updatedNode = await updateFileNodeTags(item.id, nextIds);
-        const mapped = mapFileNodeToDriveItem(updatedNode);
-        applyUpdatedNode(
-          {
-            ...mapped,
-            tags: updatedNode.tags ?? [],
-          },
-          item.shared,
+        applyUpdatedNodeTags(
+          updatedNode.id,
+          updatedNode.tags ?? [],
+          updatedNode.updatedAt,
         );
         await refreshFileTags();
         showFeedback(t("tags.itemUpdated"), "success");
         return true;
       } catch (error) {
+        if (createdTag) {
+          await refreshFileTags();
+        }
         showFeedback(getApiFeedback(error, "errors.unknown", "form"), "error");
         return false;
       }
     },
     [
-      applyUpdatedNode,
+      applyUpdatedNodeTags,
       getApiFeedback,
       refreshFileTags,
       showFeedback,

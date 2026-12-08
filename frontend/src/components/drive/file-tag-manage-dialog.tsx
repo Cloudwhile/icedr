@@ -89,10 +89,10 @@ export function FileTagManageDialog({
         name: trimmed,
       });
       if (ok) {
-        setEditingTag(null);
+        setEditingTag((current) => (current?.id === tagId ? null : current));
       }
     } finally {
-      setBusyTagId(null);
+      setBusyTagId((current) => (current === tagId ? null : current));
     }
   };
 
@@ -109,10 +109,12 @@ export function FileTagManageDialog({
     try {
       const ok = await onMergeTag(sourceTagId, mergingTag.targetId);
       if (ok) {
-        setMergingTag(null);
+        setMergingTag((current) =>
+          current?.sourceId === sourceTagId ? null : current,
+        );
       }
     } finally {
-      setBusyTagId(null);
+      setBusyTagId((current) => (current === sourceTagId ? null : current));
     }
   };
 
@@ -122,10 +124,10 @@ export function FileTagManageDialog({
     try {
       const ok = await onDeleteTag(tagId);
       if (ok) {
-        setConfirmDeleteId(null);
+        setConfirmDeleteId((current) => (current === tagId ? null : current));
       }
     } finally {
-      setBusyTagId(null);
+      setBusyTagId((current) => (current === tagId ? null : current));
     }
   };
 
@@ -200,6 +202,7 @@ export function FileTagManageDialog({
               const isMerging = mergingTag?.sourceId === tag.id;
               const isConfirmingDelete = confirmDeleteId === tag.id;
               const isBusy = busyTagId === tag.id;
+              const hasBusyOperation = busyTagId !== null;
               const mergeTargets = tags.filter((candidate) => candidate.id !== tag.id);
 
               return (
@@ -220,7 +223,7 @@ export function FileTagManageDialog({
                     <div className="drive-tag-manage-actions">
                       <ToolButton
                         aria-label={t("tags.editAria", { name: tag.name })}
-                        disabled={isBusy}
+                        disabled={hasBusyOperation}
                         label={t("actions.edit")}
                         onClick={() => {
                           setConfirmDeleteId(null);
@@ -246,7 +249,7 @@ export function FileTagManageDialog({
                       {mergeTargets.length > 0 ? (
                         <ToolButton
                           aria-label={t("tags.mergeAria", { name: tag.name })}
-                          disabled={isBusy}
+                          disabled={hasBusyOperation}
                           label={t("tags.merge")}
                           onClick={() => {
                             setConfirmDeleteId(null);
@@ -272,7 +275,7 @@ export function FileTagManageDialog({
                       {isConfirmingDelete ? (
                         <>
                           <ToolButton
-                            disabled={isBusy}
+                            disabled={hasBusyOperation}
                             isPending={isBusy}
                             label={t("tags.deleteConfirm")}
                             onClick={() => void handleConfirmDelete(tag.id)}
@@ -285,7 +288,7 @@ export function FileTagManageDialog({
                             <LocalIcon name="trash" size={14} />
                           </ToolButton>
                           <ToolButton
-                            disabled={isBusy}
+                            disabled={hasBusyOperation}
                             label={t("actions.cancel")}
                             onClick={() => setConfirmDeleteId(null)}
                             palette={palette}
@@ -299,7 +302,7 @@ export function FileTagManageDialog({
                       ) : (
                         <ToolButton
                           aria-label={t("tags.deleteAria", { name: tag.name })}
-                          disabled={isBusy}
+                          disabled={hasBusyOperation}
                           label={t("actions.delete")}
                           onClick={() => {
                             setEditingTag(null);

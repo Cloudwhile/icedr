@@ -140,6 +140,13 @@ export function DriveWorkbench({
   const initialPreviewOpenedRef = useRef<string | null>(null);
   const serverSearchActiveRef = useRef(false);
   const retrySearchRef = useRef<() => void>(() => undefined);
+  const refreshFileTagsRef = useRef<
+    (
+      targetWorkspaceId?: string | null,
+      targetSpaceScope?: DriveSpaceScope,
+      options?: { throwOnError?: boolean },
+    ) => Promise<unknown>
+  >(() => Promise.resolve([]));
   const workspaceIdRef = useRef<string | null>(null);
   const spaceScopeRef = useRef<DriveSpaceScope>("workspace");
   const registeredSharesRef = useRef<RegisteredShare[]>([]);
@@ -261,6 +268,7 @@ export function DriveWorkbench({
     shared: searchFilters.shared,
     size: searchFilters.size,
     state: searchFilters.state,
+    tagId: activeNavForView === "tags" ? selectedTagId : null,
     type: searchFilters.type,
     updated: searchFilters.updated,
   });
@@ -403,7 +411,7 @@ export function DriveWorkbench({
       workspaceId: targetWorkspaceId,
       spaceScope: targetSpaceScope,
       state: "archived"
-    })]), ([activeNodes, archivedNodes]) => {
+    }), refreshFileTagsRef.current(targetWorkspaceId, targetSpaceScope, { throwOnError: true })]), ([activeNodes, archivedNodes]) => {
       const latestShares = registeredSharesRef.current;
       setDriveItems(withShareFlags(activeNodes.map(mapFileNodeToDriveItem), latestShares));
       setArchivedItems(withShareFlags(archivedNodes.map(mapFileNodeToDriveItem), latestShares));
@@ -502,6 +510,7 @@ export function DriveWorkbench({
     handleMergeTag,
     handleUpdateItemTags,
     handleUpdateTag,
+    refreshFileTags,
     setTagManageOpen,
     tagManageOpen,
   } = useDriveTags({
@@ -517,6 +526,9 @@ export function DriveWorkbench({
     spaceScope,
     workspaceId,
   });
+  useEffect(() => {
+    refreshFileTagsRef.current = refreshFileTags;
+  }, [refreshFileTags]);
   const {
     cancelUploadTransfer,
     cancelUploadConflictDiscard,

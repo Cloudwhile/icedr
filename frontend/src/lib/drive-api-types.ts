@@ -915,6 +915,7 @@ export type FileNodeSearchQuery = Partial<{
   shared: "shared" | "unshared" | "all";
   starred: boolean;
   tagId: string;
+  tagged: boolean;
   createdFrom: string;
   createdTo: string;
   updatedFrom: string;

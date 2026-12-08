@@ -158,7 +158,11 @@ export function useDriveSearch({
         state,
         shared,
         ...(activeNav === "starred" ? { starred: true } : {}),
-        ...(effectiveTagId ? { tagId: effectiveTagId } : {}),
+        ...(effectiveTagId
+          ? { tagId: effectiveTagId }
+          : activeNav === "tags"
+            ? { tagged: true }
+            : {}),
         ...(searchContextParentNodeId !== undefined ? { parentNodeId: searchContextParentNodeId } : {}),
         spaceScope,
         ...(searchFilters.type !== "all" ? { type: searchFilters.type } : {}),
