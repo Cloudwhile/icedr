@@ -67,6 +67,8 @@ export type ShareContentSummary = {
 export type RegisteredShare = {
   token: string;
   workspaceId?: string;
+  creatorUserId?: string | null;
+  creatorName?: string;
   title: string;
   mode: RegisteredShareMode;
   owner: string;
@@ -110,6 +112,8 @@ function mapShareApiResponse(response: ShareApiResponse): RegisteredShare {
   return {
     token: response.token,
     workspaceId: response.workspaceId,
+    creatorUserId: response.creatorUserId,
+    creatorName: response.creatorName,
     title: response.title,
     mode: response.mode,
     owner: response.owner,
@@ -220,6 +224,72 @@ export async function revokeRegisteredShare(token: string) {
   const response = await requestShareApi<ShareApiResponse>(`/shares/${encodeURIComponent(token)}`, {
     method: "DELETE",
   });
+  return mapShareApiResponse(response);
+}
+
+const BATCH_REVOKE_CHUNK_SIZE = 100;
+
+export async function batchRevokeRegisteredShares(tokens: string[]) {
+  const uniqueTokens = [
+    ...new Set(tokens.map((token) => token.trim()).filter(Boolean)),
+  ];
+  if (uniqueTokens.length === 0) {
+    return {
+      failed: [] as string[],
+      failedCount: 0,
+      revoked: [] as RegisteredShare[],
+      revokedCount: 0,
+    };
+  }
+
+  const revoked: RegisteredShare[] = [];
+  const failed: string[] = [];
+  let hadSuccessfulChunk = false;
+
+  for (
+    let offset = 0;
+    offset < uniqueTokens.length;
+    offset += BATCH_REVOKE_CHUNK_SIZE
+  ) {
+    const chunk = uniqueTokens.slice(offset, offset + BATCH_REVOKE_CHUNK_SIZE);
+    try {
+      const response = await requestShareApi<{
+        failed: string[];
+        failedCount: number;
+        revoked: ShareApiResponse[];
+        revokedCount: number;
+      }>("/shares/batch-revoke", {
+        body: JSON.stringify({ tokens: chunk }),
+        method: "POST",
+      });
+      hadSuccessfulChunk = true;
+      revoked.push(...response.revoked.map(mapShareApiResponse));
+      failed.push(...response.failed);
+    } catch (error) {
+      if (!hadSuccessfulChunk) {
+        throw error;
+      }
+      failed.push(...uniqueTokens.slice(offset));
+      break;
+    }
+  }
+
+  return {
+    failed,
+    failedCount: failed.length,
+    revoked,
+    revokedCount: revoked.length,
+  };
+}
+
+export async function renewRegisteredShare(token: string, extendDays: number) {
+  const response = await requestShareApi<ShareApiResponse>(
+    `/shares/${encodeURIComponent(token)}/renew`,
+    {
+      body: JSON.stringify({ extendDays }),
+      method: "PATCH",
+    },
+  );
   return mapShareApiResponse(response);
 }
 

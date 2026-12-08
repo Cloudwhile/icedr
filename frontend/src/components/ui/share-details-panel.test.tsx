@@ -18,10 +18,12 @@ vi.mock("@/features/share/registry", () => ({
 
 vi.mock("@/i18n/react", () => ({
   useLocale: () => "en",
+  useTimeZone: () => "UTC",
   useTranslations: () =>
     (key: string, values?: Record<string, string | number>) => {
       if (values?.name !== undefined) return `${key}:${values.name}`;
       if (values?.count !== undefined) return `${key}:${values.count}`;
+      if (values?.value !== undefined) return `${key}:${values.value}`;
       return key;
     },
 }));
@@ -115,6 +117,29 @@ describe("ShareDetailsPanel", () => {
     expect(
       await screen.findByText("share.originalName:original.txt"),
     ).toBeInTheDocument();
+  });
+
+  it("displays creatorName, visit and download stats, and formatted expiry timestamp with hours and minutes", async () => {
+    fetchManagementMock.mockResolvedValue({
+      ...createShare([]),
+      creatorName: "Alex Chen",
+      downloadCount: 9,
+      expiresAt: "2026-08-01T14:35:00.000Z",
+      visitCount: 42,
+    });
+
+    render(
+      <ShareDetailsPanel
+        onClose={vi.fn()}
+        palette={palettes.light}
+        token="share-token"
+      />,
+    );
+
+    expect(await screen.findByText("Alex Chen")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("9")).toBeInTheDocument();
+    expect(screen.getByText(/14:35|02:35/)).toBeInTheDocument();
   });
 });
 

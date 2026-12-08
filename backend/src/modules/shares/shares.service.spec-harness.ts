@@ -13,10 +13,11 @@ import { MailService } from '../admin/mail/mail.service';
 import { BootstrapStateService } from '../admin/setup/bootstrap-state.service';
 import { StorageService } from '../storage/storage.service';
 import { WorkspacesService } from '../admin/workspaces/workspaces.service';
-import type { CreateShareDto, ShareResponse } from './shares.dto';
+import type { CreateShareDto, SharePolicy, ShareResponse } from './shares.dto';
 import type {
   NormalizedCreateShareDto,
   ShareContentMemberSnapshot,
+  ShareCreatorAccess,
 } from './share-content.types';
 import { ShareContentRepository } from './share-content.repository';
 import { ShareContentService } from './share-content.service';
@@ -34,7 +35,12 @@ import {
 } from './share-rate-limit.repository';
 import { SharesRepository } from './shares.repository';
 import { SharesService } from './shares.service';
-import { resolveShareDownloadPolicy } from './share-download-policy';
+import {
+  isShareExpired,
+  resolveEffectiveShareExpiry,
+  resolveShareDownloadPolicy,
+  resolveShareExpiresAtMs,
+} from './share-download-policy';
 
 export const createDto = (): CreateShareDto => ({
   title: 'ICEDR Roadmap.docx',
@@ -116,6 +122,8 @@ export class SharesRepositorySpecDouble {
   >();
   private readonly downloadIntents = new Map<string, StoredIntent>();
   private claimSequence = 0;
+  private readonly userNames = new Map<string, string>();
+  private readonly tokenMutationQueues = new Map<string, Promise<void>>();
   readonly auditEvents: Array<{
     action: string;
     createdAt: string;
@@ -123,12 +131,25 @@ export class SharesRepositorySpecDouble {
     metadata: Record<string, unknown>;
   }> = [];
 
+  setCreatorDisplayName(userId: string, displayName: string) {
+    this.userNames.set(userId, displayName);
+  }
+
   create(
     dto: NormalizedCreateShareDto,
     creatorUserId?: string,
     members: ShareContentMemberSnapshot[] = [],
   ) {
+    const cleanPolicy: SharePolicy = { ...dto.policy };
+    delete cleanPolicy.expiresAt;
+    delete cleanPolicy.renewedAt;
     const token = `s_${Math.random().toString(36).slice(2, 14)}`;
+    const createdAt = new Date().toISOString();
+    const expiresAtMs = resolveShareExpiresAtMs({
+      createdAt,
+      expiresDays: dto.expiresDays,
+      policy: cleanPolicy,
+    });
     const share: StoredSpecShare = {
       token,
       url: `http://localhost:13000/share/s/${token}`,
@@ -143,11 +164,13 @@ export class SharesRepositorySpecDouble {
       allowDownload: dto.allowDownload,
       allowPreview: dto.allowPreview,
       expiresDays: dto.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
       remark: dto.remark,
-      policy: dto.policy,
-      downloadPolicy: resolveShareDownloadPolicy(dto.policy),
+      policy: cleanPolicy,
+      downloadPolicy: resolveShareDownloadPolicy(cleanPolicy),
       scopeMode: dto.scopeMode,
-      createdAt: new Date().toISOString(),
+      createdAt,
       revokedAt: null,
     };
     this.shares.set(token, share);
@@ -192,13 +215,234 @@ export class SharesRepositorySpecDouble {
   revoke(token: string) {
     const share = this.shares.get(token);
     if (!share) return null;
-    const revoked = { ...share, revokedAt: new Date().toISOString() };
+    const revoked = {
+      ...share,
+      revokedAt: share.revokedAt ?? new Date().toISOString(),
+    };
     this.shares.set(token, revoked);
     return revoked;
   }
 
-  list() {
-    return [...this.shares.values()];
+  private runTokenMutation<T>(
+    token: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.tokenMutationQueues.get(token) ?? Promise.resolve();
+    const result = previous.then(() => operation());
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.tokenMutationQueues.set(token, settled);
+    void settled.then(() => {
+      if (this.tokenMutationQueues.get(token) === settled) {
+        this.tokenMutationQueues.delete(token);
+      }
+    });
+    return result;
+  }
+
+  async revokeWithAudit(
+    token: string,
+    auditMetadata: Record<string, unknown> = {},
+    options: { access?: ShareCreatorAccess } = {},
+  ) {
+    return this.runTokenMutation(token, async () => {
+      const share = this.shares.get(token);
+      const isAdmin =
+        !options.access ||
+        options.access.actorRole === 'admin' ||
+        options.access.actorRole === 'owner';
+      if (
+        !share ||
+        (!isAdmin && share.creatorUserId !== options.access?.actorUserId)
+      ) {
+        return null;
+      }
+      if (share.revokedAt) {
+        return { newlyRevoked: false, share };
+      }
+      const revoked = {
+        ...share,
+        revokedAt: new Date().toISOString(),
+      };
+      await this.recordAudit('share.revoked', token, auditMetadata);
+      this.shares.set(token, revoked);
+      return { newlyRevoked: true, share: revoked };
+    });
+  }
+
+  renew(
+    token: string,
+    input: { expiresDays: number; policy: ShareResponse['policy'] },
+  ) {
+    const share = this.shares.get(token);
+    if (!share) return null;
+    const expiresAtMs = resolveShareExpiresAtMs({
+      createdAt: share.createdAt,
+      expiresDays: input.expiresDays,
+      policy: input.policy,
+    });
+    const renewed: StoredSpecShare = {
+      ...share,
+      expiresDays: input.expiresDays,
+      expiresAt:
+        expiresAtMs === null ? null : new Date(expiresAtMs).toISOString(),
+      policy: input.policy,
+      downloadPolicy: resolveShareDownloadPolicy(input.policy),
+    };
+    this.shares.set(token, renewed);
+    return renewed;
+  }
+
+  async renewWithAudit(
+    token: string,
+    input: {
+      access?: ShareCreatorAccess;
+      auditMetadata?: Record<string, unknown>;
+      extendDays: number;
+      settings?: { allowPermanent: boolean; maxExpiresDays: number } | null;
+    },
+  ) {
+    return this.runTokenMutation(token, async () => {
+      const share = this.shares.get(token);
+      const isAdmin =
+        !input.access ||
+        input.access.actorRole === 'admin' ||
+        input.access.actorRole === 'owner';
+      if (
+        !share ||
+        (!isAdmin && share.creatorUserId !== input.access?.actorUserId)
+      ) {
+        return { status: 'not_found' as const };
+      }
+      if (share.revokedAt) {
+        return { status: 'revoked' as const };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const previousExpiry = resolveEffectiveShareExpiry(
+        share,
+        input.settings,
+        nowMs,
+      );
+      const previousExpiresAtMs = previousExpiry.effectiveExpiresAtMs;
+      const previousExpiresAt =
+        previousExpiresAtMs === null
+          ? null
+          : new Date(previousExpiresAtMs).toISOString();
+
+      let nextExpiresDays = 0;
+      let nextExpiresAt: string | null = null;
+      if (input.extendDays > 0) {
+        const baseMs =
+          !previousExpiry.expired &&
+          previousExpiresAtMs !== null &&
+          previousExpiresAtMs > nowMs
+            ? previousExpiresAtMs
+            : nowMs;
+        const rawNextMs = baseMs + input.extendDays * 86_400_000;
+        const cappedNextMs =
+          input.settings && input.settings.maxExpiresDays > 0
+            ? Math.min(
+                rawNextMs,
+                nowMs + input.settings.maxExpiresDays * 86_400_000,
+              )
+            : rawNextMs;
+        nextExpiresAt = new Date(cappedNextMs).toISOString();
+        nextExpiresDays = Math.max(
+          1,
+          Math.ceil((cappedNextMs - nowMs) / 86_400_000),
+        );
+      }
+
+      const nextPolicy: SharePolicy = {
+        ...share.policy,
+        expiresAt: nextExpiresAt,
+        expiresUnit: 'days',
+        expiresValue: nextExpiresDays,
+        renewedAt: nowIso,
+      };
+      await this.recordAudit('share.renewed', token, {
+        ...(input.auditMetadata ?? {}),
+        expiresAt: nextExpiresAt,
+        extendDays: input.extendDays,
+        previousExpiresAt,
+      });
+      const renewed: StoredSpecShare = {
+        ...share,
+        expiresDays: nextExpiresDays,
+        expiresAt: nextExpiresAt,
+        policy: nextPolicy,
+        downloadPolicy: resolveShareDownloadPolicy(nextPolicy),
+      };
+      this.shares.set(token, renewed);
+      return { share: renewed, status: 'renewed' as const };
+    });
+  }
+
+  private toManagementSpecShare(share: StoredSpecShare) {
+    const matchingEvents = this.auditEvents.filter(
+      (event) => event.target === share.token,
+    );
+    const visitCount = matchingEvents.filter(
+      (event) => event.action === 'share.viewed',
+    ).length;
+    const downloadCount = matchingEvents.filter(
+      (event) => event.action === 'share.download_started',
+    ).length;
+    const accessTimestamps = matchingEvents
+      .filter((event) =>
+        [
+          'share.viewed',
+          'share.download_intent_created',
+          'share.download_started',
+          'share.preview_requested',
+        ].includes(event.action),
+      )
+      .map((event) => event.createdAt);
+    const lastAccessAt = accessTimestamps.sort().at(-1) ?? null;
+    const maxDownloads = share.downloadPolicy.maxDownloads ?? 0;
+    const maxViews = share.policy.maxViews ?? 0;
+    const exhausted =
+      (maxDownloads > 0 && downloadCount >= maxDownloads) ||
+      (maxViews > 0 && visitCount >= maxViews);
+    const creatorName =
+      (share.creatorUserId
+        ? this.userNames.get(share.creatorUserId)
+        : undefined) ?? share.owner;
+
+    return {
+      ...share,
+      creatorName,
+      creatorUserId: share.creatorUserId,
+      downloadCount,
+      lastAccessAt,
+      riskLevel: 'normal' as const,
+      status: share.revokedAt
+        ? ('revoked' as const)
+        : isShareExpired(share)
+          ? ('expired' as const)
+          : exhausted
+            ? ('exhausted' as const)
+            : ('active' as const),
+      visitCount,
+    };
+  }
+
+  findManagementByToken(token: string) {
+    const share = this.shares.get(token);
+    return Promise.resolve(share ? this.toManagementSpecShare(share) : null);
+  }
+
+  list(workspaceId?: string, creatorUserId?: string) {
+    return [...this.shares.values()]
+      .filter(
+        (share) =>
+          (!workspaceId || share.workspaceId === workspaceId) &&
+          (!creatorUserId || share.creatorUserId === creatorUserId),
+      )
+      .map((share) => this.toManagementSpecShare(share));
   }
 
   recordAudit(
@@ -342,9 +586,7 @@ export class SharesRepositorySpecDouble {
         revoked: false,
       });
     }
-    const expiresAt =
-      new Date(share.createdAt).getTime() + share.expiresDays * 86400000;
-    if (share.revokedAt || expiresAt <= Date.now()) {
+    if (share.revokedAt || isShareExpired(share)) {
       return Promise.resolve({
         viewCount: 0,
         expired: !share.revokedAt,
@@ -383,12 +625,10 @@ export class SharesRepositorySpecDouble {
   commit(input: CommitShareDownloadIntentInput) {
     const share = this.shares.get(input.shareToken);
     if (!share) return Promise.resolve({ status: 'share-missing' as const });
-    const expiresAt =
-      new Date(share.createdAt).getTime() + share.expiresDays * 86400000;
     if (share.revokedAt) {
       return Promise.resolve({ status: 'share-revoked' as const });
     }
-    if (expiresAt <= Date.now()) {
+    if (isShareExpired(share)) {
       return Promise.resolve({ status: 'share-expired' as const });
     }
     const intent = this.findUsableDownloadIntent(

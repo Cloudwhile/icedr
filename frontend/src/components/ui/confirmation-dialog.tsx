@@ -20,7 +20,7 @@ export type ConfirmationDialogProps = {
   supportingContent?: ReactNode;
   title: string;
   confirmLabel: string;
-  tone?: "danger" | "warning";
+  tone?: "accent" | "danger" | "warning";
 };
 
 export function ConfirmationDialog({
@@ -75,7 +75,7 @@ export function ConfirmationDialog({
         <div className="icedr-confirmation-main">
           <header className="icedr-confirmation-header">
             <span className="icedr-confirmation-icon" aria-hidden="true">
-              <LocalIcon name="exclamation" size={18} />
+              <LocalIcon name={icon ?? "exclamation"} size={18} />
             </span>
             <div className="icedr-confirmation-copy">
               <h2 id={titleId}>{title}</h2>

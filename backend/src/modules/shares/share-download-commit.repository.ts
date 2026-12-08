@@ -72,11 +72,16 @@ export class ShareDownloadCommitRepository {
       const parsedPolicy =
         typeof share.policySnapshot === 'string'
           ? (JSON.parse(share.policySnapshot) as {
+              expiresAt?: string | null;
               expiresUnit?: string;
               expiresValue?: number;
             })
           : ((share.policySnapshot as
-              | { expiresUnit?: string; expiresValue?: number }
+              | {
+                  expiresAt?: string | null;
+                  expiresUnit?: string;
+                  expiresValue?: number;
+                }
               | null
               | undefined) ?? null);
       if (
@@ -85,6 +90,7 @@ export class ShareDownloadCommitRepository {
             createdAt: share.createdAt,
             expiresDays: share.expiresDays,
             policy: parsedPolicy as {
+              expiresAt?: string | null;
               expiresUnit?: 'hours' | 'days';
               expiresValue?: number;
             } | null,

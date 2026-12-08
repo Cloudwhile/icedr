@@ -3,6 +3,7 @@ import {
   GoneException,
   NotFoundException,
 } from '@nestjs/common';
+import type { SharePolicyDto } from './shares.dto';
 import {
   createDto,
   createNode,
@@ -280,5 +281,322 @@ describe('SharesService core', () => {
     await expect(service.createShare(createDto())).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+
+  it('renews active or expired shares and writes share.renewed audit events', async () => {
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 3 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const beforeExpiresMs = Date.parse(created.expiresAt ?? '');
+    expect(Number.isFinite(beforeExpiresMs)).toBe(true);
+
+    const renewed = await service.renewShare(
+      created.token,
+      7,
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    const afterExpiresMs = Date.parse(renewed.expiresAt ?? '');
+    expect(afterExpiresMs).toBeGreaterThan(beforeExpiresMs + 6 * 86_400_000);
+    expect(
+      repository.auditEvents.some(
+        (event) =>
+          event.action === 'share.renewed' && event.target === created.token,
+      ),
+    ).toBe(true);
+  });
+
+  it('batch revokes owned shares while reporting unauthorized tokens in failed', async () => {
+    const mine = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const others = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-other' },
+    );
+
+    const result = await service.batchRevokeShares(
+      [mine.token, others.token, 's_missing'],
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(result.revokedCount).toBe(1);
+    expect(result.revoked[0]?.token).toBe(mine.token);
+    expect(result.failed).toEqual([others.token, 's_missing']);
+  });
+
+  it('strips untrusted policy.expiresAt and policy.renewedAt on share creation', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-01T00:00:00.000Z'));
+    const created = await service.createShare({
+      ...createDto(),
+      expiresDays: 3,
+      policy: {
+        ...createDto().policy,
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        renewedAt: '2099-01-01T00:00:00.000Z',
+      } as unknown as SharePolicyDto,
+    });
+
+    expect(created.policy.expiresAt).toBeUndefined();
+    expect(created.policy.renewedAt).toBeUndefined();
+    expect(created.expiresAt).toBe('2026-07-04T00:00:00.000Z');
+  });
+
+  it('propagates workspace settings lookup errors during renewShare', async () => {
+    const created = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'admin', actorUserId: 'admin-1' },
+    );
+    jest
+      .spyOn(workspacesService, 'getShareSettings')
+      .mockRejectedValueOnce(new Error('database unavailable'));
+
+    await expect(
+      service.renewShare(
+        created.token,
+        0,
+        {},
+        { actorRole: 'admin', actorUserId: 'admin-1' },
+      ),
+    ).rejects.toThrow('database unavailable');
+  });
+
+  it('restores visitor view and download access after renewing an expired share and tracks stats in management details', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-01T00:00:00.000Z'));
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 1 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    jest.setSystemTime(new Date('2026-07-03T00:00:00.000Z'));
+    await expectShareError(service.getShare(created.token), 'SHARE_EXPIRED');
+
+    await service.renewShare(
+      created.token,
+      5,
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    const viewed = await service.getShare(created.token);
+    expect(viewed.token).toBe(created.token);
+
+    const intent = await service.createDownloadIntent(
+      created.token,
+      'roadmap',
+      undefined,
+      { ip: '203.0.113.15' },
+    );
+    const download = await service.downloadSharedNode(
+      created.token,
+      'roadmap',
+      intent.downloadId,
+      { ip: '203.0.113.15' },
+    );
+    expect(download.statusCode).toBe(200);
+
+    const managed = await service.getManagedShare(created.token, {
+      actorRole: 'member',
+      actorUserId: 'user-mina',
+    });
+    expect(managed).toMatchObject({
+      downloadCount: 1,
+      status: 'active',
+      visitCount: 1,
+    });
+  });
+
+  it('applies tightened workspace share expiry policy and actual creator filtering to listShares and getManagedShare', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-01T00:00:00.000Z'));
+    repository.setCreatorDisplayName('user-alex', 'Alex Chen');
+
+    const shareByAlex = await service.createShare(
+      { ...createDto(), expiresDays: 20 },
+      {},
+      { actorRole: 'admin', actorUserId: 'user-alex' },
+    );
+
+    // Filter by actual creator ("Alex Chen") even though file owner is "Mina"
+    const byCreator = await service.listShares(
+      'workspace-default',
+      { actorRole: 'admin', actorUserId: 'user-alex' },
+      { owner: 'alex' },
+    );
+    expect(byCreator.map((item) => item.token)).toEqual([shareByAlex.token]);
+    expect(byCreator[0]?.owner).toBe('Mina');
+    expect(byCreator[0]?.creatorName).toBe('Alex Chen');
+
+    // Admin tightens maxExpiresDays to 3 days, and 4 days pass -> expired by policy
+    jest.spyOn(workspacesService, 'getShareSettings').mockResolvedValue({
+      workspaceId: 'workspace-default',
+      anonymousAccess: 'public',
+      emailRule: 'any',
+      allowedDomains: [],
+      defaultExpiresDays: 3,
+      maxExpiresDays: 3,
+      allowPermanent: false,
+      audit: {
+        ip: true,
+        userAgent: true,
+        downloads: true,
+        anomaly: false,
+        alerts: false,
+      },
+      updatedAt: new Date().toISOString(),
+    });
+    jest.setSystemTime(new Date('2026-07-05T00:00:00.000Z'));
+
+    const expiredList = await service.listShares(
+      'workspace-default',
+      { actorRole: 'admin', actorUserId: 'user-alex' },
+      { status: 'expired' },
+    );
+    expect(expiredList.map((item) => item.token)).toContain(shareByAlex.token);
+    expect(expiredList[0]?.status).toBe('expired');
+
+    const managed = await service.getManagedShare(shareByAlex.token, {
+      actorRole: 'admin',
+      actorUserId: 'user-alex',
+    });
+    expect(managed.status).toBe('expired');
+  });
+
+  it('does not persist renew or revoke state when audit recording throws', async () => {
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 3 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const originalExpiresAt = created.expiresAt;
+
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockRejectedValueOnce(new Error('audit write failed'));
+    await expect(
+      service.renewShare(
+        created.token,
+        7,
+        {},
+        { actorRole: 'member', actorUserId: 'user-mina' },
+      ),
+    ).rejects.toThrow('audit write failed');
+    expect(repository.findByToken(created.token)?.expiresAt).toBe(
+      originalExpiresAt,
+    );
+
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockRejectedValueOnce(new Error('audit write failed'));
+    await expect(
+      service.revokeShare(
+        created.token,
+        {},
+        { actorRole: 'member', actorUserId: 'user-mina' },
+      ),
+    ).rejects.toThrow('audit write failed');
+    expect(repository.findByToken(created.token)?.revokedAt).toBeNull();
+  });
+
+  it('returns committed renewal without failing if share content hydration would throw', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-01T00:00:00.000Z'));
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 2 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareContent = (
+      service as unknown as {
+        shareContent: { withContent: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).shareContent;
+    const withContentSpy = jest
+      .spyOn(shareContent, 'withContent')
+      .mockRejectedValueOnce(new Error('content read failed'));
+
+    const renewed = await service.renewShare(
+      created.token,
+      3,
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(withContentSpy).not.toHaveBeenCalled();
+    expect(renewed.expiresAt).toBe('2026-07-06T00:00:00.000Z');
+  });
+
+  it('preserves committed batch revocations and continues when one token rolls back', async () => {
+    const shareA = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareB = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const shareC = await service.createShare(
+      createDto(),
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    const originalRecordAudit = repository.recordAudit.bind(repository);
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockImplementation(async (action, token, metadata) => {
+        if (action === 'share.revoked' && token === shareB.token) {
+          throw new Error('transient audit failure');
+        }
+        return originalRecordAudit(action, token, metadata);
+      });
+
+    const result = await service.batchRevokeShares(
+      [shareA.token, shareB.token, shareC.token],
+      { actorUserId: 'user-mina' },
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+
+    expect(result.revokedCount).toBe(2);
+    expect(result.revoked.map((item) => item.token)).toEqual([
+      shareA.token,
+      shareC.token,
+    ]);
+    expect(result.failedCount).toBe(1);
+    expect(result.failed).toEqual([shareB.token]);
+    expect(repository.findByToken(shareB.token)?.revokedAt).toBeNull();
+  });
+
+  it('serializes concurrent revokeWithAudit and renewWithAudit on the same token in the spec harness', async () => {
+    const created = await service.createShare(
+      { ...createDto(), expiresDays: 3 },
+      {},
+      { actorRole: 'member', actorUserId: 'user-mina' },
+    );
+    const originalRecordAudit = repository.recordAudit.bind(repository);
+    jest
+      .spyOn(repository, 'recordAudit')
+      .mockImplementation(async (action, token, metadata) => {
+        await Promise.resolve();
+        return originalRecordAudit(action, token, metadata);
+      });
+
+    const [revokeResult, renewResult] = await Promise.all([
+      repository.revokeWithAudit(created.token, {}),
+      repository.renewWithAudit(created.token, { extendDays: 5 }),
+    ]);
+
+    expect(revokeResult?.newlyRevoked).toBe(true);
+    expect(renewResult.status).toBe('revoked');
+    expect(repository.findByToken(created.token)?.revokedAt).not.toBeNull();
   });
 });

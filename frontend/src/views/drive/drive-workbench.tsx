@@ -37,7 +37,13 @@ import { clearStoredAuthToken, defaultPublicSiteSettings, fetchFileNode, fetchFi
 import { safeSetLocalStorage } from "@/lib/safe-storage";
 import { mapFileNodeToDriveItem } from "@/features/file/mappers";
 import { DriveShareDialog } from "./drive-share-dialog";
-import { fetchRegisteredSharesForWorkspace, revokeRegisteredShare, type RegisteredShare } from "@/features/share/registry";
+import {
+  batchRevokeRegisteredShares,
+  fetchRegisteredSharesForWorkspace,
+  renewRegisteredShare,
+  revokeRegisteredShare,
+  type RegisteredShare,
+} from "@/features/share/registry";
 import { DetailsPanel } from "./drive-details-panel";
 import { AppHeader, Sidebar, WorkspaceBar } from "./drive-layout";
 import type { AppMenuItem } from "@/components/ui/app-menu";
@@ -780,13 +786,132 @@ export function DriveWorkbench({
   const clearTransfersAttentionRequest = useCallback(() => {
     setTransfersAttentionRequestKey(0);
   }, []);
-  const closeShareLink = (id: string) => {
-    void revokeRegisteredShare(id).then(() => refreshShares()).then(() => showFeedback(t("links.linkClosed"), "success")).catch((error) => {
-      const message = getApiFeedback(error, "links.closeFailed");
-      setLinksError(message);
-      showFeedback(message, "error");
+  const applyCommittedShareUpdates = useCallback((updates: RegisteredShare[]) => {
+    if (updates.length === 0) return;
+    const updatesByToken = new Map(updates.map((share) => [share.token, share]));
+    const nextShares = registeredSharesRef.current.map((existing) => {
+      const updated = updatesByToken.get(existing.token);
+      if (!updated) return existing;
+      const nextRevokedAt = updated.revokedAt ?? existing.revokedAt ?? null;
+      const maxDownloads =
+        updated.downloadPolicy?.maxDownloads ??
+        existing.downloadPolicy?.maxDownloads ??
+        0;
+      const maxViews =
+        updated.policy?.maxViews ?? existing.policy?.maxViews ?? 0;
+      const downloadCount =
+        updated.downloadCount ?? existing.downloadCount ?? 0;
+      const visitCount = updated.visitCount ?? existing.visitCount ?? 0;
+      const exhausted =
+        (maxDownloads > 0 && downloadCount >= maxDownloads) ||
+        (maxViews > 0 && visitCount >= maxViews);
+      const nextStatus: RegisteredShare["status"] = nextRevokedAt
+        ? "revoked"
+        : updated.expiresDays > 0 &&
+            updated.expiresAt &&
+            Date.parse(updated.expiresAt) <= Date.now()
+          ? "expired"
+          : exhausted
+            ? "exhausted"
+            : "active";
+      return {
+        ...existing,
+        ...updated,
+        contentSummary: updated.contentSummary ?? existing.contentSummary,
+        creatorName: updated.creatorName ?? existing.creatorName,
+        creatorUserId: updated.creatorUserId ?? existing.creatorUserId,
+        downloadCount: updated.downloadCount ?? existing.downloadCount,
+        items: updated.items ?? existing.items,
+        lastAccessAt: updated.lastAccessAt ?? existing.lastAccessAt,
+        revokedAt: nextRevokedAt,
+        riskLevel: updated.riskLevel ?? existing.riskLevel,
+        status: updated.status ?? nextStatus,
+        visitCount: updated.visitCount ?? existing.visitCount,
+      };
     });
-  };
+    registeredSharesRef.current = nextShares;
+    setRegisteredShares(nextShares);
+    setDriveItems((current) => withShareFlags(current, nextShares));
+    setArchivedItems((current) => withShareFlags(current, nextShares));
+  }, []);
+  const closeShareLink = (id: string) =>
+    revokeRegisteredShare(id)
+      .then(async (revokedShare) => {
+        applyCommittedShareUpdates([revokedShare]);
+        const refreshOutcome = await refreshShares();
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
+        showFeedback(t("links.linkClosed"), "success");
+        return true;
+      })
+      .catch((error) => {
+        const message = getApiFeedback(error, "links.closeFailed");
+        setLinksError(message);
+        showFeedback(message, "error");
+        return false;
+      });
+  const batchCloseShareLinks = (tokens: string[]) =>
+    batchRevokeRegisteredShares(tokens)
+      .then(async (result) => {
+        applyCommittedShareUpdates(result.revoked);
+        const refreshOutcome = await refreshShares();
+        return { refreshOutcome, result };
+      })
+      .then(({ refreshOutcome, result }) => {
+        if (result.failedCount > 0) {
+          const message =
+            result.revokedCount > 0
+              ? t("links.batchClosedPartial", {
+                  closed: result.revokedCount,
+                  failed: result.failedCount,
+                })
+              : t("links.closeFailed");
+          setLinksError(message);
+          showFeedback(
+            message,
+            result.revokedCount > 0 ? "warning" : "error",
+          );
+          return result.failed;
+        }
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
+        showFeedback(
+          t("links.batchClosed", { count: result.revokedCount }),
+          "success",
+        );
+        return [];
+      })
+      .catch((error) => {
+        const message = getApiFeedback(error, "links.closeFailed");
+        setLinksError(message);
+        showFeedback(message, "error");
+        return tokens;
+      });
+  const renewShareLink = (id: string, extendDays: number) =>
+    renewRegisteredShare(id, extendDays)
+      .then(async (renewedShare) => {
+        applyCommittedShareUpdates([renewedShare]);
+        const refreshOutcome = await refreshShares();
+        if (refreshOutcome.status === "failed") {
+          setLinksError(refreshOutcome.message);
+        } else {
+          setLinksError(null);
+        }
+        showFeedback(t("links.renewed"), "success");
+        return true;
+      })
+      .catch((error) => {
+        const message = getApiFeedback(error, "links.renewFailed");
+        setLinksError(message);
+        showFeedback(message, "error");
+        return false;
+      });
   const copyShareLink = async (id: string) => {
     const link = linkRows.find(candidate => candidate.token === id);
     if (!link) return;
@@ -1068,7 +1193,21 @@ export function DriveWorkbench({
                 setSelected([item.id]);
                 setShareOpen(true);
               }} onShowDetailsItem={showItemDetails} goUp={goUp} openPreview={openPreview} palette={palette} renamingItemId={renamingItemId} searchLoading={searchLoading} selected={selected} sourceItems={fileModuleSourceItems} openFolder={openFolder} sortBy={searchFilters.sortBy} sortDirection={searchFilters.sortDirection} onSortChange={applyDriveSort} toggleSelected={toggleSelected} toggleStar={toggleStar} viewMode={viewMode} /> : null}
-                    {activeModule === "links" ? <LinksModule error={linksError} links={linkRows} onCloseLink={closeShareLink} onCopyLink={copyShareLink} palette={palette} sourceItems={allKnownItems} /> : null}
+                    {activeModule === "links" ? (
+                      <LinksModule
+                        allowPermanent={shareSettings?.allowPermanent ?? true}
+                        error={linksError}
+                        isAdmin={isAdminUser(activeUser)}
+                        links={registeredShares}
+                        maxExpiresDays={shareSettings?.maxExpiresDays ?? 365}
+                        onBatchCloseLinks={batchCloseShareLinks}
+                        onCloseLink={closeShareLink}
+                        onCopyLink={copyShareLink}
+                        onRenewLink={renewShareLink}
+                        palette={palette}
+                        sourceItems={allKnownItems}
+                      />
+                    ) : null}
                     {activeModule === "transfers" ? <TransfersModule attentionRequestKey={transfersAttentionRequestKey} controllableTransferIds={controllableTransferIds} onAttentionRequestHandled={clearTransfersAttentionRequest} onCancelTransfer={cancelUploadTransfer} onDeleteTransfer={deleteTransferRow} onPauseTransfer={pauseUploadTransfer} onResumeTransfer={resumeUploadTransfer} onRetryTransfer={retryUploadTransfer} palette={palette} rows={visibleTransferRows} /> : null}
                     {activeModule === "settings" ? (
                       <DriveSettingsWorkspace

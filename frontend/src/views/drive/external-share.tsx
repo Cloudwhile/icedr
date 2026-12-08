@@ -179,7 +179,7 @@ export function ExternalShareStandalone({
     token: initialShare?.token === token ? token : "",
     share: initialShare?.token === token ? initialShare : null
   }));
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<unknown>(null);
   const [loadRevision, setLoadRevision] = useState(0);
   const [sourceItems, setSourceItems] = useState<DriveItem[]>(() => initialShare?.token === token ? initialShare.items?.map(item => mapRegisteredShareItemToDriveItem(item, initialShare)) ?? [] : []);
   const previewLoading = resolvedShare.token !== token;
@@ -225,16 +225,38 @@ export function ExternalShareStandalone({
       }
     };
   }, []);
+  const handleTerminalShareError = useCallback((error: unknown) => {
+    if (
+      error instanceof DriveApiError &&
+      (error.code === "SHARE_EXPIRED" || error.code === "SHARE_REVOKED")
+    ) {
+      setSourceItems([]);
+      setLoadFailure(error);
+      setResolvedShare({
+        token,
+        share: null,
+      });
+      return true;
+    }
+    return false;
+  }, [token]);
   const refreshRegisteredShare = useCallback(async (accessSessionId: string) => {
-    const share = await fetchRegisteredShare(token, accessSessionId);
-    setSourceItems(share?.items?.map(item => mapRegisteredShareItemToDriveItem(item, share)) ?? []);
-    setLoadError(share ? null : t("errors.shareUnavailable"));
-    setResolvedShare({
-      token,
-      share: share ?? null,
-    });
-    return share;
-  }, [t, token]);
+    try {
+      const share = await fetchRegisteredShare(token, accessSessionId);
+      setSourceItems(share?.items?.map(item => mapRegisteredShareItemToDriveItem(item, share)) ?? []);
+      setLoadFailure(share ? null : new Error("SHARE_MISSING"));
+      setResolvedShare({
+        token,
+        share: share ?? null,
+      });
+      return share;
+    } catch (error) {
+      if (handleTerminalShareError(error)) {
+        return undefined;
+      }
+      throw error;
+    }
+  }, [handleTerminalShareError, token]);
   useEffect(() => {
     let cancelled = false;
     if (
@@ -250,7 +272,7 @@ export function ExternalShareStandalone({
         const share = await fetchRegisteredShare(token);
         if (!cancelled) {
           setSourceItems(share?.items?.map(item => mapRegisteredShareItemToDriveItem(item, share)) ?? []);
-          setLoadError(share ? null : t("errors.shareUnavailable"));
+          setLoadFailure(share ? null : new Error("SHARE_MISSING"));
           setResolvedShare({
             token,
             share: share ?? null
@@ -259,7 +281,7 @@ export function ExternalShareStandalone({
       } catch (error) {
         if (!cancelled) {
           setSourceItems([]);
-          setLoadError(getDriveApiErrorMessage(error, t, { fallbackKey: "share.unavailable", scope: "share" }));
+          setLoadFailure(error);
           setResolvedShare({
             token,
             share: null
@@ -271,12 +293,24 @@ export function ExternalShareStandalone({
     return () => {
       cancelled = true;
     };
-  }, [initialShare?.token, loadRevision, t, token]);
+  }, [initialShare?.token, loadRevision, token]);
   const retryLoad = useCallback(() => {
-    setLoadError(null);
+    setLoadFailure(null);
     setResolvedShare({ token: "", share: null });
     setLoadRevision((revision) => revision + 1);
   }, []);
+  const loadErrorCode =
+    loadFailure instanceof DriveApiError ? (loadFailure.code ?? null) : null;
+  const loadError = loadFailure
+    ? loadFailure instanceof Error && loadFailure.message === "SHARE_MISSING"
+      ? t("errors.shareUnavailable")
+      : getDriveApiErrorMessage(loadFailure, t, {
+          fallbackKey: "share.unavailable",
+          scope: "share",
+        })
+    : null;
+  const isShareExpiredError = loadErrorCode === "SHARE_EXPIRED";
+  const isShareRevokedError = loadErrorCode === "SHARE_REVOKED";
   return <div className="external-share-root" style={{
     minHeight: "100dvh",
     background: "transparent",
@@ -288,14 +322,27 @@ export function ExternalShareStandalone({
         <ApiErrorState
           fillViewport
           homeLabel={t("notFound.openHome")}
-          message={loadError ?? t("errors.shareUnavailable")}
+          icon={isShareExpiredError ? "clock" : isShareRevokedError ? "link_off" : "exclamation"}
+          message={
+            isShareExpiredError
+              ? t("share.expiredDescription")
+              : isShareRevokedError
+                ? t("share.revokedDescription")
+                : (loadError ?? t("errors.shareUnavailable"))
+          }
           onHome={() => router.push("/")}
-          onRetry={retryLoad}
+          onRetry={isShareExpiredError || isShareRevokedError ? undefined : retryLoad}
           palette={palette}
           retryLabel={t("notFound.reload")}
-          title={t("share.unavailable")}
+          title={
+            isShareExpiredError
+              ? t("share.expiredTitle")
+              : isShareRevokedError
+                ? t("errors.shareRevoked")
+                : t("share.unavailable")
+          }
         />
-      ) : <ExternalSharePreview key={token} collection={collection} expiresLabel={expiresLabel} locale={locale} onRefreshShare={refreshRegisteredShare} registeredShare={registeredShare} palette={palette} setThemeMode={setThemeMode} siteSettings={siteSettings} sourceItems={sourceItems} themeMode={themeMode} totalSize={totalSize} />}
+      ) : <ExternalSharePreview key={token} collection={collection} expiresLabel={expiresLabel} locale={locale} onRefreshShare={refreshRegisteredShare} onTerminalShareError={handleTerminalShareError} registeredShare={registeredShare} palette={palette} setThemeMode={setThemeMode} siteSettings={siteSettings} sourceItems={sourceItems} themeMode={themeMode} totalSize={totalSize} />}
     </div>;
 }
 
@@ -304,6 +351,7 @@ function ExternalSharePreview({
   expiresLabel,
   locale,
   onRefreshShare,
+  onTerminalShareError,
   palette,
   registeredShare,
   setThemeMode,
@@ -316,6 +364,7 @@ function ExternalSharePreview({
   expiresLabel: string;
   locale: Locale;
   onRefreshShare: (accessSessionId: string) => Promise<RegisteredShare | undefined>;
+  onTerminalShareError: (error: unknown) => boolean;
   palette: Palette;
   registeredShare: RegisteredShare;
   setThemeMode: React.Dispatch<React.SetStateAction<ThemeMode>>;
@@ -613,6 +662,7 @@ function ExternalSharePreview({
     void actionPromise
       .then(() => setAuthOpen(false))
       .catch((error) => {
+        if (onTerminalShareError(error)) return;
         resetExpiredAccessSession(error);
         showVisitorFeedback({
           message: getDriveApiErrorMessage(error, t, {
