@@ -623,4 +623,86 @@ describe('AuditService', () => {
       expect(values).toContain('workspace-postgres');
     }
   });
+
+  it('marks high-risk events and filters by riskLevel', async () => {
+    const findMany = jest.fn(() =>
+      Promise.resolve([
+        {
+          id: 'audit_policy',
+          action: 'system.auth_policy_updated',
+          actor: 'account',
+          target: 'auth-policy',
+          workspaceId: null,
+          shareToken: null,
+          nodeId: null,
+          metadata: { actorEmail: 'admin@example.com' },
+          createdAt: new Date('2026-08-12T02:00:00.000Z'),
+        },
+        {
+          id: 'audit_view',
+          action: 'share.viewed',
+          actor: 'visitor',
+          target: 'shr_secret_token_1234',
+          workspaceId: 'ws-1',
+          shareToken: 'shr_secret_token_1234',
+          nodeId: null,
+          metadata: {},
+          createdAt: new Date('2026-08-12T01:00:00.000Z'),
+        },
+      ]),
+    );
+    const service = new AuditService({
+      auditEvent: { findMany },
+    } as unknown as PrismaService);
+
+    const highOnly = await service.listEvents({ riskLevel: 'high' });
+    expect(highOnly.items.map((item) => item.id)).toEqual(['audit_policy']);
+    expect(highOnly.items[0]?.riskLevel).toBe('high');
+
+    const normalOnly = await service.listEvents({ riskLevel: 'normal' });
+    expect(normalOnly.items.map((item) => item.id)).toEqual(['audit_view']);
+    expect(normalOnly.items[0]?.riskLevel).toBe('normal');
+  });
+
+  it('exports CSV and JSON with masked share tokens and formula-safe cells', async () => {
+    const findMany = jest.fn(() =>
+      Promise.resolve([
+        {
+          id: 'audit_export_1',
+          action: 'share.access_code_failed',
+          actor: 'visitor',
+          target: 'shr_secret_token_9876',
+          workspaceId: 'ws-1',
+          shareToken: 'shr_secret_token_9876',
+          nodeId: 'node-1',
+          metadata: {
+            ip: '203.0.113.42',
+            reason: '=CMD|calc',
+            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          },
+          createdAt: new Date('2026-08-12T03:00:00.000Z'),
+        },
+      ]),
+    );
+    const service = new AuditService({
+      auditEvent: { findMany },
+    } as unknown as PrismaService);
+
+    const csv = await service.exportEvents({ riskLevel: 'high' }, 'csv');
+    expect(csv.contentType).toBe('text/csv; charset=utf-8');
+    expect(csv.filename).toMatch(/^icedr-audit-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(csv.body).not.toContain('shr_secret_token_9876');
+    expect(csv.body).toContain('shr_••••9876');
+    expect(csv.body).toContain("'=CMD|calc");
+
+    const json = await service.exportEvents({ riskLevel: 'high' }, 'json');
+    expect(json.contentType).toBe('application/json; charset=utf-8');
+    const parsed = JSON.parse(json.body) as {
+      exportedCount: number;
+      items: Array<{ shareToken: string; riskLevel: string }>;
+    };
+    expect(parsed.exportedCount).toBe(1);
+    expect(parsed.items[0]?.shareToken).toBe('shr_••••9876');
+    expect(parsed.items[0]?.riskLevel).toBe('high');
+  });
 });

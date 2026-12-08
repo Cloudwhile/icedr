@@ -13,10 +13,18 @@ describe('AuditController', () => {
         total: 0,
       }),
     );
+    const exportEvents = jest.fn(() =>
+      Promise.resolve({
+        body: '\uFEFFid,createdAt\r\n',
+        contentType: 'text/csv; charset=utf-8',
+        filename: 'icedr-audit-2026-08-12.csv',
+      }),
+    );
     const requirePermission = jest.fn(() =>
       Promise.resolve({ user: { role: 'admin' } }),
     );
     const auditService = {
+      exportEvents,
       listEvents,
     } as unknown as AuditService;
     const adminGuard = {
@@ -27,6 +35,7 @@ describe('AuditController', () => {
       adminGuard,
       auditService,
       controller: new AuditController(auditService, adminGuard),
+      exportEvents,
       listEvents,
       requirePermission,
     };
@@ -67,5 +76,48 @@ describe('AuditController', () => {
       ForbiddenException,
     );
     expect(listEvents).not.toHaveBeenCalled();
+  });
+
+  it('guards and streams audit export downloads', async () => {
+    const { controller, exportEvents, requirePermission } = createController();
+    const setHeader = jest.fn();
+    const send = jest.fn();
+    const status = jest.fn(() => ({ send }));
+
+    await controller.exportEvents(
+      'Bearer admin',
+      { format: 'csv', riskLevel: 'high', scope: 'all' },
+      { setHeader, status } as never,
+    );
+
+    expect(requirePermission).toHaveBeenCalledWith(
+      'Bearer admin',
+      'audit',
+      'read',
+    );
+    expect(exportEvents).toHaveBeenCalledWith(
+      { riskLevel: 'high', scope: 'all' },
+      'csv',
+    );
+    expect(setHeader).toHaveBeenCalledWith(
+      'Content-Type',
+      'text/csv; charset=utf-8',
+    );
+    expect(setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      'attachment; filename="icedr-audit-2026-08-12.csv"',
+    );
+    expect(status).toHaveBeenCalledWith(200);
+    expect(send).toHaveBeenCalledWith('\uFEFFid,createdAt\r\n');
+  });
+
+  it('rejects audit export when admin permission check fails', async () => {
+    const { controller, exportEvents, requirePermission } = createController();
+    requirePermission.mockRejectedValueOnce(new ForbiddenException());
+
+    await expect(
+      controller.exportEvents('Bearer member', { format: 'json' }, {} as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(exportEvents).not.toHaveBeenCalled();
   });
 });
