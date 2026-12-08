@@ -656,6 +656,26 @@ function FileTable({
                   {item.name}
                 </button>
                 {item.shared ? <LocalIcon name="user_group" size={15} color={palette.subtle} /> : null}
+                {item.tags && item.tags.length > 0 ? (
+                  <span className="drive-file-row-tags">
+                    {item.tags.slice(0, 2).map((tag) => (
+                      <span
+                        className="drive-file-tag-pill"
+                        data-tag-color={tag.color}
+                        key={tag.id}
+                        title={tag.name}
+                      >
+                        <span aria-hidden="true" className="drive-tag-dot" />
+                        <span className="icedr-truncate">{tag.name}</span>
+                      </span>
+                    ))}
+                    {item.tags.length > 2 ? (
+                      <span className="drive-file-tag-overflow">
+                        +{item.tags.length - 2}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
                 <span className="drive-file-meta-text icedr-truncate">
                   <span className="drive-file-meta-kind">{kindLabel}</span>
                   <span className="drive-file-meta-size"> · {itemSize}</span>

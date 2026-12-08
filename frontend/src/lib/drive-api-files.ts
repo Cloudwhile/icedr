@@ -10,6 +10,8 @@ import type {
   FileNodeResponse,
   FileNodeSearchQuery,
   FileNodeSearchResultResponse,
+  FileTagColor,
+  FileTagItem,
   FileVersionResponse,
   ShareAccessSession,
 } from "./drive-api-types";
@@ -279,6 +281,73 @@ export function restoreFileVersion(id: string, versionId: string) {
     `/file-nodes/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`,
     {
       method: "POST",
+    },
+  );
+}
+
+export function fetchFileTags(
+  filters: {
+    workspaceId?: string;
+    spaceScope?: DriveSpaceScope;
+  } = {},
+) {
+  const query = new URLSearchParams();
+  if (filters.workspaceId) query.set("workspaceId", filters.workspaceId);
+  if (filters.spaceScope) query.set("spaceScope", filters.spaceScope);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return requestDriveApi<FileTagItem[]>(`/file-tags${suffix}`);
+}
+
+export function createFileTag(input: {
+  workspaceId: string;
+  spaceScope?: DriveSpaceScope;
+  name: string;
+  color?: FileTagColor;
+}) {
+  return requestDriveApi<FileTagItem>("/file-tags", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateFileTag(
+  id: string,
+  input: {
+    name?: string;
+    color?: FileTagColor;
+  },
+) {
+  return requestDriveApi<FileTagItem>(`/file-tags/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteFileTag(id: string) {
+  return requestDriveApi<{ deleted: true; id: string }>(
+    `/file-tags/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function mergeFileTag(id: string, targetTagId: string) {
+  return requestDriveApi<FileTagItem>(
+    `/file-tags/${encodeURIComponent(id)}/merge`,
+    {
+      method: "POST",
+      body: JSON.stringify({ targetTagId }),
+    },
+  );
+}
+
+export function updateFileNodeTags(nodeId: string, tagIds: string[]) {
+  return requestDriveApi<FileNodeResponse>(
+    `/file-nodes/${encodeURIComponent(nodeId)}/tags`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ tagIds }),
     },
   );
 }

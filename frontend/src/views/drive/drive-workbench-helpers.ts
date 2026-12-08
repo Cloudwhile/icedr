@@ -108,6 +108,7 @@ export const driveNavPaths: Record<DriveUserNav, string> = {
   settings: "/settings",
   shared: "/shared",
   starred: "/starred",
+  tags: "/tags",
   transfers: "/transfers",
   trash: "/trash",
 };

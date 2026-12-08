@@ -1,0 +1,461 @@
+/*
+ * Constraint brief (Refactoring UI):
+ * 1. Target user & job: Workspace members filtering & categorizing files/folders by color-coded tags.
+ * 2. Tone: Crisp, calm enterprise workbench aligned with ICEDR surface/hairline tokens.
+ * 3. Anchor: Compact color-dot filter strip above the file collection + inline tag chips in DetailsPanel.
+ * 4. Palette: 1 primary accent + 6 high-contrast tag hues adapted separately for light and dark themes.
+ * 5. Scale: 4px/8px/12px/16px spacing rhythm; 12px-13px pill labels; >=4.5:1 text contrast.
+ */
+
+[data-tag-color="blue"] {
+  --tag-dot: #2563eb;
+  --tag-bg: rgba(37, 99, 235, 0.11);
+  --tag-border: rgba(37, 99, 235, 0.28);
+  --tag-ink: #1d4ed8;
+}
+
+[data-tag-color="green"] {
+  --tag-dot: #059669;
+  --tag-bg: rgba(5, 150, 105, 0.11);
+  --tag-border: rgba(5, 150, 105, 0.28);
+  --tag-ink: #047857;
+}
+
+[data-tag-color="amber"] {
+  --tag-dot: #d97706;
+  --tag-bg: rgba(217, 119, 6, 0.12);
+  --tag-border: rgba(217, 119, 6, 0.3);
+  --tag-ink: #92400e;
+}
+
+[data-tag-color="red"] {
+  --tag-dot: #dc2626;
+  --tag-bg: rgba(220, 38, 38, 0.11);
+  --tag-border: rgba(220, 38, 38, 0.28);
+  --tag-ink: #b91c1c;
+}
+
+[data-tag-color="purple"] {
+  --tag-dot: #7c3aed;
+  --tag-bg: rgba(124, 58, 237, 0.11);
+  --tag-border: rgba(124, 58, 237, 0.28);
+  --tag-ink: #6d28d9;
+}
+
+[data-tag-color="slate"] {
+  --tag-dot: #475569;
+  --tag-bg: rgba(71, 85, 105, 0.12);
+  --tag-border: rgba(71, 85, 105, 0.28);
+  --tag-ink: #334155;
+}
+
+[data-theme="dark"] [data-tag-color="blue"] {
+  --tag-dot: #60a5fa;
+  --tag-bg: rgba(59, 130, 246, 0.16);
+  --tag-border: rgba(96, 165, 250, 0.34);
+  --tag-ink: #93c5fd;
+}
+
+[data-theme="dark"] [data-tag-color="green"] {
+  --tag-dot: #34d399;
+  --tag-bg: rgba(16, 185, 129, 0.16);
+  --tag-border: rgba(52, 211, 153, 0.34);
+  --tag-ink: #6ee7b7;
+}
+
+[data-theme="dark"] [data-tag-color="amber"] {
+  --tag-dot: #fbbf24;
+  --tag-bg: rgba(245, 158, 11, 0.16);
+  --tag-border: rgba(251, 191, 36, 0.34);
+  --tag-ink: #fcd34d;
+}
+
+[data-theme="dark"] [data-tag-color="red"] {
+  --tag-dot: #f87171;
+  --tag-bg: rgba(239, 68, 68, 0.16);
+  --tag-border: rgba(248, 113, 113, 0.34);
+  --tag-ink: #fca5a5;
+}
+
+[data-theme="dark"] [data-tag-color="purple"] {
+  --tag-dot: #a78bfa;
+  --tag-bg: rgba(139, 92, 246, 0.16);
+  --tag-border: rgba(167, 139, 250, 0.34);
+  --tag-ink: #c4b5fd;
+}
+
+[data-theme="dark"] [data-tag-color="slate"] {
+  --tag-dot: #94a3b8;
+  --tag-bg: rgba(148, 163, 184, 0.16);
+  --tag-border: rgba(148, 163, 184, 0.32);
+  --tag-ink: #cbd5e1;
+}
+
+.drive-tag-dot {
+  background: var(--tag-dot, var(--drive-ui-blue-600));
+  border-radius: 999px;
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 8px;
+  width: 8px;
+}
+
+.drive-tags-bar {
+  align-items: center;
+  background: color-mix(in srgb, var(--drive-ui-surface) 92%, transparent);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-lg, 12px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+}
+
+.drive-tags-bar-pills {
+  align-items: center;
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.drive-tags-bar-empty {
+  color: var(--drive-ui-muted);
+  font-size: var(--text-ui-sm, 13px);
+  line-height: 1.45;
+}
+
+.drive-tags-bar-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.drive-tag-filter-pill {
+  align-items: center;
+  background: var(--drive-ui-surface-2, transparent);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: 999px;
+  color: var(--drive-ui-ink);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-ui-xs, 12px);
+  font-weight: var(--font-weight-medium, 500);
+  gap: 6px;
+  line-height: 1;
+  max-width: 220px;
+  min-height: 30px;
+  padding: 0 11px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.drive-tag-filter-pill:hover {
+  background: var(--tag-bg, color-mix(in srgb, var(--drive-ui-blue-600) 10%, transparent));
+  border-color: var(--tag-border, var(--drive-ui-line-strong));
+}
+
+.drive-tag-filter-pill[aria-pressed="true"] {
+  background: var(--tag-bg, color-mix(in srgb, var(--drive-ui-blue-600) 14%, transparent));
+  border-color: var(--tag-border, var(--drive-ui-blue-600));
+  color: var(--tag-ink, var(--drive-ui-blue-text));
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.drive-tag-filter-pill:focus-visible,
+.drive-tag-chip-remove:focus-visible,
+.drive-tag-assign-pill:focus-visible,
+.drive-tag-color-swatch:focus-visible {
+  outline: 2px solid var(--ui-focus-outline, #2563eb);
+  outline-offset: 2px;
+}
+
+.drive-tag-filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+/* Compact file row tag pills */
+.drive-file-row-tags {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.drive-file-tag-pill {
+  align-items: center;
+  background: var(--tag-bg);
+  border: 1px solid var(--tag-border);
+  border-radius: 999px;
+  color: var(--tag-ink);
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: var(--font-weight-medium, 500);
+  gap: 5px;
+  height: 20px;
+  line-height: 1;
+  max-width: 112px;
+  padding: 0 7px;
+}
+
+.drive-file-tag-overflow {
+  background: var(--drive-ui-surface-2);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: 999px;
+  color: var(--drive-ui-muted);
+  display: inline-flex;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  height: 20px;
+  line-height: 18px;
+  padding: 0 6px;
+}
+
+/* DetailsPanel item tag editor */
+.drive-node-tags-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drive-node-tags-assigned {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drive-node-tags-empty {
+  color: var(--drive-ui-muted);
+  font-size: var(--text-ui-xs, 12px);
+}
+
+.drive-tag-chip {
+  align-items: center;
+  background: var(--tag-bg);
+  border: 1px solid var(--tag-border);
+  border-radius: 999px;
+  color: var(--tag-ink);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: var(--font-weight-medium, 500);
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 6px 0 9px;
+}
+
+.drive-tag-chip-remove {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  height: 18px;
+  justify-content: center;
+  opacity: 0.78;
+  padding: 0;
+  width: 18px;
+}
+
+.drive-tag-chip-remove:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.08);
+  opacity: 1;
+}
+
+.drive-node-tags-available {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drive-node-tags-caption {
+  color: var(--drive-ui-muted);
+  font-size: 11px;
+}
+
+.drive-node-tags-available-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drive-tag-assign-pill {
+  align-items: center;
+  background: transparent;
+  border: 1px dashed var(--drive-ui-line-strong, var(--drive-ui-line));
+  border-radius: 999px;
+  color: var(--drive-ui-ink);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+  min-height: 25px;
+  padding: 0 9px;
+}
+
+.drive-tag-assign-pill:hover:not(:disabled) {
+  background: var(--tag-bg);
+  border-color: var(--tag-border);
+  border-style: solid;
+  color: var(--tag-ink);
+}
+
+.drive-node-tags-quick-form {
+  align-items: center;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.drive-tag-text-input {
+  background: var(--drive-ui-surface);
+  border: 1px solid var(--drive-ui-line-strong, var(--drive-ui-line));
+  border-radius: var(--radius-md, 8px);
+  box-sizing: border-box;
+  color: var(--drive-ui-ink);
+  font-size: 13px;
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  width: 100%;
+}
+
+.drive-tag-text-input:focus-visible {
+  border-color: var(--ui-focus-outline, #2563eb);
+  outline: 2px solid var(--ui-focus-outline, #2563eb);
+  outline-offset: 1px;
+}
+
+/* Tag management dialog */
+.drive-tag-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.drive-tag-dialog-subtitle {
+  color: var(--drive-ui-muted);
+  font-size: 13px;
+  margin: 0;
+}
+
+.drive-tag-create-form {
+  background: color-mix(in srgb, var(--drive-ui-surface) 75%, transparent);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-md, 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.drive-tag-create-row {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.drive-tag-color-picker {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drive-tag-color-swatch {
+  align-items: center;
+  background: var(--tag-bg);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.drive-tag-color-swatch[aria-pressed="true"] {
+  border-color: var(--tag-dot);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tag-dot) 26%, transparent);
+}
+
+.drive-tag-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.drive-tag-manage-row {
+  background: color-mix(in srgb, var(--drive-ui-surface) 90%, transparent);
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-md, 10px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.drive-tag-manage-main {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.drive-tag-manage-identity {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.drive-tag-manage-count {
+  color: var(--drive-ui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-tag-manage-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drive-tag-manage-subpanel {
+  border-top: 1px solid var(--drive-ui-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.drive-tag-merge-controls {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.drive-tag-select {
+  background: var(--drive-ui-surface);
+  border: 1px solid var(--drive-ui-line-strong, var(--drive-ui-line));
+  border-radius: var(--radius-md, 8px);
+  color: var(--drive-ui-ink);
+  font-size: 13px;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  width: 100%;
+}

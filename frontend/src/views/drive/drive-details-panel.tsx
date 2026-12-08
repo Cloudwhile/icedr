@@ -23,10 +23,13 @@ import {
   getDriveApiErrorMessage,
   restoreFileVersion,
   updateFolderStorageMount,
+  type FileTagColor,
+  type FileTagItem,
   type FileVersionResponse,
   type ResolvedStoragePolicySummary,
   type StoragePolicyItem,
 } from "@/lib/drive-api";
+import { FileNodeTagsEditor } from "@/components/drive/file-node-tags-editor";
 import { ActionButton } from "@/components/ui/action-button";
 import { AppMenu, type AppMenuItem } from "@/components/ui/app-menu";
 import { AppSelect } from "@/components/ui/app-select";
@@ -42,16 +45,22 @@ type DetailsPanelTab = "details" | "share" | "versions";
 
 export type DriveDetailsPanelProps = {
   activeItem?: DriveItem;
+  availableTags?: FileTagItem[];
   close: () => void;
   currentFolderId: string | null;
   focusedItem?: DriveItem;
   folderPath: DriveItem[];
   isAdmin?: boolean;
+  onCreateAndAssignTag?: (
+    item: DriveItem,
+    input: { color?: FileTagColor; name: string },
+  ) => Promise<boolean>;
   onDownloadItems?: (items: DriveItem[]) => void;
   onFolderMountUpdated?: () => void;
   onOpenLinks?: () => void;
   onPreviewItem?: (item: DriveItem) => void;
   onShareItems?: (items: DriveItem[]) => void;
+  onUpdateItemTags?: (item: DriveItem, tagIds: string[]) => Promise<boolean>;
   palette: Palette;
   quickActionMenuItems?: AppMenuItem[];
   onVersionRestored?: () => void;
@@ -62,16 +71,19 @@ export type DriveDetailsPanelProps = {
 
 export function DetailsPanel({
   activeItem,
+  availableTags = [],
   close,
   currentFolderId,
   focusedItem,
   folderPath,
   isAdmin = false,
+  onCreateAndAssignTag,
   onDownloadItems,
   onFolderMountUpdated,
   onOpenLinks,
   onPreviewItem,
   onShareItems,
+  onUpdateItemTags,
   onVersionRestored,
   palette,
   quickActionMenuItems = [],
@@ -119,6 +131,8 @@ export function DetailsPanel({
   const versionItem = showVersionsTab && displayItem?.hasContent && !displayItem.archivedAt ? displayItem : null;
   const versionItemId = versionItem?.id;
   const quickActionItem = !multiSelect ? displayItem ?? currentFolder : null;
+  const tagTargetItem =
+    quickActionItem && !quickActionItem.archivedAt ? quickActionItem : null;
   const quickActionItems = selectedItems.length > 0 ? selectedItems : quickActionItem ? [quickActionItem] : [];
   const canPreview = Boolean(
     quickActionItem &&
@@ -472,6 +486,21 @@ export function DetailsPanel({
                     ))}
                   </div>
                 </section>
+
+                {tagTargetItem ? (
+                  <section className="drive-details-section" data-motion-row>
+                    <div className="drive-details-section-title">
+                      <span>{t("tags.sectionTitle")}</span>
+                    </div>
+                    <FileNodeTagsEditor
+                      availableTags={availableTags}
+                      item={tagTargetItem}
+                      onCreateAndAssignTag={onCreateAndAssignTag}
+                      onUpdateItemTags={onUpdateItemTags}
+                      palette={palette}
+                    />
+                  </section>
+                ) : null}
 
                 {canManageFolderMount ? (
                   <section className="drive-details-section" data-motion-row>
