@@ -34,7 +34,10 @@ import type {
 import { ShareContentService } from './share-content.service';
 import type { ShareCreatorAccess } from './share-content.types';
 import { createShareError, SHARE_ERROR_CODES } from './share-errors';
-import { SharesRepository } from './shares.repository';
+import {
+  SharesRepository,
+  type ShareManagementResponse,
+} from './shares.repository';
 import { ShareAbuseProtectionService } from './share-abuse-protection.service';
 import { ShareDownloadService } from './share-download.service';
 import {
@@ -49,6 +52,7 @@ import {
   MAX_SHARE_WAIT_SECONDS,
   normalizePolicyDomains,
   normalizePolicyEmailAllowlist,
+  resolveEffectiveShareExpiry,
   resolveShareDownloadDecision,
   resolveShareExpiresAtMs,
   toSharePolicyAuditMetadata,
@@ -353,11 +357,21 @@ export class SharesService {
       isAdmin && filters.scope === 'all' ? undefined : workspaceId;
     const effectiveCreatorId =
       !isAdmin || filters.scope === 'mine' ? access.actorUserId : undefined;
-    const shares = await this.sharesRepository.list(
+    const rawShares = await this.sharesRepository.list(
       effectiveWorkspaceId,
       effectiveCreatorId,
     );
     const nowMs = Date.now();
+    const settingsByWorkspace = await this.loadWorkspaceShareSettingsMap(
+      rawShares.map((share) => share.workspaceId ?? 'workspace-default'),
+    );
+    const evaluatedShares = rawShares.map((share) =>
+      this.applyManagementEffectiveExpiry(
+        share,
+        settingsByWorkspace.get(share.workspaceId ?? 'workspace-default'),
+        nowMs,
+      ),
+    );
     const ownerQuery = filters.owner?.trim().toLowerCase() ?? '';
     const createdFromMs = filters.createdFrom
       ? Date.parse(filters.createdFrom)
@@ -365,49 +379,78 @@ export class SharesService {
     const createdToMs = filters.createdTo
       ? Date.parse(filters.createdTo)
       : Number.NaN;
-    const filtered = shares.filter((share) => {
-      if (filters.status) {
-        if (filters.status === 'expiring') {
-          if (share.status !== 'active') return false;
-          const expiresAtMs = resolveShareExpiresAtMs(share);
+    const filtered = evaluatedShares
+      .filter(({ effectiveExpiresAtMs, share }) => {
+        if (filters.status) {
+          if (filters.status === 'expiring') {
+            if (share.status !== 'active') return false;
+            if (
+              effectiveExpiresAtMs === null ||
+              effectiveExpiresAtMs <= nowMs ||
+              effectiveExpiresAtMs - nowMs > 7 * 86_400_000
+            ) {
+              return false;
+            }
+          } else if (share.status !== filters.status) {
+            return false;
+          }
+        }
+        if (ownerQuery) {
+          const creatorCandidate = (
+            share.creatorName ?? share.owner
+          ).toLowerCase();
+          const creatorIdCandidate = share.creatorUserId?.toLowerCase() ?? '';
           if (
-            expiresAtMs === null ||
-            expiresAtMs <= nowMs ||
-            expiresAtMs - nowMs > 7 * 86_400_000
+            !creatorCandidate.includes(ownerQuery) &&
+            creatorIdCandidate !== ownerQuery
           ) {
             return false;
           }
-        } else if (share.status !== filters.status) {
+        }
+        const createdAtMs = Date.parse(share.createdAt);
+        if (
+          Number.isFinite(createdFromMs) &&
+          Number.isFinite(createdAtMs) &&
+          createdAtMs < createdFromMs
+        ) {
           return false;
         }
-      }
-      if (ownerQuery && !share.owner.toLowerCase().includes(ownerQuery)) {
-        return false;
-      }
-      const createdAtMs = Date.parse(share.createdAt);
-      if (
-        Number.isFinite(createdFromMs) &&
-        Number.isFinite(createdAtMs) &&
-        createdAtMs < createdFromMs
-      ) {
-        return false;
-      }
-      if (
-        Number.isFinite(createdToMs) &&
-        Number.isFinite(createdAtMs) &&
-        createdAtMs > createdToMs
-      ) {
-        return false;
-      }
-      return true;
-    });
+        if (
+          Number.isFinite(createdToMs) &&
+          Number.isFinite(createdAtMs) &&
+          createdAtMs > createdToMs
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map(({ share }) => share);
     return Promise.all(
       filtered.map((share) => this.shareContent.withContent(share)),
     );
   }
 
   async getManagedShare(token: string, access: ShareCreatorAccess) {
-    const share = await this.sharesRepository.findByToken(token);
+    const share =
+      typeof this.sharesRepository.findManagementByToken === 'function'
+        ? await this.sharesRepository.findManagementByToken(token)
+        : await this.sharesRepository.findByToken(token).then((found) =>
+            found
+              ? ({
+                  ...found,
+                  creatorName: found.owner,
+                  downloadCount: 0,
+                  lastAccessAt: null,
+                  riskLevel: 'normal' as const,
+                  status: found.revokedAt
+                    ? ('revoked' as const)
+                    : isShareExpired(found)
+                      ? ('expired' as const)
+                      : ('active' as const),
+                  visitCount: 0,
+                } satisfies ShareManagementResponse)
+              : null,
+          );
     if (
       !share ||
       (access.actorRole !== 'admin' &&
@@ -416,7 +459,15 @@ export class SharesService {
     ) {
       throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
     }
-    return this.shareContent.withContent(this.toPublicShare(share), {
+    const workspaceId = share.workspaceId ?? 'workspace-default';
+    const settingsByWorkspace = await this.loadWorkspaceShareSettingsMap([
+      workspaceId,
+    ]);
+    const { share: effectiveShare } = this.applyManagementEffectiveExpiry(
+      share,
+      settingsByWorkspace.get(workspaceId),
+    );
+    return this.shareContent.withContent(effectiveShare, {
       includeItems: true,
       includeSnapshots: true,
     });
@@ -510,6 +561,19 @@ export class SharesService {
     auditMetadata: AuditMetadata = {},
     access?: ShareCreatorAccess,
   ) {
+    if (typeof this.sharesRepository.revokeWithAudit === 'function') {
+      const result = await this.sharesRepository.revokeWithAudit(
+        token,
+        auditMetadata,
+        {
+          access,
+          actor: 'workspace',
+        },
+      );
+      if (!result) throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
+      return this.toPublicShare(result.share);
+    }
+
     if (
       access &&
       access.actorRole !== 'admin' &&
@@ -529,7 +593,7 @@ export class SharesService {
       auditMetadata,
       { actor: 'workspace' },
     );
-    return share;
+    return this.toPublicShare(share);
   }
 
   async batchRevokeShares(
@@ -540,35 +604,20 @@ export class SharesService {
     const uniqueTokens = [
       ...new Set(tokens.map((item) => item.trim()).filter(Boolean)),
     ];
-    const isAdmin =
-      !access || access.actorRole === 'admin' || access.actorRole === 'owner';
     const revoked: ShareResponse[] = [];
     const failed: string[] = [];
 
     for (const token of uniqueTokens) {
-      const existing = await this.sharesRepository.findByToken(token);
-      if (
-        !existing ||
-        (!isAdmin && existing.creatorUserId !== access?.actorUserId)
-      ) {
+      const result = await this.sharesRepository.revokeWithAudit(
+        token,
+        { ...auditMetadata, batch: true },
+        { access, actor: 'workspace' },
+      );
+      if (!result) {
         failed.push(token);
         continue;
       }
-      const wasAlreadyRevoked = Boolean(existing.revokedAt);
-      const updated = await this.sharesRepository.revoke(token);
-      if (!updated) {
-        failed.push(token);
-        continue;
-      }
-      if (!wasAlreadyRevoked) {
-        await this.sharesRepository.recordAudit(
-          'share.revoked',
-          token,
-          { ...auditMetadata, batch: true },
-          { actor: 'workspace' },
-        );
-      }
-      revoked.push(this.toPublicShare(updated));
+      revoked.push(this.toPublicShare(result.share));
     }
 
     return {
@@ -604,74 +653,39 @@ export class SharesService {
       throw createShareError(SHARE_ERROR_CODES.REVOKED);
     }
 
-    const settings = await this.workspacesService
-      ?.getShareSettings(existing.workspaceId ?? 'workspace-default')
-      .catch(() => null);
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const previousExpiresAtMs = resolveShareExpiresAtMs(existing);
-    const previousExpiresAt =
-      previousExpiresAtMs === null
-        ? null
-        : new Date(previousExpiresAtMs).toISOString();
+    const settings = this.workspacesService
+      ? await this.workspacesService.getShareSettings(
+          existing.workspaceId ?? 'workspace-default',
+        )
+      : null;
 
-    let nextExpiresDays = 0;
-    let nextExpiresAt: string | null = null;
     if (extendDays === 0) {
       if (settings && !settings.allowPermanent) {
         throw new BadRequestException('Permanent share links are not allowed');
       }
-    } else {
-      if (
-        settings &&
-        settings.maxExpiresDays > 0 &&
-        extendDays > settings.maxExpiresDays
-      ) {
-        throw new BadRequestException('Share expiry exceeds workspace maximum');
-      }
-      const baseMs =
-        previousExpiresAtMs !== null && previousExpiresAtMs > nowMs
-          ? previousExpiresAtMs
-          : nowMs;
-      const rawNextMs = baseMs + extendDays * 86_400_000;
-      const cappedNextMs =
-        settings && settings.maxExpiresDays > 0
-          ? Math.min(rawNextMs, nowMs + settings.maxExpiresDays * 86_400_000)
-          : rawNextMs;
-      nextExpiresAt = new Date(cappedNextMs).toISOString();
-      nextExpiresDays = Math.max(
-        1,
-        Math.ceil((cappedNextMs - nowMs) / 86_400_000),
-      );
+    } else if (
+      settings &&
+      settings.maxExpiresDays > 0 &&
+      extendDays > settings.maxExpiresDays
+    ) {
+      throw new BadRequestException('Share expiry exceeds workspace maximum');
     }
 
-    const updated = await this.sharesRepository.renew(token, {
-      expiresDays: nextExpiresDays,
-      policy: {
-        ...existing.policy,
-        expiresAt: nextExpiresAt,
-        expiresUnit: 'days',
-        expiresValue: nextExpiresDays,
-        renewedAt: nowIso,
-      },
+    const result = await this.sharesRepository.renewWithAudit(token, {
+      access,
+      actor: 'workspace',
+      auditMetadata,
+      extendDays,
+      settings,
     });
-    if (!updated) {
+    if (result.status === 'not_found') {
       throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
     }
+    if (result.status === 'revoked') {
+      throw createShareError(SHARE_ERROR_CODES.REVOKED);
+    }
 
-    await this.sharesRepository.recordAudit(
-      'share.renewed',
-      token,
-      {
-        ...auditMetadata,
-        expiresAt: nextExpiresAt,
-        extendDays,
-        previousExpiresAt,
-      },
-      { actor: 'workspace' },
-    );
-
-    return this.shareContent.withContent(this.toPublicShare(updated));
+    return this.shareContent.withContent(this.toPublicShare(result.share));
   }
 
   async createDownloadIntent(
@@ -982,6 +996,66 @@ export class SharesService {
       throw createShareError(SHARE_ERROR_CODES.EXPIRED);
     }
     return effective.share;
+  }
+
+  private async loadWorkspaceShareSettingsMap(workspaceIds: string[]) {
+    const uniqueWorkspaceIds = [...new Set(workspaceIds.filter(Boolean))];
+    const entries = await Promise.all(
+      uniqueWorkspaceIds.map(async (id) => {
+        if (!this.workspacesService?.getShareSettings) {
+          return [id, null] as const;
+        }
+        try {
+          const settings = await this.workspacesService.getShareSettings(id);
+          return [id, settings] as const;
+        } catch (error) {
+          if (error instanceof NotFoundException) {
+            return [id, null] as const;
+          }
+          throw error;
+        }
+      }),
+    );
+    return new Map(entries);
+  }
+
+  private applyManagementEffectiveExpiry<
+    T extends Pick<
+      ShareManagementResponse,
+      | 'createdAt'
+      | 'expiresAt'
+      | 'expiresDays'
+      | 'policy'
+      | 'revokedAt'
+      | 'status'
+    >,
+  >(
+    share: T,
+    workspaceSettings:
+      | Awaited<ReturnType<WorkspacesService['getShareSettings']>>
+      | null
+      | undefined,
+    nowMs = Date.now(),
+  ): { effectiveExpiresAtMs: number | null; share: T } {
+    const expiry = resolveEffectiveShareExpiry(share, workspaceSettings, nowMs);
+    const nextStatus =
+      share.revokedAt || share.status === 'revoked'
+        ? ('revoked' as const)
+        : expiry.expired || share.status === 'expired'
+          ? ('expired' as const)
+          : share.status;
+    const nextExpiresAt =
+      expiry.effectiveExpiresAtMs !== null
+        ? new Date(expiry.effectiveExpiresAtMs).toISOString()
+        : (share.expiresAt ?? null);
+    return {
+      effectiveExpiresAtMs: expiry.effectiveExpiresAtMs,
+      share: {
+        ...share,
+        expiresAt: nextExpiresAt,
+        status: nextStatus,
+      },
+    };
   }
 
   private isExpiredShare(share: ShareResponse) {
@@ -1301,7 +1375,6 @@ export class SharesService {
         effectiveDomains.length > 0);
 
     const policy: SharePolicyDto = {
-      ...dto.policy,
       allowedDomain: effectiveDomains[0] ?? '',
       allowedDomains: effectiveDomains,
       requireEmailVerification,
@@ -1313,6 +1386,10 @@ export class SharesService {
       maxDownloads: Math.max(0, Math.trunc(dto.policy.maxDownloads ?? 0)),
       maxViews: Math.max(0, Math.trunc(dto.policy.maxViews ?? 0)),
       rateLimitProfile: dto.policy.rateLimitProfile?.trim() ?? '',
+      speedUnit: dto.policy.speedUnit,
+      speedValue: dto.policy.speedValue,
+      waitUnit: dto.policy.waitUnit,
+      waitValue: dto.policy.waitValue,
     };
     const waitSeconds = getPolicyWaitSeconds(policy);
     if (waitSeconds > MAX_SHARE_WAIT_SECONDS) {

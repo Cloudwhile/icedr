@@ -13,8 +13,9 @@ import {
 import type {
   NormalizedCreateShareDto,
   ShareContentMemberSnapshot,
+  ShareCreatorAccess,
 } from './share-content.types';
-import { ShareResponse } from './shares.dto';
+import type { SharePolicy, ShareResponse } from './shares.dto';
 import {
   ShareAccessIdentityType,
   ShareAccessSession,
@@ -60,6 +61,8 @@ type StoredShare = ShareResponse & {
 export type ShareStatus = 'active' | 'revoked' | 'expired' | 'exhausted';
 export type ShareRiskLevel = 'normal' | 'attention' | 'high';
 export type ShareManagementResponse = ShareResponse & {
+  creatorName: string;
+  creatorUserId: string | null;
   status: ShareStatus;
   visitCount: number;
   downloadCount: number;
@@ -123,6 +126,7 @@ export class SharesRepository {
     creatorUserId?: string,
     members: ShareContentMemberSnapshot[] = [],
   ): Promise<StoredShare> {
+    const cleanPolicy = this.stripRuntimePolicyFields(dto.policy);
     const share: StoredShare = {
       token: await this.createUniqueToken(),
       url: '',
@@ -138,8 +142,8 @@ export class SharesRepository {
       allowPreview: dto.allowPreview,
       expiresDays: dto.expiresDays,
       remark: dto.remark ?? '',
-      policy: dto.policy,
-      downloadPolicy: resolveShareDownloadPolicy(dto.policy),
+      policy: cleanPolicy,
+      downloadPolicy: resolveShareDownloadPolicy(cleanPolicy),
       scopeMode: dto.scopeMode,
       createdAt: new Date().toISOString(),
       revokedAt: null,
@@ -197,9 +201,10 @@ export class SharesRepository {
       orderBy: { createdAt: 'desc' },
     });
     const shares = rows.map((row) => this.mapRow(row));
-    const statsByToken = await this.getBatchShareStats(
-      shares.map((share) => share.token),
-    );
+    const [statsByToken, creatorNamesByUserId] = await Promise.all([
+      this.getBatchShareStats(shares.map((share) => share.token)),
+      this.resolveCreatorNames(shares.map((share) => share.creatorUserId)),
+    ]);
     return shares.map((share) =>
       this.toManagementShare(
         share,
@@ -208,7 +213,32 @@ export class SharesRepository {
           lastAccessAt: null,
           visitCount: 0,
         },
+        share.creatorUserId
+          ? creatorNamesByUserId.get(share.creatorUserId)
+          : undefined,
       ),
+    );
+  }
+
+  async findManagementByToken(
+    token: string,
+  ): Promise<ShareManagementResponse | null> {
+    const share = await this.findByToken(token);
+    if (!share) return null;
+    const [statsByToken, creatorNamesByUserId] = await Promise.all([
+      this.getBatchShareStats([share.token]),
+      this.resolveCreatorNames([share.creatorUserId]),
+    ]);
+    return this.toManagementShare(
+      share,
+      statsByToken.get(share.token) ?? {
+        downloadCount: 0,
+        lastAccessAt: null,
+        visitCount: 0,
+      },
+      share.creatorUserId
+        ? creatorNamesByUserId.get(share.creatorUserId)
+        : undefined,
     );
   }
 
@@ -230,6 +260,68 @@ export class SharesRepository {
     return this.mapRow(row);
   }
 
+  async revokeWithAudit(
+    token: string,
+    auditMetadata: Record<string, unknown> = {},
+    options: {
+      access?: ShareCreatorAccess;
+      actor?: AuditActor;
+    } = {},
+  ): Promise<{ newlyRevoked: boolean; share: StoredShare } | null> {
+    const isAdmin =
+      !options.access ||
+      options.access.actorRole === 'admin' ||
+      options.access.actorRole === 'owner';
+    const execute = async (
+      client: Pick<Prisma.TransactionClient, 'auditEvent' | 'shareLink'> &
+        Partial<
+          Pick<
+            Prisma.TransactionClient,
+            '$executeRaw' | '$queryRaw' | 'workspaceShareSetting'
+          >
+        >,
+    ) => {
+      await this.lockShareRow(client, token);
+      const existing = await client.shareLink.findUnique({
+        where: { token },
+      });
+      if (
+        !existing ||
+        (!isAdmin && existing.creatorUserId !== options.access?.actorUserId)
+      ) {
+        return null;
+      }
+      if (existing.revokedAt) {
+        return {
+          newlyRevoked: false,
+          share: this.mapRow(existing),
+        };
+      }
+      const row = await client.shareLink.update({
+        where: { token },
+        data: { revokedAt: new Date() },
+      });
+      const mapped = this.mapRow(row);
+      await this.writeShareAuditInClient(
+        client,
+        'share.revoked',
+        token,
+        existing.workspaceId,
+        auditMetadata,
+        { actor: options.actor ?? 'workspace' },
+      );
+      return {
+        newlyRevoked: true,
+        share: mapped,
+      };
+    };
+
+    if (typeof this.prisma.$transaction === 'function') {
+      return this.runSerializableTransaction((tx) => execute(tx));
+    }
+    return execute(this.prisma);
+  }
+
   async renew(
     token: string,
     input: { expiresDays: number; policy: ShareResponse['policy'] },
@@ -246,6 +338,119 @@ export class SharesRepository {
       },
     });
     return this.mapRow(row);
+  }
+
+  async renewWithAudit(
+    token: string,
+    input: {
+      access?: ShareCreatorAccess;
+      actor?: AuditActor;
+      auditMetadata?: Record<string, unknown>;
+      extendDays: number;
+      settings?: { allowPermanent: boolean; maxExpiresDays: number } | null;
+    },
+  ): Promise<
+    | { status: 'not_found' }
+    | { status: 'revoked' }
+    | { share: StoredShare; status: 'renewed' }
+  > {
+    const isAdmin =
+      !input.access ||
+      input.access.actorRole === 'admin' ||
+      input.access.actorRole === 'owner';
+    const execute = async (
+      client: Pick<Prisma.TransactionClient, 'auditEvent' | 'shareLink'> &
+        Partial<
+          Pick<
+            Prisma.TransactionClient,
+            '$executeRaw' | '$queryRaw' | 'workspaceShareSetting'
+          >
+        >,
+    ) => {
+      await this.lockShareRow(client, token);
+      const existingRow = await client.shareLink.findUnique({
+        where: { token },
+      });
+      if (
+        !existingRow ||
+        (!isAdmin && existingRow.creatorUserId !== input.access?.actorUserId)
+      ) {
+        return { status: 'not_found' as const };
+      }
+      if (existingRow.revokedAt) {
+        return { status: 'revoked' as const };
+      }
+
+      const existing = this.mapRow(existingRow);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const previousExpiresAtMs = resolveShareExpiresAtMs(existing);
+      const previousExpiresAt =
+        previousExpiresAtMs === null
+          ? null
+          : new Date(previousExpiresAtMs).toISOString();
+
+      let nextExpiresDays = 0;
+      let nextExpiresAt: string | null = null;
+      if (input.extendDays > 0) {
+        const baseMs =
+          previousExpiresAtMs !== null && previousExpiresAtMs > nowMs
+            ? previousExpiresAtMs
+            : nowMs;
+        const rawNextMs = baseMs + input.extendDays * 86_400_000;
+        const cappedNextMs =
+          input.settings && input.settings.maxExpiresDays > 0
+            ? Math.min(
+                rawNextMs,
+                nowMs + input.settings.maxExpiresDays * 86_400_000,
+              )
+            : rawNextMs;
+        nextExpiresAt = new Date(cappedNextMs).toISOString();
+        nextExpiresDays = Math.max(
+          1,
+          Math.ceil((cappedNextMs - nowMs) / 86_400_000),
+        );
+      }
+
+      const nextPolicy: SharePolicy = {
+        ...existing.policy,
+        expiresAt: nextExpiresAt,
+        expiresUnit: 'days',
+        expiresValue: nextExpiresDays,
+        renewedAt: nowIso,
+      };
+      const updatedRow = await client.shareLink.update({
+        where: { token },
+        data: {
+          expiresDays: nextExpiresDays,
+          policySnapshot: this.toPolicyJson(nextPolicy),
+        },
+      });
+      const mapped = this.mapRow(updatedRow);
+      await this.writeShareAuditInClient(
+        client,
+        'share.renewed',
+        token,
+        existingRow.workspaceId,
+        {
+          ...(input.auditMetadata ?? {}),
+          expiresAt: nextExpiresAt,
+          extendDays: input.extendDays,
+          previousExpiresAt,
+        },
+        { actor: input.actor ?? 'workspace' },
+      );
+
+      return {
+        share: mapped,
+        status: 'renewed' as const,
+      };
+    };
+
+    if (typeof this.prisma.$transaction === 'function') {
+      return this.runSerializableTransaction((tx) => execute(tx));
+    }
+    return execute(this.prisma);
   }
 
   async recordAudit(
@@ -506,13 +711,123 @@ export class SharesRepository {
     }));
   }
 
+  private async lockShareRow(
+    client: Partial<
+      Pick<Prisma.TransactionClient, '$executeRaw' | '$queryRaw'>
+    >,
+    token: string,
+  ): Promise<void> {
+    if (typeof this.prisma.isSqlite === 'function' && this.prisma.isSqlite()) {
+      if (typeof client.$executeRaw !== 'function') return;
+      await client.$executeRaw(Prisma.sql`
+        UPDATE share_links SET token = token
+        WHERE token = ${token}
+      `);
+      return;
+    }
+    if (typeof client.$queryRaw !== 'function') return;
+    await client.$queryRaw<Array<{ token: string }>>(Prisma.sql`
+      SELECT token FROM share_links
+      WHERE token = ${token}
+      FOR UPDATE
+    `);
+  }
+
+  private async writeShareAuditInClient(
+    client: Pick<Prisma.TransactionClient, 'auditEvent'> &
+      Partial<Pick<Prisma.TransactionClient, 'workspaceShareSetting'>>,
+    action: ShareAuditAction,
+    shareToken: string,
+    workspaceId: string,
+    metadata: Record<string, unknown> = {},
+    options: { actor?: AuditActor } = {},
+  ) {
+    const privacy = await this.getWorkspaceAuditPrivacy(workspaceId, client);
+    if (action === 'share.download_intent_created' && !privacy.downloads) {
+      return;
+    }
+    const sanitizedMetadata = sanitizeShareAuditMetadata(metadata, privacy);
+    const event = createAuditEvent({
+      action,
+      actor: this.resolveShareAuditActor(
+        action,
+        sanitizedMetadata,
+        options.actor,
+      ),
+      target: maskShareToken(shareToken),
+      workspaceId,
+      shareToken,
+      nodeId:
+        typeof sanitizedMetadata.nodeId === 'string'
+          ? sanitizedMetadata.nodeId
+          : undefined,
+      metadata: { source: 'shares-service', ...sanitizedMetadata },
+    });
+
+    await client.auditEvent.create({
+      data: {
+        id: event.id,
+        action: event.action,
+        actor: event.actor,
+        target: event.target,
+        workspaceId: event.workspaceId,
+        shareToken: event.shareToken,
+        nodeId: event.nodeId,
+        metadata: event.metadata as Prisma.InputJsonValue,
+        createdAt: new Date(event.createdAt),
+      },
+    });
+  }
+
+  private stripRuntimePolicyFields(policy: SharePolicy): SharePolicy {
+    const copy: SharePolicy = { ...policy };
+    delete copy.expiresAt;
+    delete copy.renewedAt;
+    return copy;
+  }
+
+  private async resolveCreatorNames(
+    creatorUserIds: Array<string | null | undefined>,
+  ): Promise<Map<string, string>> {
+    const uniqueIds = [
+      ...new Set(
+        creatorUserIds
+          .map((id) => id?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const result = new Map<string, string>();
+    if (
+      uniqueIds.length === 0 ||
+      !this.prisma.user ||
+      typeof this.prisma.user.findMany !== 'function'
+    ) {
+      return result;
+    }
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { displayName: true, email: true, id: true },
+    });
+    for (const user of users) {
+      const label = user.displayName?.trim() || user.email?.trim();
+      if (label) {
+        result.set(user.id, label);
+      }
+    }
+    return result;
+  }
+
   private resolveShareAuditActor(
     action: ShareAuditAction,
     metadata: Record<string, unknown>,
     explicitActor?: AuditActor,
   ): AuditActor {
     if (explicitActor) return explicitActor;
-    if (action === 'share.created' || action === 'share.revoked') {
+    if (
+      action === 'share.created' ||
+      action === 'share.renewed' ||
+      action === 'share.revoked'
+    ) {
       return 'workspace';
     }
     if (
@@ -853,11 +1168,13 @@ export class SharesRepository {
       lastAccessAt: string | null;
       visitCount: number;
     },
+    resolvedCreatorName?: string,
   ): ShareManagementResponse {
     const { creatorUserId, ...publicShare } = share;
-    void creatorUserId;
     return {
       ...publicShare,
+      creatorName: resolvedCreatorName?.trim() || share.owner,
+      creatorUserId,
       status: this.getShareStatus(share, stats),
       visitCount: stats.visitCount,
       downloadCount: stats.downloadCount,

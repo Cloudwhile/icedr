@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { WorkspaceShareSettings } from '../admin/workspaces/share-settings.dto';
 import type { ShareAccessIdentityType } from './share-access.dto';
-import type { SharePolicyDto, ShareResponse } from './shares.dto';
+import type { SharePolicy, SharePolicyDto, ShareResponse } from './shares.dto';
 
 const sharePolicyDomainPattern =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -105,6 +105,80 @@ export function resolveShareDownloadPolicy(
   };
 }
 
+export function resolveEffectiveShareExpiry(
+  share: {
+    createdAt: Date | string;
+    expiresAt?: string | null;
+    expiresDays: number;
+    policy?: Partial<
+      Pick<
+        SharePolicy,
+        'expiresAt' | 'expiresUnit' | 'expiresValue' | 'renewedAt'
+      >
+    > | null;
+  },
+  workspaceSettings?: WorkspaceShareSettings | null,
+  nowMs = Date.now(),
+): {
+  effectiveExpiresAtMs: number | null;
+  expired: boolean;
+  expiredByPolicy: boolean;
+} {
+  const baseExpiresAtMs = resolveShareExpiresAtMs(share);
+  const baseExpired = baseExpiresAtMs !== null && baseExpiresAtMs <= nowMs;
+  if (!workspaceSettings) {
+    return {
+      effectiveExpiresAtMs: baseExpiresAtMs,
+      expired: baseExpired,
+      expiredByPolicy: false,
+    };
+  }
+
+  const createdAtMs =
+    share.createdAt instanceof Date
+      ? share.createdAt.getTime()
+      : new Date(share.createdAt).getTime();
+  const renewedAtMs = share.policy?.renewedAt
+    ? Date.parse(share.policy.renewedAt)
+    : Number.NaN;
+  const policyAnchorMs = Number.isFinite(renewedAtMs)
+    ? renewedAtMs
+    : createdAtMs;
+
+  if (!workspaceSettings.allowPermanent && share.expiresDays <= 0) {
+    return {
+      effectiveExpiresAtMs: null,
+      expired: true,
+      expiredByPolicy: true,
+    };
+  }
+
+  if (
+    share.expiresDays > 0 &&
+    workspaceSettings.maxExpiresDays > 0 &&
+    Number.isFinite(policyAnchorMs)
+  ) {
+    const policyMaxExpiresAtMs =
+      policyAnchorMs + workspaceSettings.maxExpiresDays * 86_400_000;
+    const effectiveExpiresAtMs =
+      baseExpiresAtMs !== null
+        ? Math.min(baseExpiresAtMs, policyMaxExpiresAtMs)
+        : policyMaxExpiresAtMs;
+    const expired = effectiveExpiresAtMs <= nowMs;
+    return {
+      effectiveExpiresAtMs,
+      expired,
+      expiredByPolicy: expired && !baseExpired,
+    };
+  }
+
+  return {
+    effectiveExpiresAtMs: baseExpiresAtMs,
+    expired: baseExpired,
+    expiredByPolicy: false,
+  };
+}
+
 export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
   share: T,
   workspaceSettings?: WorkspaceShareSettings | null,
@@ -118,32 +192,8 @@ export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
     return { share, expiredByPolicy: false, policyDomainConflict: false };
   }
 
-  let expiredByPolicy = false;
-  const createdAtMs = new Date(share.createdAt).getTime();
-  const renewedAtMs = share.policy?.renewedAt
-    ? Date.parse(share.policy.renewedAt)
-    : Number.NaN;
-  const policyAnchorMs = Number.isFinite(renewedAtMs)
-    ? renewedAtMs
-    : createdAtMs;
-  if (!workspaceSettings.allowPermanent && share.expiresDays === 0) {
-    expiredByPolicy = true;
-  } else if (
-    share.expiresDays > 0 &&
-    workspaceSettings.maxExpiresDays > 0 &&
-    Number.isFinite(policyAnchorMs)
-  ) {
-    const shareExpiresAtMs = resolveShareExpiresAtMs(share);
-    const policyMaxExpiresAtMs =
-      policyAnchorMs + workspaceSettings.maxExpiresDays * 86_400_000;
-    const effectiveExpiresAtMs =
-      shareExpiresAtMs !== null
-        ? Math.min(shareExpiresAtMs, policyMaxExpiresAtMs)
-        : policyMaxExpiresAtMs;
-    if (effectiveExpiresAtMs <= nowMs) {
-      expiredByPolicy = true;
-    }
-  }
+  const expiry = resolveEffectiveShareExpiry(share, workspaceSettings, nowMs);
+  const expiredByPolicy = expiry.expired;
 
   const shareDomains = normalizePolicyDomains(
     share.policy.allowedDomain,
@@ -177,7 +227,7 @@ export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
       workspaceSettings.anonymousAccess === 'email-required' ||
       effectiveDomains.length > 0);
 
-  const nextPolicy: SharePolicyDto = {
+  const nextPolicy: SharePolicy = {
     ...share.policy,
     allowedDomain: effectiveDomains[0] ?? '',
     allowedDomains: effectiveDomains,
@@ -192,6 +242,9 @@ export function applyDynamicWorkspaceSharePolicy<T extends ShareResponse>(
   return {
     share: {
       ...share,
+      ...(expiry.effectiveExpiresAtMs !== null
+        ? { expiresAt: new Date(expiry.effectiveExpiresAtMs).toISOString() }
+        : {}),
       policy: nextPolicy,
       downloadPolicy: nextDownloadPolicy,
     },
@@ -374,7 +427,7 @@ export function resolveShareExpiresAtMs(share: {
   expiresAt?: string | null;
   expiresDays: number;
   policy?: Partial<
-    Pick<SharePolicyDto, 'expiresAt' | 'expiresUnit' | 'expiresValue'>
+    Pick<SharePolicy, 'expiresAt' | 'expiresUnit' | 'expiresValue'>
   > | null;
 }): number | null {
   const expiresDays = Math.trunc(Number(share.expiresDays));
@@ -406,9 +459,10 @@ export function resolveShareExpiresAtMs(share: {
 export function isShareExpired(
   share: {
     createdAt: Date | string;
+    expiresAt?: string | null;
     expiresDays: number;
     policy?: Partial<
-      Pick<SharePolicyDto, 'expiresUnit' | 'expiresValue'>
+      Pick<SharePolicy, 'expiresAt' | 'expiresUnit' | 'expiresValue'>
     > | null;
   },
   nowMs = Date.now(),

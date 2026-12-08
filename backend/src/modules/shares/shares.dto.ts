@@ -96,15 +96,12 @@ export class SharePolicyDto {
   @IsString()
   @IsOptional()
   rateLimitProfile = '';
-
-  @IsString()
-  @IsOptional()
-  expiresAt?: string | null;
-
-  @IsString()
-  @IsOptional()
-  renewedAt?: string | null;
 }
+
+export type SharePolicy = SharePolicyDto & {
+  expiresAt?: string | null;
+  renewedAt?: string | null;
+};
 
 export class RenewShareDto {
   @IsInt()
@@ -237,7 +234,7 @@ export type ShareResponse = {
   expiresDays: number;
   expiresAt?: string | null;
   remark: string;
-  policy: SharePolicyDto;
+  policy: SharePolicy;
   downloadPolicy: ShareDownloadPolicy;
   scopeMode: ShareContentScopeMode;
   contentSummary?: ShareContentSummary;
