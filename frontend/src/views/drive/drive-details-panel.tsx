@@ -46,6 +46,8 @@ type DetailsPanelTab = "details" | "share" | "versions";
 export type DriveDetailsPanelProps = {
   activeItem?: DriveItem;
   availableTags?: FileTagItem[];
+  canRestoreVersion?: boolean;
+  canShare?: boolean;
   close: () => void;
   currentFolderId: string | null;
   focusedItem?: DriveItem;
@@ -72,6 +74,8 @@ export type DriveDetailsPanelProps = {
 export function DetailsPanel({
   activeItem,
   availableTags = [],
+  canRestoreVersion = true,
+  canShare: canShareProp = true,
   close,
   currentFolderId,
   focusedItem,
@@ -149,7 +153,8 @@ export function DetailsPanel({
           ? t("preview.unsupportedHint")
           : undefined
       : undefined;
-  const canShare = quickActionItems.length > 0 && Boolean(onShareItems);
+  const canShare =
+    canShareProp && quickActionItems.length > 0 && Boolean(onShareItems);
   const canDownload = quickActionItems.length > 0 && Boolean(onDownloadItems);
   const [versionState, setVersionState] = useState<{ itemId: string | null; versions: FileVersionResponse[] }>({
     itemId: null,
@@ -694,18 +699,20 @@ export function DetailsPanel({
                       <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
                         <LocalIcon name="download" size={15} />
                       </ToolButton>
-                      <ToolButton
-                        showLabel
-                        disabled={Boolean(restoringVersionId)}
-                        isPending={restoringVersionId === version.id}
-                        label={t("actions.restore")}
-                        palette={palette}
-                        size="sm"
-                        visual="surface"
-                        onClick={() => setPendingRestoreVersion(version)}
-                      >
-                        <LocalIcon name="restore" size={15} />
-                      </ToolButton>
+                      {canRestoreVersion ? (
+                        <ToolButton
+                          showLabel
+                          disabled={Boolean(restoringVersionId)}
+                          isPending={restoringVersionId === version.id}
+                          label={t("actions.restore")}
+                          palette={palette}
+                          size="sm"
+                          visual="surface"
+                          onClick={() => setPendingRestoreVersion(version)}
+                        >
+                          <LocalIcon name="restore" size={15} />
+                        </ToolButton>
+                      ) : null}
                     </div>
                   </div>
                 ))}

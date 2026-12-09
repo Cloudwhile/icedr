@@ -63,6 +63,11 @@ type FileSelectionHandlers = {
 export type FilesModuleProps = {
   onKeyboardAction?: (action: "copy" | "cut" | "delete", items: DriveItem[]) => void;
   activeNav: string;
+  canCreate?: boolean;
+  canDeleteItemPermanently?: (item: DriveItem) => boolean;
+  canEditContent?: boolean;
+  canModifyItem?: (item: DriveItem) => boolean;
+  canShare?: boolean;
   createMenuItems: AppMenuItem[];
   currentFolderId: string | null;
   canLoadMore?: boolean;
@@ -113,6 +118,11 @@ export type FilesModuleProps = {
 export function FilesModule({
   onKeyboardAction,
   activeNav,
+  canCreate = true,
+  canDeleteItemPermanently,
+  canEditContent = true,
+  canModifyItem,
+  canShare = true,
   createMenuItems,
   currentFolderId,
   canLoadMore,
@@ -174,11 +184,13 @@ export function FilesModule({
     currentFolderId ? { icon: <LocalIcon name="arrow_up" size={15} />, label: t("files.parentDirectory"), onClick: onBlankGoUp, value: "go-up" } : null,
     currentFolderId ? { icon: <LocalIcon name="house" size={15} />, label: t("actions.goRoot"), onClick: onBlankGoRoot, value: "go-root" } : null,
   ].filter(Boolean) as AppMenuItem[];
-  const blankCreateItems = createMenuItems.map((item, index) => ({
-    ...item,
-    separatorBefore: index === 0 && blankNavigationItems.length > 0 ? true : item.separatorBefore,
-  }));
-  const blankPasteItem: AppMenuItem | null = canPaste ? {
+  const blankCreateItems = canCreate
+    ? createMenuItems.map((item, index) => ({
+        ...item,
+        separatorBefore: index === 0 && blankNavigationItems.length > 0 ? true : item.separatorBefore,
+      }))
+    : [];
+  const blankPasteItem: AppMenuItem | null = canCreate && canPaste ? {
     icon: <LocalIcon name="paste" size={15} />,
     label: t("actions.paste"),
     onClick: onBlankPaste,
@@ -268,17 +280,34 @@ export function FilesModule({
     if (command && !event.shiftKey && ["a", "c", "x", "v"].includes(key)) {
       event.preventDefault();
       if (key === "a") items.forEach((item) => { if (!selectedSet.has(item.id)) toggleSelected(item.id, true); });
-      if (key === "v" && canPaste) onBlankPaste();
-      if (targets.length && activeNav !== "trash" && (key === "c" || key === "x")) onKeyboardAction?.(key === "c" ? "copy" : "cut", targets);
+      if (key === "v" && canCreate && canPaste) onBlankPaste();
+      if (targets.length && activeNav !== "trash") {
+        if (key === "c" && canCreate) onKeyboardAction?.("copy", targets);
+        if (key === "x" && targets.every((item) => canModifyItem ? canModifyItem(item) : true)) onKeyboardAction?.("cut", targets);
+      }
       return;
     }
     if (!command && !event.shiftKey) {
       if (event.key === "Delete" && targets.length) {
-        event.preventDefault();
-        if (!destructivePending?.archive && !destructivePending?.delete) onKeyboardAction?.("delete", targets);
+        const allowedDelete =
+          activeNav === "trash"
+            ? targets.every((item) => canDeleteItemPermanently ? canDeleteItemPermanently(item) : true)
+            : targets.every((item) => canModifyItem ? canModifyItem(item) : true);
+        if (allowedDelete) {
+          event.preventDefault();
+          if (!destructivePending?.archive && !destructivePending?.delete) onKeyboardAction?.("delete", targets);
+        }
       }
       const focused = items.find((item) => item.id === (event.target as HTMLElement).closest<HTMLElement>("[data-drive-item-id]")?.dataset.driveItemId);
-      if (event.key === "F2" && focused && activeNav !== "trash") { event.preventDefault(); onRenameItem(focused); }
+      if (
+        event.key === "F2" &&
+        focused &&
+        activeNav !== "trash" &&
+        (canModifyItem ? canModifyItem(focused) : true)
+      ) {
+        event.preventDefault();
+        onRenameItem(focused);
+      }
     }
     if (
       event.key !== "Escape" ||
@@ -343,6 +372,11 @@ export function FilesModule({
         ) : viewMode === "list" ? (
           <FileTable
             activeNav={activeNav}
+            canCreate={canCreate}
+            canDeleteItemPermanently={canDeleteItemPermanently}
+            canEditContent={canEditContent}
+            canModifyItem={canModifyItem}
+            canShare={canShare}
             currentFolderId={currentFolderId}
             goUp={goUp}
             items={items}
@@ -379,6 +413,11 @@ export function FilesModule({
         ) : (
           <FileGrid
             activeNav={activeNav}
+            canCreate={canCreate}
+            canDeleteItemPermanently={canDeleteItemPermanently}
+            canEditContent={canEditContent}
+            canModifyItem={canModifyItem}
+            canShare={canShare}
             currentFolderId={currentFolderId}
             goUp={goUp}
             items={items}
@@ -474,6 +513,11 @@ function handleParentDirectoryKeyDown(event: React.KeyboardEvent, goUp: () => vo
 
 function FileTable({
   activeNav,
+  canCreate = true,
+  canDeleteItemPermanently,
+  canEditContent = true,
+  canModifyItem,
+  canShare = true,
   currentFolderId,
   destructivePending,
   goUp,
@@ -570,6 +614,15 @@ function FileTable({
     onShowDetails: onShowDetailsItem,
     onToggleStar: () => toggleStar(item.id),
     palette,
+    permissions: {
+      canCopy: canCreate,
+      canDeletePermanent: canDeleteItemPermanently
+        ? canDeleteItemPermanently(item)
+        : true,
+      canEdit: canEditContent,
+      canModify: canModifyItem ? canModifyItem(item) : true,
+      canShare,
+    },
     t,
   });
 
@@ -809,6 +862,11 @@ function FileTable({
 
 function FileGrid({
   activeNav,
+  canCreate = true,
+  canDeleteItemPermanently,
+  canEditContent = true,
+  canModifyItem,
+  canShare = true,
   currentFolderId,
   destructivePending,
   goUp,
@@ -891,6 +949,15 @@ function FileGrid({
     onShowDetails: onShowDetailsItem,
     onToggleStar: () => toggleStar(item.id),
     palette,
+    permissions: {
+      canCopy: canCreate,
+      canDeletePermanent: canDeleteItemPermanently
+        ? canDeleteItemPermanently(item)
+        : true,
+      canEdit: canEditContent,
+      canModify: canModifyItem ? canModifyItem(item) : true,
+      canShare,
+    },
     t,
   });
 

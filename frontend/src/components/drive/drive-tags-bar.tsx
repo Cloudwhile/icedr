@@ -9,6 +9,8 @@ import { LocalIcon } from "@/views/drive/drive-primitives";
 export type DriveTagsBarProps = {
   activeTagId: string | null;
   allTaggedCount: number;
+  canCreateTags?: boolean;
+  canManageTags?: boolean;
   onOpenCreate: () => void;
   onOpenManage: () => void;
   onSelectTag: (tagId: string | null) => void;
@@ -19,6 +21,8 @@ export type DriveTagsBarProps = {
 export function DriveTagsBar({
   activeTagId,
   allTaggedCount,
+  canCreateTags = true,
+  canManageTags = true,
   onOpenCreate,
   onOpenManage,
   onSelectTag,
@@ -67,24 +71,30 @@ export function DriveTagsBar({
         )}
       </div>
 
-      <div className="drive-tags-bar-actions">
-        <ActionButton
-          icon={<LocalIcon name="plus" size={15} />}
-          onClick={onOpenCreate}
-          palette={palette}
-          tone="primary"
-        >
-          {t("tags.create")}
-        </ActionButton>
-        <ActionButton
-          icon={<LocalIcon name="slider" size={15} />}
-          onClick={onOpenManage}
-          palette={palette}
-          tone="surface"
-        >
-          {t("tags.manage")}
-        </ActionButton>
-      </div>
+      {canCreateTags || canManageTags ? (
+        <div className="drive-tags-bar-actions">
+          {canCreateTags ? (
+            <ActionButton
+              icon={<LocalIcon name="plus" size={15} />}
+              onClick={onOpenCreate}
+              palette={palette}
+              tone="primary"
+            >
+              {t("tags.create")}
+            </ActionButton>
+          ) : null}
+          {canManageTags ? (
+            <ActionButton
+              icon={<LocalIcon name="slider" size={15} />}
+              onClick={onOpenManage}
+              palette={palette}
+              tone="surface"
+            >
+              {t("tags.manage")}
+            </ActionButton>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

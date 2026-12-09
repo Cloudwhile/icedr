@@ -3,7 +3,8 @@
 import { useDriveDrop } from "@/components/drive/use-drive-drop";
 import { readViewPreference, persistViewPreference } from "@/features/file/view-preference";
 import { usePathname, useRouter } from "@/compat/navigation";
-import { isAdminUser } from "@/features/auth/permissions";
+import { isAdminUser, isWorkspaceManager } from "@/features/auth/permissions";
+import { resolveDrivePermissions } from "@/features/drive/workspace-permissions";
 import { useTranslations } from "@/i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionPresence, MotionSurface } from "@/components/ui/motion";
@@ -146,6 +147,19 @@ export function DriveWorkbench({
   const initialPreviewOpenedRef = useRef<string | null>(null);
   const serverSearchActiveRef = useRef(false);
   const retrySearchRef = useRef<() => void>(() => undefined);
+  const refreshDriveItemsRef = useRef<
+    (
+      targetWorkspaceId?: string | null,
+      targetSpaceScope?: DriveSpaceScope,
+      options?: { skipTagsRefresh?: boolean },
+    ) => Promise<unknown>
+  >(() => Promise.resolve());
+  const refreshStorageUsageRef = useRef<
+    (
+      targetWorkspaceId?: string | null,
+      targetSpaceScope?: DriveSpaceScope,
+    ) => Promise<unknown>
+  >(() => Promise.resolve());
   const refreshFileTagsRef = useRef<
     (
       targetWorkspaceId?: string | null,
@@ -352,8 +366,18 @@ export function DriveWorkbench({
 
       setDirectPreviewItem(targetItem);
       if (targetItem.spaceScope && targetItem.spaceScope !== spaceScopeRef.current) {
+        const targetWorkspaceId = targetItem.workspaceId ?? workspaceIdRef.current;
         spaceScopeRef.current = targetItem.spaceScope;
         setSpaceScope(targetItem.spaceScope);
+        driveItemsContextRef.current = "";
+        fileTagsLoadedContextRef.current = "";
+        if (targetWorkspaceId) {
+          void Promise.all([
+            refreshDriveItemsRef.current?.(targetWorkspaceId, targetItem.spaceScope),
+            refreshStorageUsageRef.current?.(targetWorkspaceId, targetItem.spaceScope),
+            refreshFileTagsRef.current(targetWorkspaceId, targetItem.spaceScope),
+          ]);
+        }
       }
       setDetailsOpen(false);
       setFocusedItemId(null);
@@ -539,6 +563,9 @@ export function DriveWorkbench({
     workspaceId,
   });
   useEffect(() => {
+    refreshDriveItemsRef.current = refreshDriveItems;
+  }, [refreshDriveItems]);
+  useEffect(() => {
     refreshFileTagsRef.current = refreshFileTags;
   }, [refreshFileTags]);
   useEffect(() => {
@@ -579,6 +606,9 @@ export function DriveWorkbench({
     uploadOwnerUserId: activeUser?.id,
     workspaceId,
   });
+  useEffect(() => {
+    refreshStorageUsageRef.current = refreshStorageUsage;
+  }, [refreshStorageUsage]);
   const {
     archiveItems,
     archivePending,
@@ -758,8 +788,13 @@ export function DriveWorkbench({
     openPreview(item.id);
   };
   const openAdmin = () => {
-    if (!isAdminUser(activeUser)) return;
-    router.push("/admin");
+    if (isAdminUser(activeUser)) {
+      router.push("/admin");
+      return;
+    }
+    if (isWorkspaceManager(activeUser, workspaceId)) {
+      router.push("/admin/members");
+    }
   };
   const openTransfers = () => {
     activateNav("transfers");
@@ -1040,32 +1075,64 @@ export function DriveWorkbench({
     setDetailsOpen(false);
     setShareOpen(true);
   };
-  const createMenuItems: AppMenuItem[] = [
-    { icon: <LocalIcon name="folder" size={15} />, label: t("actions.newFolder"), disabled: workspaceBlocking || creatingFolder, onClick: createFolder, value: "new-folder" },
-    { icon: <LocalIcon name="document" size={15} />, label: t("actions.newTextFile"), onClick: () => createGeneratedFile("txt"), value: "new-text" },
-    { icon: <LocalIcon name="document" size={15} />, label: t("actions.newMarkdownFile"), onClick: () => createGeneratedFile("md"), value: "new-markdown" },
-    { icon: <LocalIcon name="document" size={15} />, label: t("actions.newWordFile"), onClick: () => createGeneratedFile("doc"), value: "new-word" },
-    { icon: <LocalIcon name="grid" size={15} />, label: t("actions.newCsvFile"), onClick: () => createGeneratedFile("csv"), value: "new-csv" },
-    { icon: <LocalIcon name="code" size={15} />, label: t("actions.newJsonFile"), onClick: () => createGeneratedFile("json"), value: "new-json" },
-    { icon: <LocalIcon name="upload" size={15} />, label: t("app.upload"), onClick: triggerUpload, separatorBefore: true, value: "upload" }
-  ];
+  const drivePermissions = useMemo(
+    () =>
+      resolveDrivePermissions({
+        spaceScope,
+        user: activeUser,
+        workspaceId,
+      }),
+    [activeUser, spaceScope, workspaceId],
+  );
+  const createMenuItems: AppMenuItem[] = drivePermissions.canCreate
+    ? [
+        { icon: <LocalIcon name="folder" size={15} />, label: t("actions.newFolder"), disabled: workspaceBlocking || creatingFolder, onClick: createFolder, value: "new-folder" },
+        { icon: <LocalIcon name="document" size={15} />, label: t("actions.newTextFile"), onClick: () => createGeneratedFile("txt"), value: "new-text" },
+        { icon: <LocalIcon name="document" size={15} />, label: t("actions.newMarkdownFile"), onClick: () => createGeneratedFile("md"), value: "new-markdown" },
+        { icon: <LocalIcon name="document" size={15} />, label: t("actions.newWordFile"), onClick: () => createGeneratedFile("doc"), value: "new-word" },
+        { icon: <LocalIcon name="grid" size={15} />, label: t("actions.newCsvFile"), onClick: () => createGeneratedFile("csv"), value: "new-csv" },
+        { icon: <LocalIcon name="code" size={15} />, label: t("actions.newJsonFile"), onClick: () => createGeneratedFile("json"), value: "new-json" },
+        { icon: <LocalIcon name="upload" size={15} />, label: t("app.upload"), onClick: triggerUpload, separatorBefore: true, value: "upload" },
+      ]
+    : [];
   const toolbarActionTargets = selectedItems.length > 0 ? selectedItems : focusedItem ? [focusedItem] : activeItem ? [activeItem] : [];
   const toolbarHasActionTarget = toolbarActionTargets.length > 0;
+  const toolbarCanModifyTargets =
+    toolbarHasActionTarget &&
+    toolbarActionTargets.every((item) => drivePermissions.canModifyItem(item));
+  const toolbarCanDeleteTargetsPermanently =
+    toolbarHasActionTarget &&
+    toolbarActionTargets.every((item) =>
+      drivePermissions.canDeleteItemPermanently(item),
+    );
   const toolbarCanUseClipboard = toolbarHasActionTarget && activeNavForView !== "trash" && toolbarActionTargets.every((item) => !item.archivedAt);
-  const toolbarPasteMenuItems: AppMenuItem[] = canPasteClipboard
+  const toolbarPasteMenuItems: AppMenuItem[] = drivePermissions.canCreate && canPasteClipboard
     ? [{ icon: <LocalIcon name="paste" size={15} />, label: t("actions.paste"), onClick: pasteClipboard, value: "paste" }]
     : [];
   const toolbarSelectionMenuItems: AppMenuItem[] = [
     { icon: <LocalIcon name="link" size={15} />, label: t("actions.copyLink"), onClick: () => copyItemsLink(toolbarActionTargets), disabled: !toolbarHasActionTarget, value: "copy-link" },
-    { icon: <LocalIcon name="copy" size={15} />, label: t("actions.copy"), onClick: () => copyItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "copy" },
-    { icon: <LocalIcon name="cut" size={15} />, label: t("actions.cut"), onClick: () => cutItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "move" },
+    ...(drivePermissions.canCreate
+      ? [{ icon: <LocalIcon name="copy" size={15} />, label: t("actions.copy"), onClick: () => copyItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "copy" }]
+      : []),
+    ...(toolbarCanModifyTargets
+      ? [{ icon: <LocalIcon name="cut" size={15} />, label: t("actions.cut"), onClick: () => cutItems(toolbarActionTargets), disabled: !toolbarCanUseClipboard, value: "move" }]
+      : []),
     ...toolbarPasteMenuItems,
-    activeNavForView === "trash"
-      ? { icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => restoreItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || restorePending, value: "restore" }
-      : { icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, separatorBefore: true, tone: "danger", value: "archive" },
-    activeNavForView === "trash"
-      ? { icon: <LocalIcon name="trash" size={15} />, label: t("actions.deletePermanently"), onClick: () => deletePermanentlyItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || permanentDeletePending, separatorBefore: true, tone: "danger", value: "delete" }
-      : { icon: <LocalIcon name="info" size={15} />, label: t("app.details"), onClick: () => openDetailsPanel(toolbarActionTargets[0]?.id), disabled: !toolbarHasActionTarget, value: "details" },
+    ...(activeNavForView === "trash"
+      ? [
+          ...(toolbarCanModifyTargets
+            ? [{ icon: <LocalIcon name="restore" size={15} />, label: t("actions.restore"), onClick: () => restoreItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || restorePending, value: "restore" }]
+            : []),
+          ...(toolbarCanDeleteTargetsPermanently
+            ? [{ icon: <LocalIcon name="trash" size={15} />, label: t("actions.deletePermanently"), onClick: () => deletePermanentlyItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || permanentDeletePending, separatorBefore: true, tone: "danger" as const, value: "delete" }]
+            : []),
+        ]
+      : [
+          ...(toolbarCanModifyTargets
+            ? [{ icon: <LocalIcon name="trash" size={15} />, label: t("actions.archive"), onClick: () => archiveItems(toolbarActionTargets), disabled: !toolbarHasActionTarget || archivePending, separatorBefore: true, tone: "danger" as const, value: "archive" }]
+            : []),
+          { icon: <LocalIcon name="info" size={15} />, label: t("app.details"), onClick: () => openDetailsPanel(toolbarActionTargets[0]?.id), disabled: !toolbarHasActionTarget, value: "details" },
+        ]),
   ];
   const sortMenuItems: AppMenuItem[] = [
     { checked: searchFilters.sortBy === "updatedAt" && searchFilters.sortDirection === "desc", icon: <LocalIcon name="clock" size={15} />, label: t("filters.sortUpdatedDesc"), onClick: () => applyDriveSort("updatedAt", "desc"), value: "updatedAt:desc" },
@@ -1092,7 +1159,7 @@ export function DriveWorkbench({
       router.replace("/login");
     });
   };
-  const dropHandlers = useDriveDrop({ enabled: !workspaceBlocking && activeModule === "drive" && activeNavForView === "drive" && !query.trim() && !hasSearchFilters,
+  const dropHandlers = useDriveDrop({ enabled: drivePermissions.canCreate && !workspaceBlocking && activeModule === "drive" && activeNavForView === "drive" && !query.trim() && !hasSearchFilters,
     items: driveItems, selected, currentFolderId,
     onMove: (items, folderId) => void moveItemsToFolder(items, folderId),
     onUpload: (files, folderId) => void uploadDroppedFiles(files, folderId, driveItems.filter((item) => item.parentId === folderId)).catch((error) => showFeedback(getApiFeedback(error, "app.uploadFailed"), "error")),
@@ -1133,6 +1200,8 @@ export function DriveWorkbench({
               {activeModule !== "settings" ? (
                 <WorkspaceBar
                   activeNav={activeNavForView}
+                  canCreate={drivePermissions.canCreate}
+                  canShare={drivePermissions.canCreateShare}
                   collectionEmpty={collectionEmpty}
                   createMenuItems={createMenuItems}
                   filterPanel={activeModule === "drive" && filtersActive ? (
@@ -1182,6 +1251,8 @@ export function DriveWorkbench({
                       <DriveTagsBar
                         activeTagId={activeTagId}
                         allTaggedCount={allTaggedCount}
+                        canCreateTags={drivePermissions.canCreateTags}
+                        canManageTags={drivePermissions.canManageTags}
                         onOpenCreate={() => setTagManageOpen(true)}
                         onOpenManage={() => setTagManageOpen(true)}
                         onSelectTag={setActiveTagId}
@@ -1189,7 +1260,7 @@ export function DriveWorkbench({
                         tags={fileTags}
                       />
                     ) : null}
-                    {activeModule === "drive" ? <FilesModule onKeyboardAction={(action, items) => { if (action === "copy") copyItems(items); else if (action === "cut") cutItems(items); else if (activeNavForView === "trash") deletePermanentlyItems(items); else archiveItems(items); }} activeNav={activeNavForView} canLoadMore={searchCanLoadMore} canPaste={canPasteClipboard} createMenuItems={createMenuItems} destructivePending={{ archive: archivePending, delete: permanentDeletePending, restore: restorePending }} currentFolderId={currentFolderId} error={serverSearchActive ? searchError : filesError} hasQuery={query.trim().length > 0 || hasSearchFilters} items={filteredFiles} loadingMore={searchLoadingMore} onArchiveItem={item => archiveItems([item])} onBlankGoRoot={openRoot} onBlankGoUp={goUp} onBlankPaste={pasteClipboard} onBlankRefresh={refreshWorkspace} onBlankSelect={clearSelection} onCancelRenameItem={cancelRenameItem} onClearSearch={clearSearchContext} onCommitRenameItem={commitRenameItem} onDeletePermanentlyItem={item => deletePermanentlyItems([item])} onLoadMore={loadMoreSearchResults} onRestoreItem={item => restoreItems([item])} onCopyItem={item => copyItemsLink([item])} onCopyNodeItem={copyItem} onDownloadItem={item => downloadItems([item])} onEditItem={editItem} onCutItem={moveItem} onRenameItem={requestRenameItem} onRetrySearch={retrySearch} onSetViewMode={setDirectoryViewMode} onShareItem={item => {
+                    {activeModule === "drive" ? <FilesModule onKeyboardAction={(action, items) => { if (action === "copy") copyItems(items); else if (action === "cut") cutItems(items); else if (activeNavForView === "trash") deletePermanentlyItems(items); else archiveItems(items); }} activeNav={activeNavForView} canCreate={drivePermissions.canCreate} canDeleteItemPermanently={drivePermissions.canDeleteItemPermanently} canEditContent={drivePermissions.canEditContent} canLoadMore={searchCanLoadMore} canModifyItem={drivePermissions.canModifyItem} canPaste={drivePermissions.canCreate && canPasteClipboard} canShare={drivePermissions.canCreateShare} createMenuItems={createMenuItems} destructivePending={{ archive: archivePending, delete: permanentDeletePending, restore: restorePending }} currentFolderId={currentFolderId} error={serverSearchActive ? searchError : filesError} hasQuery={query.trim().length > 0 || hasSearchFilters} items={filteredFiles} loadingMore={searchLoadingMore} onArchiveItem={item => archiveItems([item])} onBlankGoRoot={openRoot} onBlankGoUp={goUp} onBlankPaste={pasteClipboard} onBlankRefresh={refreshWorkspace} onBlankSelect={clearSelection} onCancelRenameItem={cancelRenameItem} onClearSearch={clearSearchContext} onCommitRenameItem={commitRenameItem} onDeletePermanentlyItem={item => deletePermanentlyItems([item])} onLoadMore={loadMoreSearchResults} onRestoreItem={item => restoreItems([item])} onCopyItem={item => copyItemsLink([item])} onCopyNodeItem={copyItem} onDownloadItem={item => downloadItems([item])} onEditItem={editItem} onCutItem={moveItem} onRenameItem={requestRenameItem} onRetrySearch={retrySearch} onSetViewMode={setDirectoryViewMode} onShareItem={item => {
                 setSelected([item.id]);
                 setShareOpen(true);
               }} onShowDetailsItem={showItemDetails} goUp={goUp} openPreview={openPreview} palette={palette} renamingItemId={renamingItemId} searchLoading={searchLoading} selected={selected} sourceItems={fileModuleSourceItems} openFolder={openFolder} sortBy={searchFilters.sortBy} sortDirection={searchFilters.sortDirection} onSortChange={applyDriveSort} toggleSelected={toggleSelected} toggleStar={toggleStar} viewMode={viewMode} /> : null}
@@ -1224,6 +1295,7 @@ export function DriveWorkbench({
                         themePreference={themePreference}
                         timeZone={timeZone}
                         timeZonePreference={timeZonePreference}
+                        workspaceId={workspaceId}
                       />
                     ) : null}
                   </>}
@@ -1231,7 +1303,7 @@ export function DriveWorkbench({
               {showDetailsPanel && workspaceLoading ? <div className="drive-details-panel">
                   <LdrsLoadingState compact label={t("app.syncing")} palette={palette} minHeight="100%" size={24} />
                 </div> : null}
-              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} availableTags={fileTags} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} isAdmin={isAdminUser(activeUser)} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onCreateAndAssignTag={handleCreateAndAssignTag} onDownloadItems={downloadItems} onFolderMountUpdated={() => void refreshDriveItems()} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={shareItems} onUpdateItemTags={handleUpdateItemTags} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} workspaceId={workspaceId} /> : null}
+              {showDetailsPanel && !workspaceLoading ? <DetailsPanel activeItem={activeItem} availableTags={fileTags} canRestoreVersion={drivePermissions.canEditContent} canShare={drivePermissions.canCreateShare} focusedItem={focusedItem} currentFolderId={currentFolderId} folderPath={folderPath} isAdmin={drivePermissions.canManageStorage} selectedItems={selectedItems} palette={palette} close={closeDetailsPanel} onCreateAndAssignTag={drivePermissions.canCreateTags && drivePermissions.canAssignTags ? handleCreateAndAssignTag : undefined} onDownloadItems={downloadItems} onFolderMountUpdated={() => void refreshDriveItems()} onOpenLinks={openLinks} onPreviewItem={(item) => openPreview(item.id)} onShareItems={drivePermissions.canCreateShare ? shareItems : undefined} onUpdateItemTags={drivePermissions.canAssignTags ? handleUpdateItemTags : undefined} quickActionMenuItems={toolbarSelectionMenuItems} onVersionRestored={() => void Promise.all([refreshDriveItems(), refreshStorageUsage()])} sourceItems={allKnownItems} workspaceId={workspaceId} /> : null}
             </div>
           </div>
           <WorkspaceNotificationStack closeLabel={t("app.close")} palette={palette} />
@@ -1276,6 +1348,8 @@ export function DriveWorkbench({
         palette={palette}
       />
       <FileTagManageDialog
+        canCreateTags={drivePermissions.canCreateTags}
+        canManageTags={drivePermissions.canManageTags}
         onClose={() => setTagManageOpen(false)}
         onCreateTag={handleCreateTag}
         onDeleteTag={handleDeleteTag}

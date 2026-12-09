@@ -17,6 +17,8 @@ import { LocalIcon, ToolButton } from "@/views/drive/drive-primitives";
 import { FILE_TAG_COLORS } from "./file-tag-colors";
 
 export type FileTagManageDialogProps = {
+  canCreateTags?: boolean;
+  canManageTags?: boolean;
   onClose: () => void;
   onCreateTag: (input: { color: FileTagColor; name: string }) => Promise<boolean>;
   onDeleteTag: (tagId: string) => Promise<boolean>;
@@ -32,6 +34,8 @@ export type FileTagManageDialogProps = {
 };
 
 export function FileTagManageDialog({
+  canCreateTags = true,
+  canManageTags = true,
   onClose,
   onCreateTag,
   onDeleteTag,
@@ -164,34 +168,36 @@ export function FileTagManageDialog({
       </AppDialogHeader>
 
       <AppDialogBody className="drive-tag-dialog-body">
-        <form className="drive-tag-create-form" onSubmit={(event) => void handleCreate(event)}>
-          <div className="drive-tag-create-row">
-            <input
-              aria-label={t("tags.create")}
-              className="drive-tag-text-input"
-              id={createInputId}
-              maxLength={40}
-              onChange={(event) => setNewName(event.target.value)}
-              placeholder={t("tags.namePlaceholder")}
-              type="text"
-              value={newName}
+        {canCreateTags ? (
+          <form className="drive-tag-create-form" onSubmit={(event) => void handleCreate(event)}>
+            <div className="drive-tag-create-row">
+              <input
+                aria-label={t("tags.create")}
+                className="drive-tag-text-input"
+                id={createInputId}
+                maxLength={40}
+                onChange={(event) => setNewName(event.target.value)}
+                placeholder={t("tags.namePlaceholder")}
+                type="text"
+                value={newName}
+              />
+              <ActionButton
+                disabled={creating || !newName.trim()}
+                icon={<LocalIcon name="plus" size={15} />}
+                palette={palette}
+                tone="primary"
+                type="submit"
+              >
+                {t("tags.create")}
+              </ActionButton>
+            </div>
+            <TagColorPicker
+              label={t("tags.colorLabel")}
+              onChange={setNewColor}
+              value={newColor}
             />
-            <ActionButton
-              disabled={creating || !newName.trim()}
-              icon={<LocalIcon name="plus" size={15} />}
-              palette={palette}
-              tone="primary"
-              type="submit"
-            >
-              {t("tags.create")}
-            </ActionButton>
-          </div>
-          <TagColorPicker
-            label={t("tags.colorLabel")}
-            onChange={setNewColor}
-            value={newColor}
-          />
-        </form>
+          </form>
+        ) : null}
 
         {tags.length === 0 ? (
           <p className="drive-tags-bar-empty">{t("tags.empty")}</p>
@@ -220,46 +226,22 @@ export function FileTagManageDialog({
                       </span>
                     </div>
 
-                    <div className="drive-tag-manage-actions">
-                      <ToolButton
-                        aria-label={t("tags.editAria", { name: tag.name })}
-                        disabled={hasBusyOperation}
-                        label={t("actions.edit")}
-                        onClick={() => {
-                          setConfirmDeleteId(null);
-                          setMergingTag(null);
-                          setEditingTag(
-                            isEditing
-                              ? null
-                              : {
-                                  color: tag.color,
-                                  id: tag.id,
-                                  name: tag.name,
-                                },
-                          );
-                        }}
-                        palette={palette}
-                        showLabel
-                        size="sm"
-                        visual="surface"
-                      >
-                        <LocalIcon name="pencil" size={14} />
-                      </ToolButton>
-
-                      {mergeTargets.length > 0 ? (
+                    {canManageTags ? (
+                      <div className="drive-tag-manage-actions">
                         <ToolButton
-                          aria-label={t("tags.mergeAria", { name: tag.name })}
+                          aria-label={t("tags.editAria", { name: tag.name })}
                           disabled={hasBusyOperation}
-                          label={t("tags.merge")}
+                          label={t("actions.edit")}
                           onClick={() => {
                             setConfirmDeleteId(null);
-                            setEditingTag(null);
-                            setMergingTag(
-                              isMerging
+                            setMergingTag(null);
+                            setEditingTag(
+                              isEditing
                                 ? null
                                 : {
-                                    sourceId: tag.id,
-                                    targetId: mergeTargets[0]?.id ?? "",
+                                    color: tag.color,
+                                    id: tag.id,
+                                    name: tag.name,
                                   },
                             );
                           }}
@@ -268,57 +250,83 @@ export function FileTagManageDialog({
                           size="sm"
                           visual="surface"
                         >
-                          <LocalIcon name="transfer" size={14} />
+                          <LocalIcon name="pencil" size={14} />
                         </ToolButton>
-                      ) : null}
 
-                      {isConfirmingDelete ? (
-                        <>
+                        {mergeTargets.length > 0 ? (
                           <ToolButton
+                            aria-label={t("tags.mergeAria", { name: tag.name })}
                             disabled={hasBusyOperation}
-                            isPending={isBusy}
-                            label={t("tags.deleteConfirm")}
-                            onClick={() => void handleConfirmDelete(tag.id)}
-                            palette={palette}
-                            showLabel
-                            size="sm"
-                            tone="danger"
-                            visual="solid"
-                          >
-                            <LocalIcon name="trash" size={14} />
-                          </ToolButton>
-                          <ToolButton
-                            disabled={hasBusyOperation}
-                            label={t("actions.cancel")}
-                            onClick={() => setConfirmDeleteId(null)}
+                            label={t("tags.merge")}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              setEditingTag(null);
+                              setMergingTag(
+                                isMerging
+                                  ? null
+                                  : {
+                                      sourceId: tag.id,
+                                      targetId: mergeTargets[0]?.id ?? "",
+                                    },
+                              );
+                            }}
                             palette={palette}
                             showLabel
                             size="sm"
                             visual="surface"
                           >
-                            <LocalIcon name="cross" size={14} />
+                            <LocalIcon name="transfer" size={14} />
                           </ToolButton>
-                        </>
-                      ) : (
-                        <ToolButton
-                          aria-label={t("tags.deleteAria", { name: tag.name })}
-                          disabled={hasBusyOperation}
-                          label={t("actions.delete")}
-                          onClick={() => {
-                            setEditingTag(null);
-                            setMergingTag(null);
-                            setConfirmDeleteId(tag.id);
-                          }}
-                          palette={palette}
-                          showLabel
-                          size="sm"
-                          tone="danger"
-                          visual="surface"
-                        >
-                          <LocalIcon name="trash" size={14} />
-                        </ToolButton>
-                      )}
-                    </div>
+                        ) : null}
+
+                        {isConfirmingDelete ? (
+                          <>
+                            <ToolButton
+                              disabled={hasBusyOperation}
+                              isPending={isBusy}
+                              label={t("tags.deleteConfirm")}
+                              onClick={() => void handleConfirmDelete(tag.id)}
+                              palette={palette}
+                              showLabel
+                              size="sm"
+                              tone="danger"
+                              visual="solid"
+                            >
+                              <LocalIcon name="trash" size={14} />
+                            </ToolButton>
+                            <ToolButton
+                              disabled={hasBusyOperation}
+                              label={t("actions.cancel")}
+                              onClick={() => setConfirmDeleteId(null)}
+                              palette={palette}
+                              showLabel
+                              size="sm"
+                              visual="surface"
+                            >
+                              <LocalIcon name="cross" size={14} />
+                            </ToolButton>
+                          </>
+                        ) : (
+                          <ToolButton
+                            aria-label={t("tags.deleteAria", { name: tag.name })}
+                            disabled={hasBusyOperation}
+                            label={t("actions.delete")}
+                            onClick={() => {
+                              setEditingTag(null);
+                              setMergingTag(null);
+                              setConfirmDeleteId(tag.id);
+                            }}
+                            palette={palette}
+                            showLabel
+                            size="sm"
+                            tone="danger"
+                            visual="surface"
+                          >
+                            <LocalIcon name="trash" size={14} />
+                          </ToolButton>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
 
                   {isEditing && editingTag ? (

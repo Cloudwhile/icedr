@@ -18,6 +18,7 @@ import {
   confirmEmailVerification,
   fetchAuthenticationMethodStatus,
   fetchAuthSettings,
+  fetchStorageUsage,
   getDriveApiErrorMessage,
   requestEmailVerification,
   updateCurrentUserProfile,
@@ -48,6 +49,7 @@ export type DriveSettingsWorkspaceProps = {
   themePreference: ThemePreference;
   timeZone: string;
   timeZonePreference: string;
+  workspaceId?: string | null;
 };
 
 const settingsTabs: UserSettingsNavigationItem[] = [
@@ -80,6 +82,7 @@ function DriveSettingsContent({
   themePreference,
   timeZone,
   timeZonePreference,
+  workspaceId = null,
 }: DriveSettingsWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -199,7 +202,14 @@ function DriveSettingsContent({
               palette={palette}
             />
           ) : null}
-          {selectedUserTab === "storage" ? <StorageSettingsPanel locale={locale} palette={palette} storageUsage={storageUsage} /> : null}
+          {selectedUserTab === "storage" ? (
+            <StorageSettingsPanel
+              locale={locale}
+              palette={palette}
+              storageUsage={storageUsage}
+              workspaceId={workspaceId}
+            />
+          ) : null}
         </div>
       </div>
     </div>
@@ -233,7 +243,12 @@ function UserProfileSettings({
   const [emailVerifyCode, setEmailVerifyCode] = useState("");
   const [emailVerifyBusy, setEmailVerifyBusy] = useState(false);
   const displayName = displayNameDraft.trim() || currentUser?.displayName || currentUser?.email || t("app.accountGuest");
-  const roleLabel = currentUser?.role === "admin" || currentUser?.role === "owner" ? t("settings.roleAdmin") : t("settings.roleMember");
+  const roleLabel =
+    currentUser?.role === "owner"
+      ? t("roles.platform.owner")
+      : currentUser?.role === "admin"
+        ? t("settings.roleAdmin")
+        : t("settings.roleMember");
   const registeredAt = formatUserDate(currentUser?.createdAt, locale, timeZone);
   const profileDirty = displayNameDraft.trim() !== (currentUser?.displayName ?? "");
   const emailVerified = Boolean(currentUser?.emailVerified ?? currentUser?.emailVerifiedAt);
@@ -639,38 +654,128 @@ function StorageSettingsPanel({
   locale,
   palette,
   storageUsage,
+  workspaceId,
 }: {
   locale: Locale;
   palette: Palette;
   storageUsage: StorageUsage | null;
+  workspaceId?: string | null;
 }) {
   const t = useTranslations();
-  const usageLabel = storageUsage?.quotaBytes
-    ? `${formatFileSize(storageUsage.usedBytes, locale)} / ${formatFileSize(storageUsage.quotaBytes, locale)}`
-    : storageUsage
-      ? `${formatFileSize(storageUsage.usedBytes, locale)} / ${t("settings.unlimitedQuota")}`
+  const [personalUsage, setPersonalUsage] = useState<StorageUsage | null>(
+    storageUsage?.spaceScope === "personal" ? storageUsage : null,
+  );
+  const [workspaceUsage, setWorkspaceUsage] = useState<StorageUsage | null>(
+    storageUsage?.spaceScope === "workspace" ? storageUsage : null,
+  );
+
+  useEffect(() => {
+    const resolvedWorkspaceId = workspaceId || storageUsage?.workspaceId;
+    if (!resolvedWorkspaceId) return;
+    let cancelled = false;
+    void Promise.all([
+      fetchStorageUsage(resolvedWorkspaceId, "personal").catch(() => null),
+      fetchStorageUsage(resolvedWorkspaceId, "workspace").catch(() => null),
+    ]).then(([nextPersonal, nextWorkspace]) => {
+      if (cancelled) return;
+      if (nextPersonal) setPersonalUsage(nextPersonal);
+      if (nextWorkspace) setWorkspaceUsage(nextWorkspace);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storageUsage?.workspaceId, workspaceId]);
+
+  const effectivePersonal =
+    personalUsage ??
+    (storageUsage?.spaceScope === "personal" ? storageUsage : null);
+  const effectiveWorkspace =
+    workspaceUsage ??
+    (storageUsage?.spaceScope === "workspace" ? storageUsage : null);
+
+  const personalUsedBytes = effectivePersonal?.usedBytes ?? null;
+  const personalQuotaBytes = effectivePersonal?.quotaBytes ?? null;
+  const personalLabel =
+    personalUsedBytes !== null
+      ? personalQuotaBytes
+        ? `${formatFileSize(personalUsedBytes, locale)} / ${formatFileSize(personalQuotaBytes, locale)}`
+        : `${formatFileSize(personalUsedBytes, locale)} / ${t("settings.unlimitedQuota")}`
       : "--";
+  const personalPercent =
+    effectivePersonal?.usagePercent ??
+    (personalUsedBytes !== null && personalQuotaBytes
+      ? Math.round((personalUsedBytes / personalQuotaBytes) * 100)
+      : 0);
+
+  const pooledUsedBytes =
+    effectiveWorkspace?.workspacePooledUsedBytes ??
+    effectivePersonal?.workspacePooledUsedBytes ??
+    effectiveWorkspace?.usedBytes ??
+    null;
+  const pooledQuotaBytes =
+    effectiveWorkspace?.workspaceQuotaBytes ??
+    effectivePersonal?.workspaceQuotaBytes ??
+    effectiveWorkspace?.quotaBytes ??
+    null;
+  const pooledLabel =
+    pooledUsedBytes !== null
+      ? pooledQuotaBytes
+        ? `${formatFileSize(pooledUsedBytes, locale)} / ${formatFileSize(pooledQuotaBytes, locale)}`
+        : `${formatFileSize(pooledUsedBytes, locale)} / ${t("settings.unlimitedQuota")}`
+      : "--";
+  const pooledPercent =
+    pooledUsedBytes !== null && pooledQuotaBytes && pooledQuotaBytes > 0
+      ? Math.round((pooledUsedBytes / pooledQuotaBytes) * 100)
+      : effectiveWorkspace?.usagePercent ?? 0;
 
   return (
-    <section className="drive-settings-section" aria-label={t("settings.storageSpace")}>
-      <SettingsSectionHeader
-        icon="storage"
-        title={t("app.storageUsage")}
-        trailing={
-          <span className="drive-settings-value">{usageLabel}</span>
-        }
-      />
-      <div className="drive-settings-storage-row">
-        <div className="drive-settings-storage-track" aria-hidden="true">
-          <span
-            style={{
-              "--settings-storage-fill": palette.primary,
-              "--settings-storage-value": `${Math.max(0, Math.min(100, storageUsage?.usagePercent ?? 0))}%`,
-            } as React.CSSProperties}
-          />
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <section className="drive-settings-section" aria-label={t("settings.personalStorageSpace")}>
+        <SettingsSectionHeader
+          icon="storage"
+          title={t("settings.personalStorageSpace")}
+          trailing={
+            <span className="drive-settings-value">{personalLabel}</span>
+          }
+        />
+        <div className="drive-settings-storage-row">
+          <div className="drive-settings-storage-track" aria-hidden="true">
+            <span
+              style={{
+                "--settings-storage-fill": palette.primary,
+                "--settings-storage-value": `${Math.max(0, Math.min(100, personalPercent))}%`,
+              } as React.CSSProperties}
+            />
+          </div>
+          <span className="drive-settings-helper">
+            {t("settings.personalStorageHint")}
+          </span>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section className="drive-settings-section" aria-label={t("settings.workspacePooledStorage")}>
+        <SettingsSectionHeader
+          icon="user_group"
+          title={t("settings.workspacePooledStorage")}
+          trailing={
+            <span className="drive-settings-value">{pooledLabel}</span>
+          }
+        />
+        <div className="drive-settings-storage-row">
+          <div className="drive-settings-storage-track" aria-hidden="true">
+            <span
+              style={{
+                "--settings-storage-fill": palette.primary,
+                "--settings-storage-value": `${Math.max(0, Math.min(100, pooledPercent))}%`,
+              } as React.CSSProperties}
+            />
+          </div>
+          <span className="drive-settings-helper">
+            {t("settings.workspacePooledStorageHint")}
+          </span>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -733,7 +838,7 @@ function SettingsSectionHeader({
   title,
   trailing,
 }: {
-  icon: "file" | "lock" | "lock_keyhole" | "logout" | "settings" | "slider" | "storage" | "user_avatar";
+  icon: "file" | "lock" | "lock_keyhole" | "logout" | "settings" | "slider" | "storage" | "user_avatar" | "user_group";
   title: string;
   trailing?: ReactNode;
 }) {

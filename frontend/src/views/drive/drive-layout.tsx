@@ -520,6 +520,8 @@ function SidebarNavButton({
 export type WorkspaceBarProps = {
   operationPending?: boolean;
   activeNav: DriveUserNav;
+  canCreate?: boolean;
+  canShare?: boolean;
   collectionEmpty?: boolean;
   createMenuItems: AppMenuItem[];
   filterPanel?: ReactNode;
@@ -548,6 +550,8 @@ export type WorkspaceBarProps = {
 export function WorkspaceBar({
   operationPending = false,
   activeNav,
+  canCreate = true,
+  canShare = true,
   collectionEmpty = false,
   createMenuItems,
   filterPanel,
@@ -659,7 +663,7 @@ export function WorkspaceBar({
                 </ToolButton>
               </div>
             ) : null}
-            {isPathView ? (
+            {isPathView && canCreate ? (
               <div className="drive-toolbar-group drive-toolbar-primary-group">
                 <ActionButton className="drive-upload-trigger" icon={<LocalIcon name="upload" size={17} />} palette={palette} tone="primary" onClick={onTriggerUpload}>
                   {t("app.upload")}
@@ -677,18 +681,24 @@ export function WorkspaceBar({
                   <div className="drive-toolbar-group drive-toolbar-action-group">
                     {activeNav === "trash" ? (
                       <>
-                        <ToolButton showLabel disabled={trashRestoreAction?.disabled} label={t("actions.restore")} palette={palette} visual="surface" onClick={trashRestoreAction?.onClick}>
-                          <LocalIcon name="restore" size={17} />
-                        </ToolButton>
-                        <ToolButton showLabel disabled={trashDeleteAction?.disabled} label={t("actions.deletePermanently")} palette={palette} tone="danger" visual="surface" onClick={trashDeleteAction?.onClick}>
-                          <LocalIcon name="trash" size={17} />
-                        </ToolButton>
+                        {trashRestoreAction ? (
+                          <ToolButton showLabel disabled={trashRestoreAction.disabled} label={t("actions.restore")} palette={palette} visual="surface" onClick={trashRestoreAction.onClick}>
+                            <LocalIcon name="restore" size={17} />
+                          </ToolButton>
+                        ) : null}
+                        {trashDeleteAction ? (
+                          <ToolButton showLabel disabled={trashDeleteAction.disabled} label={t("actions.deletePermanently")} palette={palette} tone="danger" visual="surface" onClick={trashDeleteAction.onClick}>
+                            <LocalIcon name="trash" size={17} />
+                          </ToolButton>
+                        ) : null}
                       </>
                     ) : (
                       <>
-                        <ToolButton showLabel label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
-                          <LocalIcon name="share2" size={17} />
-                        </ToolButton>
+                        {canShare ? (
+                          <ToolButton showLabel label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
+                            <LocalIcon name="share2" size={17} />
+                          </ToolButton>
+                        ) : null}
                         <ToolButton showLabel label={t("actions.download")} palette={palette} visual="surface" onClick={onDownloadSelection}>
                           <LocalIcon name="download" size={17} />
                         </ToolButton>
@@ -769,18 +779,24 @@ export function WorkspaceBar({
                 <div className="drive-mobile-toolbar-actions">
                   {activeNav === "trash" ? (
                     <>
-                      <ToolButton showLabel disabled={trashRestoreAction?.disabled} label={t("actions.restore")} palette={palette} visual="surface" onClick={trashRestoreAction?.onClick}>
-                        <LocalIcon name="restore" size={18} />
-                      </ToolButton>
-                      <ToolButton showLabel disabled={trashDeleteAction?.disabled} label={t("actions.deletePermanently")} palette={palette} tone="danger" visual="surface" onClick={trashDeleteAction?.onClick}>
-                        <LocalIcon name="trash" size={18} />
-                      </ToolButton>
+                      {trashRestoreAction ? (
+                        <ToolButton showLabel disabled={trashRestoreAction.disabled} label={t("actions.restore")} palette={palette} visual="surface" onClick={trashRestoreAction.onClick}>
+                          <LocalIcon name="restore" size={18} />
+                        </ToolButton>
+                      ) : null}
+                      {trashDeleteAction ? (
+                        <ToolButton showLabel disabled={trashDeleteAction.disabled} label={t("actions.deletePermanently")} palette={palette} tone="danger" visual="surface" onClick={trashDeleteAction.onClick}>
+                          <LocalIcon name="trash" size={18} />
+                        </ToolButton>
+                      ) : null}
                     </>
                   ) : (
                     <>
-                      <ToolButton label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
-                        <LocalIcon name="share2" size={18} />
-                      </ToolButton>
+                      {canShare ? (
+                        <ToolButton label={t("actions.share")} palette={palette} visual="surface" onClick={onShareSelection}>
+                          <LocalIcon name="share2" size={18} />
+                        </ToolButton>
+                      ) : null}
                       <ToolButton label={t("actions.download")} palette={palette} visual="surface" onClick={onDownloadSelection}>
                         <LocalIcon name="download" size={18} />
                       </ToolButton>
@@ -803,7 +819,7 @@ export function WorkspaceBar({
               </>
             ) : (
               <div className="drive-mobile-toolbar-actions">
-                {isPathView ? (
+                {isPathView && canCreate ? (
                   <>
                     <ToolButton className="drive-mobile-upload-trigger" label={t("app.upload")} palette={palette} showLabel tone="accent" visual="solid" onClick={onTriggerUpload}>
                       <LocalIcon name="upload" size={18} />
