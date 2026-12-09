@@ -120,6 +120,7 @@ export async function completeFileNodeUploadWrite(
 
             let fileNode: FileNode;
             let displacedObjectKey: string | null = null;
+            let displacedObjectStoragePolicyId: string | null = null;
             if (existing?.objectKey) {
               if (
                 conflictStrategy !== 'overwrite' &&
@@ -150,8 +151,15 @@ export async function completeFileNodeUploadWrite(
                 }
               } else {
                 displacedObjectKey = existing.objectKey;
+                displacedObjectStoragePolicyId =
+                  existing.storagePolicyId ?? null;
               }
-              const ownerUserId = dto.ownerUserId ?? existing.ownerUserId;
+              const ownerUserId =
+                existing.ownerUserId ?? dto.ownerUserId ?? null;
+              const ownerName =
+                existing.ownerUserId !== null
+                  ? existing.ownerName
+                  : (dto.owner ?? existing.ownerName);
               const storageKeys = createFileNodeStorageKeys({
                 archived: false,
                 id: existing.id,
@@ -183,7 +191,7 @@ export async function completeFileNodeUploadWrite(
                   lastVerifiedAt: dto.verifiedChecksumSha256 ? now : null,
                   verificationFailureCode: null,
                   ownerUserId,
-                  ownerName: dto.owner ?? existing.ownerName,
+                  ownerName,
                   sizeBytes: BigInt(dto.sizeBytes),
                   updatedAt: now,
                 },
@@ -278,7 +286,11 @@ export async function completeFileNodeUploadWrite(
                 tx,
               );
             }
-            return { displacedObjectKey, fileNode };
+            return {
+              displacedObjectKey,
+              displacedObjectStoragePolicyId,
+              fileNode,
+            };
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         ),

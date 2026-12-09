@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -211,7 +213,10 @@ export class FileUploadPolicyService {
     spaceScope: FileNodeSpaceScope,
     ownerUserId?: string,
     auditMetadata: AuditMetadata = {},
-    options: { excludeUploadSessionId?: string } = {},
+    options: {
+      excludeUploadSessionId?: string;
+      storagePolicyId?: string | null;
+    } = {},
   ) {
     const storagePolicyQuotaBytes =
       await this.storageService.getConfiguredQuotaBytes();
@@ -221,6 +226,7 @@ export class FileUploadPolicyService {
             excludeUploadSessionId?: string;
             ownerUserId?: string;
             spaceScope?: FileNodeSpaceScope;
+            storagePolicyId?: string;
             workspaceId?: string;
           }) => this.fileNodesRepository.getReservedUploadBytes(filter)
         : null;
@@ -232,6 +238,47 @@ export class FileUploadPolicyService {
             )
         : null;
 
+    const rejectQuota = async (input: {
+      quotaBytes: number;
+      reservedBytes: number;
+      scope: 'global' | 'policy' | 'user' | 'workspace';
+      storagePolicyId?: string;
+      usedBytes: number;
+      userId?: string;
+    }): Promise<never> => {
+      await this.fileNodesRepository.recordAudit(
+        'file.quota_upload_rejected',
+        workspaceId,
+        {
+          metadata: {
+            ...auditMetadata,
+            incomingBytes,
+            quotaBytes: input.quotaBytes,
+            reservedBytes: input.reservedBytes,
+            scope: input.scope,
+            spaceScope,
+            ...(input.storagePolicyId
+              ? { storagePolicyId: input.storagePolicyId }
+              : {}),
+            usedBytes: input.usedBytes,
+            ...(input.userId ? { userId: input.userId } : {}),
+          },
+          nodeId: null,
+          workspaceId,
+        },
+      );
+      throw new HttpException(
+        {
+          code: 'STORAGE_QUOTA_EXCEEDED',
+          message: 'Storage space is insufficient',
+          scope: input.scope,
+        },
+        HttpStatus.INSUFFICIENT_STORAGE,
+      );
+    };
+
+    let personalScopeUsedBytes = 0;
+    let personalReservedBytes = 0;
     if (spaceScope === 'personal') {
       if (!ownerUserId) {
         throw new BadRequestException('Personal space requires a user');
@@ -247,134 +294,109 @@ export class FileUploadPolicyService {
             })
           : Promise.resolve(0),
       ]);
-      const scopeUsedBytes = usage.usedBytes + reservedBytes;
+      personalReservedBytes = reservedBytes;
+      personalScopeUsedBytes = usage.usedBytes + reservedBytes;
       const userQuotaBytes = usage.quotaBytes;
       if (
         userQuotaBytes &&
         userQuotaBytes > 0 &&
-        scopeUsedBytes + incomingBytes > userQuotaBytes
+        personalScopeUsedBytes + incomingBytes > userQuotaBytes
       ) {
-        await this.fileNodesRepository.recordAudit(
-          'file.quota_upload_rejected',
-          workspaceId,
-          {
-            metadata: {
-              ...auditMetadata,
-              incomingBytes,
-              quotaBytes: userQuotaBytes,
-              reservedBytes,
-              scope: 'user',
-              spaceScope,
-              usedBytes: scopeUsedBytes,
-              userId: ownerUserId,
-            },
-            nodeId: null,
-            workspaceId,
-          },
-        );
-        throw new BadRequestException({
-          code: 'STORAGE_QUOTA_EXCEEDED',
-          message: 'Storage space is insufficient',
+        await rejectQuota({
+          quotaBytes: userQuotaBytes,
+          reservedBytes,
+          scope: 'user',
+          usedBytes: personalScopeUsedBytes,
+          userId: ownerUserId,
         });
       }
-      if (storagePolicyQuotaBytes && storagePolicyQuotaBytes > 0) {
-        const globalUsedBytes = getGlobalUsage
-          ? await getGlobalUsage(options.excludeUploadSessionId)
-          : scopeUsedBytes;
-        if (globalUsedBytes + incomingBytes > storagePolicyQuotaBytes) {
-          await this.fileNodesRepository.recordAudit(
-            'file.quota_upload_rejected',
-            workspaceId,
-            {
-              metadata: {
-                ...auditMetadata,
-                incomingBytes,
-                quotaBytes: storagePolicyQuotaBytes,
-                reservedBytes,
-                scope: 'storage',
-                spaceScope,
-                usedBytes: globalUsedBytes,
-                userId: ownerUserId,
-              },
-              nodeId: null,
-              workspaceId,
-            },
-          );
-          throw new BadRequestException({
-            code: 'STORAGE_QUOTA_EXCEEDED',
-            message: 'Storage space is insufficient',
-          });
-        }
-      }
-      return;
     }
 
-    const [usage, reservedBytes] = await Promise.all([
-      this.fileNodesRepository.getStorageUsage(workspaceId, {
-        spaceScope: 'workspace',
-      }),
-      getReservedBytes
-        ? getReservedBytes({
-            excludeUploadSessionId: options.excludeUploadSessionId,
-            spaceScope: 'workspace',
-            workspaceId,
-          })
-        : Promise.resolve(0),
-    ]);
-    const scopeUsedBytes = usage.usedBytes + reservedBytes;
-    const workspaceQuotaBytes = usage.quotaBytes;
+    // Tier 2: Pooled Workspace Quota (covers workspace shared + all personal spaces in workspace)
+    let workspaceUsedBytes = personalScopeUsedBytes;
+    let workspaceReservedBytes = personalReservedBytes;
+    let workspaceQuotaBytes: number | null = null;
+    if (
+      typeof this.fileNodesRepository.getWorkspacePooledUsage === 'function'
+    ) {
+      const pooled = await this.fileNodesRepository.getWorkspacePooledUsage(
+        workspaceId,
+        options.excludeUploadSessionId,
+      );
+      workspaceUsedBytes = pooled.totalUsedBytes;
+      workspaceReservedBytes = pooled.reservedBytes;
+      workspaceQuotaBytes = pooled.quotaBytes;
+    } else if (
+      spaceScope === 'workspace' &&
+      typeof this.fileNodesRepository.getStorageUsage === 'function'
+    ) {
+      const [usage, reservedBytes] = await Promise.all([
+        this.fileNodesRepository.getStorageUsage(workspaceId, {
+          spaceScope: 'workspace',
+        }),
+        getReservedBytes
+          ? getReservedBytes({
+              excludeUploadSessionId: options.excludeUploadSessionId,
+              spaceScope: 'workspace',
+              workspaceId,
+            })
+          : Promise.resolve(0),
+      ]);
+      workspaceUsedBytes = usage.usedBytes + reservedBytes;
+      workspaceReservedBytes = reservedBytes;
+      workspaceQuotaBytes = usage.quotaBytes;
+    }
     if (
       workspaceQuotaBytes &&
       workspaceQuotaBytes > 0 &&
-      scopeUsedBytes + incomingBytes > workspaceQuotaBytes
+      workspaceUsedBytes + incomingBytes > workspaceQuotaBytes
     ) {
-      await this.fileNodesRepository.recordAudit(
-        'file.quota_upload_rejected',
-        workspaceId,
-        {
-          metadata: {
-            ...auditMetadata,
-            incomingBytes,
-            quotaBytes: workspaceQuotaBytes,
-            reservedBytes,
-            scope: 'workspace',
-            spaceScope,
-            usedBytes: scopeUsedBytes,
-          },
-          nodeId: null,
-          workspaceId,
-        },
-      );
-      throw new BadRequestException({
-        code: 'STORAGE_QUOTA_EXCEEDED',
-        message: 'Storage space is insufficient',
+      await rejectQuota({
+        quotaBytes: workspaceQuotaBytes,
+        reservedBytes: workspaceReservedBytes,
+        scope: 'workspace',
+        usedBytes: workspaceUsedBytes,
+        userId: spaceScope === 'personal' ? ownerUserId : undefined,
       });
     }
+
+    // Tier 3: Target StoragePolicy Quota (for mounted or default storage policy)
+    if (
+      options.storagePolicyId &&
+      typeof this.fileNodesRepository.getPolicyStorageUsage === 'function'
+    ) {
+      const policyUsage = await this.fileNodesRepository.getPolicyStorageUsage(
+        options.storagePolicyId,
+        options.excludeUploadSessionId,
+      );
+      if (
+        policyUsage.quotaBytes &&
+        policyUsage.quotaBytes > 0 &&
+        policyUsage.totalUsedBytes + incomingBytes > policyUsage.quotaBytes
+      ) {
+        await rejectQuota({
+          quotaBytes: policyUsage.quotaBytes,
+          reservedBytes: policyUsage.reservedBytes,
+          scope: 'policy',
+          storagePolicyId: options.storagePolicyId,
+          usedBytes: policyUsage.totalUsedBytes,
+          userId: spaceScope === 'personal' ? ownerUserId : undefined,
+        });
+      }
+    }
+
+    // Tier 4: Global storage policy quota ceiling
     if (storagePolicyQuotaBytes && storagePolicyQuotaBytes > 0) {
       const globalUsedBytes = getGlobalUsage
         ? await getGlobalUsage(options.excludeUploadSessionId)
-        : scopeUsedBytes;
+        : workspaceUsedBytes;
       if (globalUsedBytes + incomingBytes > storagePolicyQuotaBytes) {
-        await this.fileNodesRepository.recordAudit(
-          'file.quota_upload_rejected',
-          workspaceId,
-          {
-            metadata: {
-              ...auditMetadata,
-              incomingBytes,
-              quotaBytes: storagePolicyQuotaBytes,
-              reservedBytes,
-              scope: 'storage',
-              spaceScope,
-              usedBytes: globalUsedBytes,
-            },
-            nodeId: null,
-            workspaceId,
-          },
-        );
-        throw new BadRequestException({
-          code: 'STORAGE_QUOTA_EXCEEDED',
-          message: 'Storage space is insufficient',
+        await rejectQuota({
+          quotaBytes: storagePolicyQuotaBytes,
+          reservedBytes: workspaceReservedBytes,
+          scope: 'global',
+          usedBytes: globalUsedBytes,
+          userId: spaceScope === 'personal' ? ownerUserId : undefined,
         });
       }
     }
@@ -453,15 +475,18 @@ export class FileUploadPolicyService {
 
   private async requireActiveNode(
     nodeId: string,
-    access: { actorRole?: string; actorUserId?: string },
+    access: {
+      actorRole?: string;
+      actorUserId?: string;
+      internalSystemAccess?: boolean;
+    },
   ) {
     const node = await this.fileNodesRepository.findById(nodeId);
     if (!node) throw new NotFoundException('File node not found');
     if (
       node.spaceScope === 'personal' &&
-      access.actorUserId &&
-      access.actorRole !== 'admin' &&
-      access.actorRole !== 'owner' &&
+      !access.internalSystemAccess &&
+      (access.actorUserId || access.actorRole) &&
       node.ownerUserId !== access.actorUserId
     ) {
       throw new NotFoundException('File node not found');

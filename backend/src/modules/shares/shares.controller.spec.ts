@@ -228,10 +228,10 @@ describe('SharesController', () => {
     expect(revokeShare).toHaveBeenCalledWith(
       'share-token',
       expect.objectContaining({ actorUserId: 'user-admin' }),
-      {
+      expect.objectContaining({
         actorRole: 'admin',
         actorUserId: 'user-admin',
-      },
+      }),
     );
   });
 
@@ -243,10 +243,13 @@ describe('SharesController', () => {
 
     await controller.listShares('workspace-default', 'Bearer member');
 
-    expect(listShares).toHaveBeenCalledWith('workspace-default', {
-      actorRole: 'member',
-      actorUserId: 'user-member',
-    });
+    expect(listShares).toHaveBeenCalledWith(
+      'workspace-default',
+      expect.objectContaining({
+        actorRole: 'member',
+        actorUserId: 'user-member',
+      }),
+    );
   });
 
   it('requires share read permission for management details', async () => {
@@ -263,10 +266,13 @@ describe('SharesController', () => {
       'share',
       'read',
     );
-    expect(getManagedShare).toHaveBeenCalledWith('share-token', {
-      actorRole: 'member',
-      actorUserId: 'user-member',
-    });
+    expect(getManagedShare).toHaveBeenCalledWith(
+      'share-token',
+      expect.objectContaining({
+        actorRole: 'member',
+        actorUserId: 'user-member',
+      }),
+    );
   });
 
   it('does not revoke shares when share write permission fails', async () => {
@@ -415,7 +421,10 @@ describe('SharesController', () => {
     expect(batchRevokeShares).toHaveBeenCalledWith(
       ['share-1', 'share-2'],
       expect.objectContaining({ actorUserId: 'user-admin' }),
-      { actorRole: 'admin', actorUserId: 'user-admin' },
+      expect.objectContaining({
+        actorRole: 'admin',
+        actorUserId: 'user-admin',
+      }),
     );
 
     await controller.renewShare(
@@ -427,7 +436,10 @@ describe('SharesController', () => {
       'share-token',
       7,
       expect.objectContaining({ actorUserId: 'user-admin' }),
-      { actorRole: 'admin', actorUserId: 'user-admin' },
+      expect.objectContaining({
+        actorRole: 'admin',
+        actorUserId: 'user-admin',
+      }),
     );
   });
 });

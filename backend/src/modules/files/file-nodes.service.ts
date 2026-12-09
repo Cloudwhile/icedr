@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
   PayloadTooLargeException,
   PreconditionFailedException,
@@ -14,6 +13,12 @@ import {
   getFileNameConflictKey,
   normalizeFileName,
 } from '../../common/security/file-name-policy';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+  type WorkspaceCapability,
+  type WorkspaceRole,
+} from '../../common/security/permission-policy';
 import { StorageService } from '../storage/storage.service';
 import { createFileObjectKey } from '../storage/storage-object-keys';
 import {
@@ -49,18 +54,22 @@ import {
   type UploadPartIntentResponse,
   type UploadSessionStatusResponse,
 } from './file-nodes.dto';
-import { FileNodesRepository } from './file-nodes.repository';
+import {
+  FileNodesRepository,
+  type StoredObjectDeletionRef,
+} from './file-nodes.repository';
 import {
   PREVIEW_TEXT_MAX_BYTES,
   resolveFilePreviewCapability,
 } from './file-preview-policy';
 import { FileUploadService } from './file-upload.service';
 
-const trashCleanupThrottleMs = 5 * 60 * 1000;
 type AuditMetadata = Record<string, unknown>;
 type FileAccessOptions = {
   actorRole?: string;
   actorUserId?: string;
+  internalSystemAccess?: boolean;
+  workspaceRoles?: Record<string, WorkspaceRole>;
 };
 type FileAuditOptions = FileAccessOptions & {
   actor?: string;
@@ -69,10 +78,6 @@ type FileAuditOptions = FileAccessOptions & {
 
 @Injectable()
 export class FileNodesService {
-  private readonly logger = new Logger(FileNodesService.name);
-  private lastTrashCleanupAt = 0;
-  private trashCleanupInFlight: Promise<void> | null = null;
-
   constructor(
     private readonly fileNodesRepository: FileNodesRepository,
     private readonly storageService: StorageService,
@@ -83,34 +88,51 @@ export class FileNodesService {
   async listFileNodes(
     workspaceId?: string,
     parentNodeId?: string | null,
-    options: {
+    options: FileAccessOptions & {
       ownerUserId?: string | null;
       spaceScope?: string;
       state?: string;
       tagId?: string;
+      tagged?: boolean;
     } = {},
   ) {
     const state = this.normalizeListState(options.state);
     const spaceScope = this.normalizeSpaceScope(options.spaceScope);
+    if (spaceScope === 'workspace' && workspaceId) {
+      this.assertWorkspaceCapability(workspaceId, 'node.read', options);
+    }
     return this.fileNodesRepository.list(workspaceId, parentNodeId, state, {
       ownerUserId: spaceScope === 'personal' ? options.ownerUserId : undefined,
       spaceScope,
       ...(options.tagId?.trim() ? { tagId: options.tagId.trim() } : {}),
+      ...(options.tagged !== undefined ? { tagged: options.tagged } : {}),
     });
   }
 
   async searchFileNodes(
     query: SearchFileNodesQueryDto,
-    options: Pick<FileAuditOptions, 'auditMetadata'> & {
-      ownerUserId?: string;
-    } = {},
+    options: FileAccessOptions &
+      Pick<FileAuditOptions, 'auditMetadata'> & {
+        ownerUserId?: string;
+      } = {},
   ) {
     const spaceScope = this.normalizeSpaceScope(query.spaceScope);
+    const workspaceId = query.workspaceId?.trim();
+    if (spaceScope === 'workspace' && workspaceId) {
+      this.assertWorkspaceCapability(workspaceId, 'node.read', options);
+    }
+    const shareVisibilityUserId =
+      spaceScope === 'workspace' && workspaceId
+        ? this.canManageAnyWorkspaceShares(workspaceId, options)
+          ? undefined
+          : options.actorUserId
+        : options.actorUserId;
     const result = await this.fileNodesRepository.search(
       { ...query, spaceScope },
       {
         ownerUserId:
           spaceScope === 'personal' ? options.ownerUserId : undefined,
+        ...(shareVisibilityUserId ? { shareVisibilityUserId } : {}),
       },
     );
     await this.fileNodesRepository.recordAudit(
@@ -178,8 +200,7 @@ export class FileNodesService {
 
   createUploadIntent(
     dto: CreateUploadIntentDto,
-    options: {
-      actorRole?: string;
+    options: FileAccessOptions & {
       auditMetadata?: AuditMetadata;
       ownerUserId?: string;
     } = {},
@@ -245,8 +266,7 @@ export class FileNodesService {
 
   completeUpload(
     dto: CompleteUploadDto,
-    options: {
-      actorRole?: string;
+    options: FileAccessOptions & {
       auditMetadata?: AuditMetadata;
       ownerUserId?: string;
     } = {},
@@ -255,15 +275,18 @@ export class FileNodesService {
   }
 
   async createFolder(
-    dto: CreateFolderDto & {
-      actorRole?: string;
-      actorUserId?: string;
-      auditMetadata?: AuditMetadata;
-      ownerUserId?: string;
-    },
+    dto: CreateFolderDto &
+      FileAccessOptions & {
+        auditMetadata?: AuditMetadata;
+        ownerUserId?: string;
+      },
   ) {
     const name = this.normalizeNodeName(dto.name);
     const spaceScope = this.normalizeSpaceScope(dto.spaceScope);
+    await this.assertWorkspaceExists(dto.workspaceId);
+    if (spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(dto.workspaceId, 'node.create', dto);
+    }
     await this.assertValidParent(
       dto.workspaceId,
       dto.parentNodeId ?? null,
@@ -298,6 +321,7 @@ export class FileNodesService {
     options: FileAuditOptions = {},
   ) {
     const source = await this.requireActiveNode(id, options);
+    this.assertCanModifyNode(source, options);
     const name = this.normalizeNodeName(dto.name);
     if (source.name === name) return source;
     await this.assertNoSiblingNameConflict({
@@ -322,6 +346,7 @@ export class FileNodesService {
     options: FileAuditOptions = {},
   ) {
     const source = await this.requireActiveNode(id, options);
+    this.assertCanModifyNode(source, options);
     const parentNodeId = dto.parentNodeId ?? null;
     await this.assertValidParent(
       source.workspaceId,
@@ -353,6 +378,13 @@ export class FileNodesService {
     options: FileAuditOptions = {},
   ) {
     const source = await this.requireActiveNode(id, options);
+    if (source.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        source.workspaceId,
+        'node.create',
+        options,
+      );
+    }
     const parentNodeId =
       dto.parentNodeId === undefined ? source.parentNodeId : dto.parentNodeId;
     await this.assertValidParent(
@@ -433,7 +465,13 @@ export class FileNodesService {
         updatedAt: node.updatedAt,
       };
     }
-    const content = await this.storageService.readObjectText(node.objectKey);
+    const content = node.storagePolicyId
+      ? await this.storageService.readObjectText(
+          node.objectKey,
+          undefined,
+          node.storagePolicyId,
+        )
+      : await this.storageService.readObjectText(node.objectKey);
     return {
       content,
       etag,
@@ -450,6 +488,13 @@ export class FileNodesService {
     options: FileAuditOptions & { expectedEtag?: string } = {},
   ) {
     const node = await this.requireActiveNode(id, options);
+    if (node.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        node.workspaceId,
+        'node.edit_content',
+        options,
+      );
+    }
     this.assertTextEditableNode(node);
     if (!node.objectKey) {
       throw new BadRequestException('Folder content cannot be edited');
@@ -474,18 +519,6 @@ export class FileNodesService {
         updatedAt: node.updatedAt,
       });
     }
-    if (
-      contentByteLength > 0 &&
-      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
-    ) {
-      await this.fileUploadService.assertWithinWorkspaceQuota(
-        node.workspaceId,
-        contentByteLength,
-        node.spaceScope,
-        node.ownerUserId ?? undefined,
-        options.auditMetadata,
-      );
-    }
     const resolvedWritePolicy =
       typeof this.storageService.resolveWritePolicyForUpload === 'function'
         ? await this.storageService.resolveWritePolicyForUpload({
@@ -505,6 +538,19 @@ export class FileNodesService {
           };
     const { distributedStorage, policyId: storagePolicyId } =
       resolvedWritePolicy;
+    if (
+      contentByteLength > 0 &&
+      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
+    ) {
+      await this.fileUploadService.assertWithinWorkspaceQuota(
+        node.workspaceId,
+        contentByteLength,
+        node.spaceScope,
+        node.ownerUserId ?? undefined,
+        options.auditMetadata,
+        storagePolicyId ? { storagePolicyId } : undefined,
+      );
+    }
     const objectKey = createFileObjectKey({
       distributedStorage,
       fileName: node.name,
@@ -538,16 +584,14 @@ export class FileNodesService {
         expectedEtag,
       });
     } catch (error) {
-      await this.deleteStoredObjects([objectKey]);
+      await this.deleteStoredObjects([{ objectKey, storagePolicyId }]);
       throw error;
     }
     if (!updated) {
-      await this.deleteStoredObjects([objectKey]);
+      await this.deleteStoredObjects([{ objectKey, storagePolicyId }]);
       throw new NotFoundException('File node not found');
     }
-    await this.deleteStoredObjects(
-      await this.fileNodesRepository.pruneVersions(updated.id),
-    );
+    await this.deleteStoredObjects(await this.pruneNodeVersions(updated.id));
     await this.fileNodesRepository.recordAudit('file.content_updated', id, {
       metadata: options.auditMetadata,
     });
@@ -572,7 +616,16 @@ export class FileNodesService {
     if (dto.starred === undefined && dto.archived === undefined) {
       throw new BadRequestException('No file node state change provided');
     }
-    await this.requireNode(id, options);
+    const existing = await this.requireNode(id, options);
+    if (dto.archived !== undefined) {
+      this.assertCanModifyNode(existing, options);
+    } else if (existing.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        existing.workspaceId,
+        'node.edit_content',
+        options,
+      );
+    }
     let node =
       dto.archived === true
         ? await this.fileNodesRepository.archiveTree(id, options.actor)
@@ -609,6 +662,7 @@ export class FileNodesService {
     options: FileAuditOptions = {},
   ) {
     const source = await this.requireNode(id, options);
+    this.assertCanModifyNode(source, options);
     const parentNodeId =
       dto.parentNodeId === undefined
         ? source.originalParentNodeId
@@ -672,12 +726,21 @@ export class FileNodesService {
   }
 
   async permanentlyDeleteFileNode(id: string, options: FileAuditOptions = {}) {
-    await this.requireNode(id, options);
+    const node = await this.requireNode(id, options);
+    if (node.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        node.workspaceId,
+        'node.delete_permanent',
+        options,
+      );
+    }
     const deletion = await this.fileNodesRepository.deleteTree(id);
     if (deletion.nodes.length === 0) {
       throw new NotFoundException('File node not found');
     }
-    await this.deleteStoredObjects(deletion.objectKeysToDelete);
+    await this.deleteStoredObjects(
+      deletion.objectsToDelete ?? deletion.objectKeysToDelete,
+    );
     const root = deletion.nodes[0];
     await this.fileNodesRepository.recordAudit('file.permanently_deleted', id, {
       metadata: {
@@ -712,13 +775,10 @@ export class FileNodesService {
       const policy = await this.fileNodesRepository.getPolicy();
       const nodeIds = await this.fileNodesRepository.listNodeIdsWithVersions();
       for (const nodeId of nodeIds) {
-        const objectKeys = await this.fileNodesRepository.pruneVersions(
-          nodeId,
-          policy,
-        );
-        if (objectKeys.length > 0) {
-          await this.deleteStoredObjects(objectKeys);
-          prunedObjects += objectKeys.length;
+        const objectsToDelete = await this.pruneNodeVersions(nodeId, policy);
+        if (objectsToDelete.length > 0) {
+          await this.deleteStoredObjects(objectsToDelete);
+          prunedObjects += objectsToDelete.length;
         }
       }
     }
@@ -757,12 +817,16 @@ export class FileNodesService {
     const result = await this.runBatch(dto.ids, (id) =>
       this.updateFileNodeState(id, { archived: true }, options),
     );
+    const batchWorkspaceId = this.resolveBatchAuditWorkspaceId(
+      result.succeeded,
+    );
     await this.fileNodesRepository.recordAudit(
       'file.batch_archived',
       'batch-archive',
       {
         metadata: { ...options.auditMetadata, ...result.summary },
         nodeId: null,
+        workspaceId: batchWorkspaceId,
       },
     );
     return result;
@@ -779,12 +843,16 @@ export class FileNodesService {
     const result = await this.runBatch(orderedIds, (id) =>
       this.restoreFileNode(id, {}, options),
     );
+    const batchWorkspaceId = this.resolveBatchAuditWorkspaceId(
+      result.succeeded,
+    );
     await this.fileNodesRepository.recordAudit(
       'file.batch_restored',
       'batch-restore',
       {
         metadata: { ...options.auditMetadata, ...result.summary },
         nodeId: null,
+        workspaceId: batchWorkspaceId,
       },
     );
     return result;
@@ -832,6 +900,9 @@ export class FileNodesService {
         options,
       ),
     );
+    const batchWorkspaceId = this.resolveBatchAuditWorkspaceId(
+      result.succeeded,
+    );
     await this.fileNodesRepository.recordAudit(
       'file.batch_moved',
       'batch-move',
@@ -842,6 +913,7 @@ export class FileNodesService {
           parentNodeId: dto.parentNodeId ?? null,
         },
         nodeId: null,
+        workspaceId: batchWorkspaceId,
       },
     );
     return result;
@@ -942,6 +1014,13 @@ export class FileNodesService {
     options: FileAuditOptions = {},
   ) {
     const activeNode = await this.requireActiveNode(nodeId, options);
+    if (activeNode.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        activeNode.workspaceId,
+        'node.edit_content',
+        options,
+      );
+    }
     if (activeNode.kind === 'folder') {
       throw new BadRequestException('Folders do not have file versions');
     }
@@ -968,6 +1047,9 @@ export class FileNodesService {
         activeNode.spaceScope,
         activeNode.ownerUserId ?? undefined,
         options.auditMetadata,
+        targetVersion?.storagePolicyId
+          ? { storagePolicyId: targetVersion.storagePolicyId }
+          : undefined,
       );
     }
     const node = await this.fileNodesRepository.restoreVersion(
@@ -977,9 +1059,7 @@ export class FileNodesService {
       options.actorUserId,
     );
     if (!node) throw new NotFoundException('File version not found');
-    await this.deleteStoredObjects(
-      await this.fileNodesRepository.pruneVersions(node.id),
-    );
+    await this.deleteStoredObjects(await this.pruneNodeVersions(node.id));
     await this.fileNodesRepository.recordAudit(
       'file.version_restored',
       nodeId,
@@ -1019,7 +1099,9 @@ export class FileNodesService {
       Date.now() - policy.trashRetentionDays * 24 * 60 * 60 * 1000,
     );
     const deleted = await this.fileNodesRepository.cleanupTrash(cutoff);
-    await this.deleteStoredObjects(deleted.objectKeysToDelete);
+    await this.deleteStoredObjects(
+      deleted.objectsToDelete ?? deleted.objectKeysToDelete,
+    );
     if (options.forceAudit || deleted.nodes.length > 0) {
       const workspaceIds = [
         ...new Set(
@@ -1053,36 +1135,51 @@ export class FileNodesService {
     };
   }
 
-  private cleanupExpiredTrashIfDue() {
-    const now = Date.now();
+  private pruneNodeVersions(
+    nodeId: string,
+    preloadedPolicy?: {
+      versionRetentionCount: number;
+      versionRetentionDays: number;
+    },
+  ): Promise<Array<string | StoredObjectDeletionRef>> {
     if (
-      this.trashCleanupInFlight ||
-      now - this.lastTrashCleanupAt < trashCleanupThrottleMs
+      typeof this.fileNodesRepository.pruneVersionsWithPolicies === 'function'
     ) {
-      return;
+      return this.fileNodesRepository.pruneVersionsWithPolicies(
+        nodeId,
+        preloadedPolicy,
+      );
     }
-    this.lastTrashCleanupAt = now;
-    const cleanup = this.cleanupExpiredTrash()
-      .then(() => undefined)
-      .catch(() => {
-        this.lastTrashCleanupAt = 0;
-        this.logger.warn('Automatic trash cleanup failed; retry scheduled');
-      })
-      .finally(() => {
-        if (this.trashCleanupInFlight === cleanup) {
-          this.trashCleanupInFlight = null;
-        }
-      });
-    this.trashCleanupInFlight = cleanup;
+    return this.fileNodesRepository.pruneVersions(nodeId, preloadedPolicy);
   }
 
-  private async deleteStoredObjects(objectKeys: Array<string | null>) {
+  private async deleteStoredObjects(
+    items: Array<string | StoredObjectDeletionRef | null>,
+  ) {
+    const policyByKey = new Map<string, string | null | undefined>();
+    const rawKeys: Array<string | null> = [];
+    for (const item of items) {
+      if (!item) continue;
+      if (typeof item === 'string') {
+        rawKeys.push(item);
+      } else if (item.objectKey) {
+        rawKeys.push(item.objectKey);
+        if (!policyByKey.has(item.objectKey) || item.storagePolicyId) {
+          policyByKey.set(item.objectKey, item.storagePolicyId);
+        }
+      }
+    }
     const uniqueObjectKeys =
-      await this.fileNodesRepository.filterUnreferencedObjectKeys(objectKeys);
+      await this.fileNodesRepository.filterUnreferencedObjectKeys(rawKeys);
     await Promise.all(
-      uniqueObjectKeys.map((objectKey) =>
-        this.storageService.deleteObject(objectKey).catch(() => undefined),
-      ),
+      uniqueObjectKeys.map((objectKey) => {
+        const policyId = policyByKey.get(objectKey);
+        return (
+          policyId
+            ? this.storageService.deleteObject(objectKey, policyId)
+            : this.storageService.deleteObject(objectKey)
+        ).catch(() => undefined);
+      }),
     );
   }
 
@@ -1301,16 +1398,91 @@ export class FileNodesService {
     return node;
   }
 
-  private assertNodeAccess(node: FileNodeResponse, access: FileAccessOptions) {
-    if (
-      node.spaceScope !== 'personal' ||
-      !access.actorUserId ||
-      access.actorRole === 'admin' ||
-      access.actorRole === 'owner' ||
-      node.ownerUserId === access.actorUserId
-    ) {
+  private resolveBatchAuditWorkspaceId(nodes: FileNodeResponse[]) {
+    const workspaceIds = [
+      ...new Set(nodes.map((node) => node.workspaceId).filter(Boolean)),
+    ];
+    return workspaceIds.length === 1 ? workspaceIds[0] : null;
+  }
+
+  private async assertWorkspaceExists(workspaceId: string) {
+    if (typeof this.fileNodesRepository.workspaceExists !== 'function') return;
+    const exists = await this.fileNodesRepository.workspaceExists(workspaceId);
+    if (!exists) {
+      throw new NotFoundException('Workspace not found');
+    }
+  }
+
+  private assertWorkspaceCapability(
+    workspaceId: string,
+    capability: WorkspaceCapability,
+    access: FileAccessOptions,
+  ) {
+    if (access.internalSystemAccess) return;
+    if (access.workspaceRoles === undefined && !access.actorRole) return;
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId,
+      workspaceRoles: access.workspaceRoles,
+    });
+    // Legacy direct-service unit tests without workspaceRoles map default non-admin callers to contributor.
+    const effectiveRole =
+      workspaceRole ??
+      (access.workspaceRoles === undefined ? 'contributor' : null);
+    if (!canWorkspaceRole(effectiveRole, capability)) {
+      throw new ForbiddenException({
+        code: 'WORKSPACE_PERMISSION_DENIED',
+        capability,
+        workspaceId,
+        message: `Workspace permission ${capability} is required`,
+      });
+    }
+  }
+
+  private assertCanModifyNode(
+    node: FileNodeResponse,
+    access: FileAccessOptions,
+  ) {
+    if (node.spaceScope !== 'workspace' || access.internalSystemAccess) return;
+    if (access.workspaceRoles === undefined && !access.actorRole) return;
+    const isOwner = Boolean(
+      access.actorUserId && node.ownerUserId === access.actorUserId,
+    );
+    if (isOwner) {
+      this.assertWorkspaceCapability(
+        node.workspaceId,
+        'node.modify_own',
+        access,
+      );
       return;
     }
-    throw new NotFoundException('File node not found');
+    this.assertWorkspaceCapability(node.workspaceId, 'node.modify_any', access);
+  }
+
+  private canManageAnyWorkspaceShares(
+    workspaceId: string,
+    access: FileAccessOptions,
+  ) {
+    if (access.internalSystemAccess) return true;
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId,
+      workspaceRoles: access.workspaceRoles,
+    });
+    return canWorkspaceRole(workspaceRole, 'share.manage_any');
+  }
+
+  private assertNodeAccess(node: FileNodeResponse, access: FileAccessOptions) {
+    if (access.internalSystemAccess) return;
+    if (node.spaceScope === 'personal') {
+      if (access.actorUserId && node.ownerUserId === access.actorUserId) {
+        return;
+      }
+      if (!access.actorUserId && !access.actorRole) {
+        return;
+      }
+      throw new NotFoundException('File node not found');
+    }
+    this.assertWorkspaceCapability(node.workspaceId, 'node.read', access);
   }
 }

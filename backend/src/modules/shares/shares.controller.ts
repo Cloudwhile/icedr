@@ -5,6 +5,8 @@ import {
   Get,
   Head,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -48,6 +50,20 @@ export class SharesController {
     private readonly adminGuard: AdminGuardService,
   ) {}
 
+  private getShareAccess(
+    session: Awaited<ReturnType<AdminGuardService['requireSession']>>,
+  ) {
+    return {
+      actorDisplayName:
+        session.user.displayName || session.user.email || session.user.id,
+      actorRole: session.user.role,
+      actorUserId: session.user.id,
+      ...(session.user.workspaceRoles !== undefined
+        ? { workspaceRoles: session.user.workspaceRoles }
+        : {}),
+    };
+  }
+
   @Post()
   async createShare(
     @Body() dto: CreateShareDto,
@@ -62,10 +78,7 @@ export class SharesController {
     return this.sharesService.createShare(
       dto,
       createRequestAuditMetadata(session, request),
-      {
-        actorRole: session.user.role,
-        actorUserId: session.user.id,
-      },
+      this.getShareAccess(session),
     );
   }
 
@@ -87,10 +100,7 @@ export class SharesController {
       'share',
       'read',
     );
-    const access = {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
-    };
+    const access = this.getShareAccess(session);
     const hasFilters = Boolean(
       query.scope ||
       query.status ||
@@ -111,6 +121,7 @@ export class SharesController {
   }
 
   @Post('batch-revoke')
+  @HttpCode(HttpStatus.OK)
   async batchRevokeShares(
     @Body() dto: BatchRevokeSharesDto,
     @Headers('authorization') authorization?: string,
@@ -124,10 +135,7 @@ export class SharesController {
     return this.sharesService.batchRevokeShares(
       dto.tokens,
       createRequestAuditMetadata(session, request),
-      {
-        actorRole: session.user.role,
-        actorUserId: session.user.id,
-      },
+      this.getShareAccess(session),
     );
   }
 
@@ -147,10 +155,7 @@ export class SharesController {
       token,
       dto.extendDays,
       createRequestAuditMetadata(session, request),
-      {
-        actorRole: session.user.role,
-        actorUserId: session.user.id,
-      },
+      this.getShareAccess(session),
     );
   }
 
@@ -164,10 +169,10 @@ export class SharesController {
       'share',
       'read',
     );
-    return this.sharesService.getManagedShare(token, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
-    });
+    return this.sharesService.getManagedShare(
+      token,
+      this.getShareAccess(session),
+    );
   }
 
   @Get(':token')
@@ -200,10 +205,7 @@ export class SharesController {
     return this.sharesService.revokeShare(
       token,
       createRequestAuditMetadata(session, request),
-      {
-        actorRole: session.user.role,
-        actorUserId: session.user.id,
-      },
+      this.getShareAccess(session),
     );
   }
 
@@ -335,7 +337,7 @@ export class SharesController {
         createVisitorAuditMetadata(request),
         { ifRange, range },
       );
-      writeDownloadHeadResponse(head, response);
+      writeDownloadHeadResponse(head, response, request);
     } catch (error) {
       applyDownloadErrorHeaders(error, response);
       throw error;

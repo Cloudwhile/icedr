@@ -167,6 +167,20 @@ describe('FileNodesService facade', () => {
         actorRole: 'admin',
         actorUserId: 'admin-user',
       }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(
+      service.getFileNode('personal-b', {
+        actorRole: 'owner',
+        actorUserId: 'owner-user',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(
+      service.getFileNode('personal-b', {
+        actorRole: 'user',
+        actorUserId: 'user-b',
+      }),
     ).resolves.toMatchObject({ id: 'personal-b' });
   });
 

@@ -5,6 +5,8 @@ import {
   Get,
   Head,
   Headers,
+  HttpCode,
+  HttpStatus,
   Optional,
   Param,
   Patch,
@@ -44,6 +46,7 @@ import {
   UpdateFileNodeContentDto,
   UpdateFileNodeStateDto,
 } from './file-nodes.dto';
+import { matchesIfNoneMatchHeader } from './file-content-etag';
 import { toPublicFileNode } from './file-node-public-response';
 import { FileNodesService } from './file-nodes.service';
 import { UpdateFileNodeTagsDto } from './file-tags.dto';
@@ -70,6 +73,9 @@ export class FileNodesController {
     return {
       actorRole: session.user.role,
       actorUserId: session.user.id,
+      ...(session.user.workspaceRoles !== undefined
+        ? { workspaceRoles: session.user.workspaceRoles }
+        : {}),
     };
   }
 
@@ -87,11 +93,13 @@ export class FileNodesController {
       query.workspaceId,
       query.parentNodeId,
       {
+        ...this.getFileAccess(session),
         ownerUserId:
           query.spaceScope === 'personal' ? session.user.id : undefined,
         spaceScope: query.spaceScope,
         state: query.state,
         ...(query.tagId ? { tagId: query.tagId } : {}),
+        ...(query.tagged !== undefined ? { tagged: query.tagged } : {}),
       },
     );
     return nodes.map(toPublicFileNode);
@@ -109,6 +117,7 @@ export class FileNodesController {
       'read',
     );
     const result = await this.fileNodesService.searchFileNodes(query, {
+      ...this.getFileAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
       ownerUserId:
         query.spaceScope === 'personal' ? session.user.id : undefined,
@@ -142,6 +151,7 @@ export class FileNodesController {
   }
 
   @Post('trash/cleanup')
+  @HttpCode(HttpStatus.OK)
   async cleanupTrash(
     @Headers('authorization') authorization?: string,
     @Req() request?: Request,
@@ -157,6 +167,7 @@ export class FileNodesController {
   }
 
   @Post('batch/archive')
+  @HttpCode(HttpStatus.OK)
   async batchArchive(
     @Body() dto: BatchFileNodeIdsDto,
     @Headers('authorization') authorization?: string,
@@ -179,6 +190,7 @@ export class FileNodesController {
   }
 
   @Post('batch/restore')
+  @HttpCode(HttpStatus.OK)
   async batchRestore(
     @Body() dto: BatchFileNodeIdsDto,
     @Headers('authorization') authorization?: string,
@@ -200,6 +212,7 @@ export class FileNodesController {
   }
 
   @Post('batch/move')
+  @HttpCode(HttpStatus.OK)
   async batchMove(
     @Body() dto: BatchMoveFileNodesDto,
     @Headers('authorization') authorization?: string,
@@ -305,7 +318,7 @@ export class FileNodesController {
       'write',
     );
     return this.fileNodesService.createUploadIntent(dto, {
-      actorRole: session.user.role,
+      ...this.getFileAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
       ownerUserId: session.user.id,
     });
@@ -315,7 +328,6 @@ export class FileNodesController {
   async completeUpload(
     @Body() dto: CompleteUploadDto,
     @Headers('authorization') authorization?: string,
-    @Headers('x-workspace-actor') workspaceActor?: string,
     @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
@@ -326,10 +338,10 @@ export class FileNodesController {
     const node = await this.fileNodesService.completeUpload(
       {
         ...dto,
-        owner: dto.owner ?? workspaceActor,
+        owner: this.getSessionActor(session),
       },
       {
-        actorRole: session.user.role,
+        ...this.getFileAccess(session),
         auditMetadata: createRequestAuditMetadata(session, request),
         ownerUserId: session.user.id,
       },
@@ -396,6 +408,7 @@ export class FileNodesController {
   }
 
   @Post('upload-sessions/:sessionId/cancel')
+  @HttpCode(HttpStatus.OK)
   async cancelUploadSession(
     @Param('sessionId') sessionId: string,
     @Headers('authorization') authorization?: string,
@@ -416,7 +429,6 @@ export class FileNodesController {
   async createFolder(
     @Body() dto: CreateFolderDto,
     @Headers('authorization') authorization?: string,
-    @Headers('x-workspace-actor') workspaceActor?: string,
     @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requirePermission(
@@ -427,7 +439,7 @@ export class FileNodesController {
     const node = await this.fileNodesService.createFolder({
       ...dto,
       ...this.getFileAccess(session),
-      owner: dto.owner ?? workspaceActor ?? this.getSessionActor(session),
+      owner: this.getSessionActor(session),
       auditMetadata: createRequestAuditMetadata(session, request),
       ownerUserId: session.user.id,
     });
@@ -454,6 +466,7 @@ export class FileNodesController {
   }
 
   @Post(':id/move')
+  @HttpCode(HttpStatus.OK)
   async moveFileNode(
     @Param('id') id: string,
     @Body() dto: MoveFileNodeDto,
@@ -495,6 +508,7 @@ export class FileNodesController {
   async getFileNodeContent(
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
+    @Headers('if-none-match') ifNoneMatch?: string,
     @Res({ passthrough: true }) response?: Response,
   ) {
     const session = await this.adminGuard.requirePermission(
@@ -508,6 +522,11 @@ export class FileNodesController {
     );
     if (response && result.etag) {
       response.setHeader('ETag', result.etag);
+      response.setHeader('Cache-Control', 'private, no-cache');
+      if (matchesIfNoneMatchHeader(ifNoneMatch, result.etag)) {
+        response.status(HttpStatus.NOT_MODIFIED);
+        return undefined;
+      }
     }
     return result;
   }
@@ -559,6 +578,7 @@ export class FileNodesController {
   }
 
   @Post(':id/restore')
+  @HttpCode(HttpStatus.OK)
   async restoreFileNode(
     @Param('id') id: string,
     @Body() dto: RestoreFileNodeDto,
@@ -790,6 +810,7 @@ export class FileNodesController {
   }
 
   @Post(':id/versions/:versionId/restore')
+  @HttpCode(HttpStatus.OK)
   async restoreFileVersion(
     @Param('id') id: string,
     @Param('versionId') versionId: string,

@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -33,6 +35,18 @@ export class FileTagsController {
     private readonly adminGuard: AdminGuardService,
   ) {}
 
+  private getTagAccess(
+    session: Awaited<ReturnType<AdminGuardService['requireSession']>>,
+  ) {
+    return {
+      actorRole: session.user.role,
+      actorUserId: session.user.id,
+      ...(session.user.workspaceRoles !== undefined
+        ? { workspaceRoles: session.user.workspaceRoles }
+        : {}),
+    };
+  }
+
   @Get()
   async listTags(
     @Query() query: ListFileTagsQueryDto = {},
@@ -43,10 +57,7 @@ export class FileTagsController {
       'file',
       'read',
     );
-    return this.fileTagsService.listTags(query, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
-    });
+    return this.fileTagsService.listTags(query, this.getTagAccess(session));
   }
 
   @Post()
@@ -61,8 +72,7 @@ export class FileTagsController {
       'write',
     );
     return this.fileTagsService.createTag(dto, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...this.getTagAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
     });
   }
@@ -80,8 +90,7 @@ export class FileTagsController {
       'write',
     );
     return this.fileTagsService.updateTag(id, dto, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...this.getTagAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
     });
   }
@@ -98,13 +107,13 @@ export class FileTagsController {
       'write',
     );
     return this.fileTagsService.deleteTag(id, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...this.getTagAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
     });
   }
 
   @Post(':id/merge')
+  @HttpCode(HttpStatus.OK)
   async mergeTag(
     @Param('id') id: string,
     @Body() dto: MergeFileTagDto,
@@ -117,8 +126,7 @@ export class FileTagsController {
       'write',
     );
     return this.fileTagsService.mergeTag(id, dto, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...this.getTagAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
     });
   }
@@ -136,8 +144,7 @@ export class FileTagsController {
       'write',
     );
     const updated = await this.fileTagsService.updateNodeTags(nodeId, dto, {
-      actorRole: session.user.role,
-      actorUserId: session.user.id,
+      ...this.getTagAccess(session),
       auditMetadata: createRequestAuditMetadata(session, request),
     });
     return toPublicFileNode(updated);

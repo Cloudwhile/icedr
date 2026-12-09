@@ -1,8 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+} from '../../common/security/permission-policy';
 import type { FileNodeResponse } from '../files/file-nodes.dto';
 import { FileNodesService } from '../files/file-nodes.service';
 import { ShareContentRepository } from './share-content.repository';
@@ -142,6 +147,7 @@ export class ShareContentService {
 
     const node = await this.fileNodesService.getFileNode(nodeId, {
       actorRole: 'admin',
+      internalSystemAccess: true,
     });
     if (!node || node.archivedAt || node.workspaceId !== share.workspaceId) {
       throw new NotFoundException('File node not found');
@@ -375,7 +381,7 @@ export class ShareContentService {
       allowedNodes: nodes,
       dynamicRootId: dto.dynamicRootId ?? null,
       mode: dto.mode,
-      owner: dto.owner.trim(),
+      owner: access.actorDisplayName?.trim() || nodes[0].owner,
       roles,
       rootNodes: roots,
       scopeMode: 'legacy',
@@ -429,7 +435,7 @@ export class ShareContentService {
     );
     const storedNodes = await this.fileNodesService.getFileNodes(
       members.map((member) => member.nodeId),
-      { actorRole: 'admin' },
+      { actorRole: 'admin', internalSystemAccess: true },
     );
     const liveById = new Map(storedNodes.map((node) => [node.id, node]));
     let dynamicIds: Set<string> | null = null;
@@ -439,6 +445,7 @@ export class ShareContentService {
         liveById.get(share.dynamicRootId) ??
         (await this.findNodeOrNull(share.dynamicRootId, {
           actorRole: 'admin',
+          internalSystemAccess: true,
         }));
       if (root && !root.archivedAt) {
         const tree = await this.loadActiveTree(root);
@@ -447,7 +454,6 @@ export class ShareContentService {
           ...this.collectDescendants(root.id, tree.byParent),
         ];
         dynamicIds = new Set(dynamicNodes.map((node) => node.id));
-        const newMembers: ShareContentMemberSnapshot[] = [];
         dynamicNodes.forEach((node) => {
           liveById.set(node.id, node);
           if (!storedById.has(node.id)) {
@@ -456,13 +462,8 @@ export class ShareContentService {
               node.id === root.id ? 'root' : 'descendant',
             );
             storedById.set(node.id, snapshot);
-            newMembers.push(snapshot);
           }
         });
-        await this.contentRepository.createMembersIfMissing(
-          share.token,
-          newMembers,
-        );
       } else {
         dynamicIds = new Set();
       }
@@ -581,6 +582,7 @@ export class ShareContentService {
     const ids = this.uniqueIds([...share.rootItemIds, ...share.allowedItemIds]);
     const nodes = await this.fileNodesService.getFileNodes(ids, {
       actorRole: 'admin',
+      internalSystemAccess: true,
     });
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const roots = new Set(share.rootItemIds);
@@ -614,6 +616,7 @@ export class ShareContentService {
     if (!rootId) return false;
     const root = await this.findNodeOrNull(rootId, {
       actorRole: 'admin',
+      internalSystemAccess: true,
     });
     if (
       !root ||
@@ -635,6 +638,7 @@ export class ShareContentService {
       visited.add(parentId);
       const parent = await this.findNodeOrNull(parentId, {
         actorRole: 'admin',
+        internalSystemAccess: true,
       });
       if (!parent || parent.archivedAt) return false;
       parentId = parent.parentNodeId;
@@ -651,12 +655,31 @@ export class ShareContentService {
     if (!node) throw new NotFoundException('File node not found');
     if (
       node.spaceScope === 'personal' &&
-      access.actorUserId &&
-      access.actorRole !== 'admin' &&
-      access.actorRole !== 'owner' &&
+      (access.actorUserId || access.actorRole) &&
       node.ownerUserId !== access.actorUserId
     ) {
       throw new NotFoundException('File node not found');
+    }
+    if (
+      node.spaceScope === 'workspace' &&
+      (access.workspaceRoles !== undefined || access.actorRole)
+    ) {
+      const workspaceRole = resolveEffectiveWorkspaceRole({
+        actorRole: access.actorRole,
+        workspaceId: node.workspaceId,
+        workspaceRoles: access.workspaceRoles,
+      });
+      const effectiveRole =
+        workspaceRole ??
+        (access.workspaceRoles === undefined ? 'contributor' : null);
+      if (!canWorkspaceRole(effectiveRole, 'share.create')) {
+        throw new ForbiddenException({
+          code: 'WORKSPACE_PERMISSION_DENIED',
+          capability: 'share.create',
+          workspaceId: node.workspaceId,
+          message: 'Workspace permission share.create is required',
+        });
+      }
     }
     if (node.archivedAt) {
       throw new BadRequestException('Archived file nodes cannot be shared');

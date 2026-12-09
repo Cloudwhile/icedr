@@ -596,7 +596,7 @@ describe('ShareContentService', () => {
     });
   });
 
-  it('persists newly discovered dynamic members so later moves remain traceable', async () => {
+  it('projects dynamic folder members in memory on GET without DB writes and persists on access', async () => {
     const root = folder('root');
     const added = createNode('added-later', {
       parentNodeId: root.id,
@@ -621,6 +621,9 @@ describe('ShareContentService', () => {
       availability: 'available',
       role: 'descendant',
     });
+    expect(contentRepository.createMembersIfMissing).not.toHaveBeenCalled();
+
+    await service.requireNode(share, added.id, 'download');
     expect(contentRepository.createMembersIfMissing).toHaveBeenCalledWith(
       'dynamic',
       [expect.objectContaining({ nodeId: added.id, role: 'descendant' })],

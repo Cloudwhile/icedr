@@ -3,6 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createAuditEvent, type AuditActor } from '../logs/audit-events';
 import { resolveShareVisitorHashSecret } from '../../common/security/share-visitor-hash-secret';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+} from '../../common/security/permission-policy';
 import { PrismaService } from '../../database/prisma.service';
 import {
   Prisma,
@@ -261,6 +265,19 @@ export class SharesRepository {
     return this.mapRow(row);
   }
 
+  private canManageShareInWorkspace(
+    workspaceId: string | null | undefined,
+    access?: ShareCreatorAccess,
+  ): boolean {
+    if (!access) return true;
+    const effectiveRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId: workspaceId ?? 'workspace-default',
+      workspaceRoles: access.workspaceRoles,
+    });
+    return canWorkspaceRole(effectiveRole, 'share.manage_any');
+  }
+
   async revokeWithAudit(
     token: string,
     auditMetadata: Record<string, unknown> = {},
@@ -269,10 +286,6 @@ export class SharesRepository {
       actor?: AuditActor;
     } = {},
   ): Promise<{ newlyRevoked: boolean; share: StoredShare } | null> {
-    const isAdmin =
-      !options.access ||
-      options.access.actorRole === 'admin' ||
-      options.access.actorRole === 'owner';
     const execute = async (
       client: Pick<Prisma.TransactionClient, 'auditEvent' | 'shareLink'> &
         Partial<
@@ -288,7 +301,11 @@ export class SharesRepository {
       });
       if (
         !existing ||
-        (!isAdmin && existing.creatorUserId !== options.access?.actorUserId)
+        (!this.canManageShareInWorkspace(
+          existing.workspaceId,
+          options.access,
+        ) &&
+          existing.creatorUserId !== options.access?.actorUserId)
       ) {
         return null;
       }
@@ -355,10 +372,6 @@ export class SharesRepository {
     | { status: 'revoked' }
     | { share: StoredShare; status: 'renewed' }
   > {
-    const isAdmin =
-      !input.access ||
-      input.access.actorRole === 'admin' ||
-      input.access.actorRole === 'owner';
     const execute = async (
       client: Pick<Prisma.TransactionClient, 'auditEvent' | 'shareLink'> &
         Partial<
@@ -374,7 +387,11 @@ export class SharesRepository {
       });
       if (
         !existingRow ||
-        (!isAdmin && existingRow.creatorUserId !== input.access?.actorUserId)
+        (!this.canManageShareInWorkspace(
+          existingRow.workspaceId,
+          input.access,
+        ) &&
+          existingRow.creatorUserId !== input.access?.actorUserId)
       ) {
         return { status: 'not_found' as const };
       }

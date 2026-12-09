@@ -57,7 +57,10 @@ import {
   lockFileNodeRows,
 } from './file-node-hierarchy-write';
 
-export type { StoredFileVersionResponse } from './file-node-versions.repository';
+export type {
+  StoredFileVersionResponse,
+  StoredObjectDeletionRef,
+} from './file-node-versions.repository';
 
 const fileNodeLookupBatchSize = 500;
 
@@ -104,6 +107,15 @@ export class FileNodesRepository {
     private readonly storageUsageRepository: FileStorageUsageRepository,
     private readonly integrityTasks: StorageIntegrityTaskService,
   ) {}
+
+  async workspaceExists(workspaceId: string): Promise<boolean> {
+    if (typeof this.prisma.workspace?.findUnique !== 'function') return true;
+    const row = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
 
   async list(
     workspaceId?: string,
@@ -569,6 +581,7 @@ export class FileNodesRepository {
     return {
       nodes: deletion.nodes.map((node) => this.mapRow(node)),
       objectKeysToDelete: deletion.objectKeysToDelete,
+      objectsToDelete: deletion.objectsToDelete,
       versions: deletion.versions,
     };
   }
@@ -578,6 +591,7 @@ export class FileNodesRepository {
     return {
       nodes: deletion.nodes.map((node) => this.mapRow(node)),
       objectKeysToDelete: deletion.objectKeysToDelete,
+      objectsToDelete: deletion.objectsToDelete,
       versions: deletion.versions,
     };
   }
@@ -674,6 +688,7 @@ export class FileNodesRepository {
     this.integrityTasks.kickQueued();
     return {
       displacedObjectKey: completed.displacedObjectKey,
+      displacedObjectStoragePolicyId: completed.displacedObjectStoragePolicyId,
       node: this.mapRow(completed.fileNode),
     };
   }
@@ -690,6 +705,19 @@ export class FileNodesRepository {
     },
   ) {
     return this.versionsRepository.pruneVersions(nodeId, preloadedPolicy);
+  }
+
+  pruneVersionsWithPolicies(
+    nodeId: string,
+    preloadedPolicy?: {
+      versionRetentionCount: number;
+      versionRetentionDays: number;
+    },
+  ) {
+    return this.versionsRepository.pruneVersionsWithPolicies(
+      nodeId,
+      preloadedPolicy,
+    );
   }
 
   filterUnreferencedObjectKeys(objectKeys: Array<string | null>) {
@@ -714,7 +742,9 @@ export class FileNodesRepository {
       actor: options.actor ?? this.resolveAuditActor(options.metadata),
       target,
       workspaceId:
-        options.workspaceId ?? node?.workspaceId ?? 'workspace-default',
+        options.workspaceId !== undefined
+          ? options.workspaceId
+          : (node?.workspaceId ?? 'workspace-default'),
       nodeId:
         options.nodeId !== undefined
           ? options.nodeId
@@ -754,7 +784,7 @@ export class FileNodesRepository {
 
   async search(
     input: SearchFileNodesQueryDto,
-    options: { ownerUserId?: string } = {},
+    options: { ownerUserId?: string; shareVisibilityUserId?: string } = {},
   ): Promise<FileNodeSearchResultResponse> {
     const workspaceId = input.workspaceId?.trim() || undefined;
     const state = input.state ?? 'active';
@@ -792,7 +822,10 @@ export class FileNodesRepository {
     const sharedIds =
       sharedFilter === 'all'
         ? null
-        : await this.getSharedNodeIds(workspaceId ?? null);
+        : await this.getSharedNodeIds(
+            workspaceId ?? null,
+            options.shareVisibilityUserId,
+          );
 
     const andClauses: Prisma.FileNodeWhereInput[] = [];
     if (input.type === 'other') {
@@ -962,6 +995,26 @@ export class FileNodesRepository {
     return this.storageUsageRepository.getReservedUploadBytes(filter);
   }
 
+  getWorkspacePooledUsage(
+    workspaceId: string,
+    excludeUploadSessionId?: string,
+  ) {
+    return this.storageUsageRepository.getWorkspacePooledUsage(
+      workspaceId,
+      excludeUploadSessionId,
+    );
+  }
+
+  getPolicyStorageUsage(
+    storagePolicyId: string,
+    excludeUploadSessionId?: string,
+  ) {
+    return this.storageUsageRepository.getPolicyStorageUsage(
+      storagePolicyId,
+      excludeUploadSessionId,
+    );
+  }
+
   getGlobalStorageUsage(excludeUploadSessionId?: string) {
     return this.storageUsageRepository.getGlobalStorageUsage(
       excludeUploadSessionId,
@@ -1006,10 +1059,14 @@ export class FileNodesRepository {
     return 'other';
   }
 
-  private async getSharedNodeIds(workspaceId: string | null) {
+  private async getSharedNodeIds(
+    workspaceId: string | null,
+    creatorUserId?: string,
+  ) {
     const shares = await this.prisma.shareLink.findMany({
       where: {
         ...(workspaceId ? { workspaceId } : {}),
+        ...(creatorUserId ? { creatorUserId } : {}),
         revokedAt: null,
       },
       select: {

@@ -76,7 +76,7 @@ describe('FileUploadService policies and sessions', () => {
         mimeType: 'application/pdf',
         fileSizeBytes: 200,
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ status: 507 });
     expect(transfers.createUploadTransfer).not.toHaveBeenCalled();
   });
 
@@ -257,7 +257,7 @@ describe('FileUploadService policies and sessions', () => {
         mimeType: 'application/pdf',
         fileSizeBytes: 200,
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ status: 507 });
     expect(transfers.createUploadTransfer).not.toHaveBeenCalled();
   });
 
@@ -286,7 +286,7 @@ describe('FileUploadService policies and sessions', () => {
         mimeType: 'application/pdf',
         fileSizeBytes: 200,
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ status: 507 });
     expect(transfers.createUploadTransfer).not.toHaveBeenCalled();
   });
 
@@ -310,7 +310,47 @@ describe('FileUploadService policies and sessions', () => {
         },
         { ownerUserId: 'user-test' },
       ),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toMatchObject({ status: 507 });
+    expect(transfers.createUploadTransfer).not.toHaveBeenCalled();
+  });
+
+  it('rejects personal uploads when pooled workspace quota is exceeded', async () => {
+    jest.spyOn(repository, 'getUserStorageUsage').mockResolvedValueOnce({
+      defaultUserQuotaBytes: 2000,
+      quotaBytes: 2000,
+      usedBytes: 100,
+      userId: 'user-test',
+      workspaceId: 'workspace-default',
+    });
+    Object.assign(repository, {
+      getWorkspacePooledUsage: jest.fn().mockResolvedValueOnce({
+        defaultUserQuotaBytes: 2000,
+        quotaBytes: 1000,
+        reservedBytes: 100,
+        totalUsedBytes: 950,
+        usedBytes: 850,
+        workspaceId: 'workspace-default',
+      }),
+    });
+
+    await expect(
+      service.createUploadIntent(
+        {
+          workspaceId: 'workspace-default',
+          fileName: 'Pooled Overflow.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 100,
+          spaceScope: 'personal',
+        },
+        { ownerUserId: 'user-test' },
+      ),
+    ).rejects.toMatchObject({
+      status: 507,
+      response: expect.objectContaining({
+        code: 'STORAGE_QUOTA_EXCEEDED',
+        scope: 'workspace',
+      }) as unknown,
+    });
     expect(transfers.createUploadTransfer).not.toHaveBeenCalled();
   });
 
@@ -516,7 +556,7 @@ describe('FileUploadService policies and sessions', () => {
     });
   });
 
-  it('returns expired session status without waiting for storage cleanup', async () => {
+  it('returns expired session status on safe GET without triggering storage or DB writes', async () => {
     const intent = await service.createUploadIntent(
       {
         workspaceId: 'workspace-default',
@@ -529,14 +569,10 @@ describe('FileUploadService policies and sessions', () => {
     );
     const stored = await uploadSessions.findById(intent.sessionId ?? '');
     if (!stored) throw new Error('test upload session missing');
-    stored.status = 'expired';
-    let releaseCleanup: (() => void) | undefined;
-    const cleanup = new Promise<void>((resolve) => {
-      releaseCleanup = resolve;
-    });
+    stored.expiresAt = new Date(Date.now() - 60_000).toISOString();
     const abortMultipartUpload = jest
       .spyOn(storage, 'abortMultipartUpload')
-      .mockReturnValueOnce(cleanup);
+      .mockResolvedValue();
 
     await expect(
       service.getUploadSession(intent.sessionId ?? '', 'user-a'),
@@ -545,12 +581,8 @@ describe('FileUploadService policies and sessions', () => {
       status: 'expired',
     });
 
-    expect(abortMultipartUpload).toHaveBeenCalledWith({
-      objectKey: intent.objectKey,
-      uploadId: `multipart-${intent.objectKey}`,
-    });
-    releaseCleanup?.();
-    await cleanup;
+    expect(abortMultipartUpload).not.toHaveBeenCalled();
+    expect(uploadSessionMocks.transitionFailureState).not.toHaveBeenCalled();
   });
 
   it('replaces a reusable overwrite session when its target object changed', async () => {

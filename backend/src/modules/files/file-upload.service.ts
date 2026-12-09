@@ -2,10 +2,17 @@ import { createHash } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { Readable } from 'stream';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+  type WorkspaceCapability,
+  type WorkspaceRole,
+} from '../../common/security/permission-policy';
 import type { TransferTaskFailureCode } from '../../common/transfers/transfer-task-state';
 import { uploadSessionLifetimeMs } from '../../common/transfers/upload-session-policy';
 import type { TransferStatus } from '../downloads/transfers/transfers.dto';
@@ -21,7 +28,10 @@ import {
   type UploadSessionStatusResponse,
   uploadResumeKeyMaxLength,
 } from './file-nodes.dto';
-import { FileNodesRepository } from './file-nodes.repository';
+import {
+  FileNodesRepository,
+  type StoredObjectDeletionRef,
+} from './file-nodes.repository';
 import {
   type ExpiredStorageCleanupMode,
   FileUploadExpiryManager,
@@ -77,8 +87,17 @@ export class FileUploadService {
       actorRole?: string;
       auditMetadata?: AuditMetadata;
       ownerUserId?: string;
+      workspaceRoles?: Record<string, WorkspaceRole>;
     } = {},
   ): Promise<UploadIntentResponse> {
+    if (typeof this.fileNodesRepository.workspaceExists === 'function') {
+      const exists = await this.fileNodesRepository.workspaceExists(
+        dto.workspaceId,
+      );
+      if (!exists) {
+        throw new NotFoundException('Workspace not found');
+      }
+    }
     const fileName = this.uploadPolicy.normalizeNodeName(dto.fileName);
     const mimeType = normalizeUploadMimeType(dto.mimeType);
     const conflictStrategy = this.uploadPolicy.normalizeUploadConflictStrategy(
@@ -87,6 +106,14 @@ export class FileUploadService {
     const sizeBytes = dto.fileSizeBytes ?? 0;
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
       throw new BadRequestException('Upload file size is invalid');
+    }
+    const spaceScope = this.uploadPolicy.normalizeSpaceScope(dto.spaceScope);
+    if (spaceScope === 'workspace') {
+      this.assertWorkspaceUploadCapability(
+        dto.workspaceId,
+        'node.create',
+        options,
+      );
     }
     const resolvedWritePolicy =
       typeof this.storageService.resolveWritePolicyForUpload === 'function'
@@ -107,7 +134,6 @@ export class FileUploadService {
           };
     const { distributedStorage, policyId: storagePolicyId } =
       resolvedWritePolicy;
-    const spaceScope = this.uploadPolicy.normalizeSpaceScope(dto.spaceScope);
     await this.uploadPolicy.assertValidParent(
       dto.workspaceId,
       dto.parentNodeId ?? null,
@@ -124,6 +150,21 @@ export class FileUploadService {
       spaceScope,
       workspaceId: dto.workspaceId,
     });
+    if (
+      spaceScope === 'workspace' &&
+      resolvedConflict.target &&
+      resolvedConflict.strategy === 'overwrite'
+    ) {
+      const isOwnFile = Boolean(
+        options.ownerUserId &&
+        resolvedConflict.target.ownerUserId === options.ownerUserId,
+      );
+      this.assertWorkspaceUploadCapability(
+        dto.workspaceId,
+        isOwnFile ? 'node.modify_own' : 'node.modify_any',
+        options,
+      );
+    }
     const chunkSizeBytes = this.uploadPolicy.normalizeChunkSize(
       dto.chunkSizeBytes,
       { distributedStorage, fileSizeBytes: sizeBytes },
@@ -189,6 +230,7 @@ export class FileUploadService {
       spaceScope,
       options.ownerUserId,
       options.auditMetadata,
+      storagePolicyId ? { storagePolicyId } : undefined,
     );
 
     const objectKey = this.uploadPolicy.createUploadObjectKey(
@@ -325,13 +367,31 @@ export class FileUploadService {
     sessionId: string,
     ownerUserId: string,
   ): Promise<UploadSessionStatusResponse> {
-    const session = await this.requireUploadSession(
-      sessionId,
-      ownerUserId,
-      'background',
-    );
+    const session = await this.uploadSessionsRepository.findById(sessionId);
+    if (
+      !session ||
+      (ownerUserId &&
+        session.ownerUserId &&
+        session.ownerUserId !== ownerUserId)
+    ) {
+      throw new NotFoundException('Upload session not found');
+    }
     const parts = await this.uploadSessionsRepository.listParts(session.id);
-    return toUploadSessionStatus(session, parts);
+    const isExpired =
+      Boolean(session.expiresAt) &&
+      Date.parse(session.expiresAt!) <= Date.now() &&
+      (session.status === 'running' ||
+        session.status === 'paused' ||
+        session.status === 'failed');
+    // RFC 9110 §9.2.1: GET must not mutate upload session state or delete staging files.
+    const projectedSession: UploadSession = isExpired
+      ? {
+          ...session,
+          failureCode: session.failureCode ?? 'UPLOAD_SESSION_EXPIRED',
+          status: 'expired',
+        }
+      : session;
+    return toUploadSessionStatus(projectedSession, parts);
   }
 
   async completeUploadPart(
@@ -516,6 +576,7 @@ export class FileUploadService {
       actorRole?: string;
       auditMetadata?: AuditMetadata;
       ownerUserId?: string;
+      workspaceRoles?: Record<string, WorkspaceRole>;
     } = {},
   ) {
     if (!Number.isSafeInteger(dto.sizeBytes) || dto.sizeBytes < 0) {
@@ -526,6 +587,13 @@ export class FileUploadService {
       dto.conflictStrategy,
     );
     const spaceScope = this.uploadPolicy.normalizeSpaceScope(dto.spaceScope);
+    if (spaceScope === 'workspace') {
+      this.assertWorkspaceUploadCapability(
+        dto.workspaceId,
+        'node.create',
+        options,
+      );
+    }
     await this.uploadPolicy.assertValidParent(
       dto.workspaceId,
       dto.parentNodeId ?? null,
@@ -558,7 +626,7 @@ export class FileUploadService {
         ownerUserId: uploadSession.ownerUserId,
       });
       await this.deleteStoredObjects(
-        await this.fileNodesRepository.pruneVersions(completedNode.id),
+        await this.pruneNodeVersions(completedNode.id),
       );
       if (
         uploadSession.conflictStrategy === 'overwrite' &&
@@ -583,6 +651,7 @@ export class FileUploadService {
       completionClaim.nodeId && completionClaim.conflictStrategy === 'overwrite'
         ? completionClaim.conflictTargetObjectKey
         : null;
+    let displacedObjectStoragePolicyId: string | null = null;
     let claimedSession = completionClaim;
     try {
       const parts = await this.uploadSessionsRepository.listParts(
@@ -611,7 +680,12 @@ export class FileUploadService {
           claimedSession.spaceScope,
           claimedSession.ownerUserId ?? options.ownerUserId,
           options.auditMetadata,
-          { excludeUploadSessionId: claimedSession.id },
+          {
+            excludeUploadSessionId: claimedSession.id,
+            ...(claimedSession.storagePolicyId
+              ? { storagePolicyId: claimedSession.storagePolicyId }
+              : {}),
+          },
         );
       }
       if (claimedSession.storageFinalizedAt) {
@@ -676,6 +750,8 @@ export class FileUploadService {
         );
         node = completed.node;
         displacedObjectKey = completed.displacedObjectKey;
+        displacedObjectStoragePolicyId =
+          completed.displacedObjectStoragePolicyId ?? null;
         claimedSession = { ...claimedSession, nodeId: node.id };
       }
       const completedSession =
@@ -717,11 +793,14 @@ export class FileUploadService {
       nodeId: node.id,
       ownerUserId: claimedSession.ownerUserId,
     });
-    await this.deleteStoredObjects(
-      await this.fileNodesRepository.pruneVersions(node.id),
-    );
-    if (claimedSession.conflictStrategy === 'overwrite') {
-      await this.deleteStoredObjects([displacedObjectKey]);
+    await this.deleteStoredObjects(await this.pruneNodeVersions(node.id));
+    if (claimedSession.conflictStrategy === 'overwrite' && displacedObjectKey) {
+      await this.deleteStoredObjects([
+        {
+          objectKey: displacedObjectKey,
+          storagePolicyId: displacedObjectStoragePolicyId,
+        },
+      ]);
     }
     await this.fileNodesRepository.recordAudit(
       'file.upload_completed',
@@ -769,6 +848,10 @@ export class FileUploadService {
     spaceScope: 'workspace' | 'personal',
     ownerUserId?: string,
     auditMetadata: AuditMetadata = {},
+    options?: {
+      excludeUploadSessionId?: string;
+      storagePolicyId?: string | null;
+    },
   ) {
     return this.uploadPolicy.assertWithinWorkspaceQuota(
       workspaceId,
@@ -776,16 +859,75 @@ export class FileUploadService {
       spaceScope,
       ownerUserId,
       auditMetadata,
+      options,
     );
   }
 
-  private async deleteStoredObjects(objectKeys: Array<string | null>) {
+  private pruneNodeVersions(
+    nodeId: string,
+  ): Promise<Array<string | StoredObjectDeletionRef>> {
+    if (
+      typeof this.fileNodesRepository.pruneVersionsWithPolicies === 'function'
+    ) {
+      return this.fileNodesRepository.pruneVersionsWithPolicies(nodeId);
+    }
+    return this.fileNodesRepository.pruneVersions(nodeId);
+  }
+
+  private assertWorkspaceUploadCapability(
+    workspaceId: string,
+    capability: WorkspaceCapability,
+    options: {
+      actorRole?: string;
+      workspaceRoles?: Record<string, WorkspaceRole>;
+    },
+  ) {
+    if (options.workspaceRoles === undefined && !options.actorRole) return;
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: options.actorRole,
+      workspaceId,
+      workspaceRoles: options.workspaceRoles,
+    });
+    const effectiveRole =
+      workspaceRole ??
+      (options.workspaceRoles === undefined ? 'contributor' : null);
+    if (!canWorkspaceRole(effectiveRole, capability)) {
+      throw new ForbiddenException({
+        code: 'WORKSPACE_PERMISSION_DENIED',
+        capability,
+        workspaceId,
+        message: `Workspace permission ${capability} is required`,
+      });
+    }
+  }
+
+  private async deleteStoredObjects(
+    items: Array<string | StoredObjectDeletionRef | null>,
+  ) {
+    const policyByKey = new Map<string, string | null | undefined>();
+    const rawKeys: Array<string | null> = [];
+    for (const item of items) {
+      if (!item) continue;
+      if (typeof item === 'string') {
+        rawKeys.push(item);
+      } else if (item.objectKey) {
+        rawKeys.push(item.objectKey);
+        if (!policyByKey.has(item.objectKey) || item.storagePolicyId) {
+          policyByKey.set(item.objectKey, item.storagePolicyId);
+        }
+      }
+    }
     const uniqueObjectKeys =
-      await this.fileNodesRepository.filterUnreferencedObjectKeys(objectKeys);
+      await this.fileNodesRepository.filterUnreferencedObjectKeys(rawKeys);
     await Promise.all(
-      uniqueObjectKeys.map((objectKey) =>
-        this.storageService.deleteObject(objectKey).catch(() => undefined),
-      ),
+      uniqueObjectKeys.map((objectKey) => {
+        const policyId = policyByKey.get(objectKey);
+        return (
+          policyId
+            ? this.storageService.deleteObject(objectKey, policyId)
+            : this.storageService.deleteObject(objectKey)
+        ).catch(() => undefined);
+      }),
     );
   }
 

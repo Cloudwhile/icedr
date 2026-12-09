@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   NotFoundException,
   PayloadTooLargeException,
@@ -265,14 +264,12 @@ describe('Wave 5 files, search, ETag, restore, and conditional downloads', () =>
     await expect(
       policy.assertWithinWorkspaceQuota('workspace-default', 50, 'workspace'),
     ).rejects.toMatchObject({
-      status: 400,
+      status: 507,
       response: {
         code: 'STORAGE_QUOTA_EXCEEDED',
+        scope: 'workspace',
       },
     });
-    await expect(
-      policy.assertWithinWorkspaceQuota('workspace-default', 50, 'workspace'),
-    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('responds 304 Not Modified on conditional GET and HEAD downloads when ETag or Last-Modified matches', () => {

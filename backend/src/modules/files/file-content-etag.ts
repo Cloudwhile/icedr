@@ -13,33 +13,87 @@ export function createFileContentEtag(
   return `"${hash}"`;
 }
 
-function normalizeEtagValue(value: string): string {
-  const trimmed = value.trim();
-  const withoutWeak = trimmed.startsWith('W/')
-    ? trimmed.slice(2).trim()
-    : trimmed;
-  if (
-    withoutWeak.length >= 2 &&
-    withoutWeak.startsWith('"') &&
-    withoutWeak.endsWith('"')
-  ) {
-    return withoutWeak.slice(1, -1);
+const strongQuotedEtagPattern = /^"[^"\r\n]*"$/;
+
+function splitEntityTagList(headerValue: string): string[] {
+  const tags: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let index = 0; index < headerValue.length; index += 1) {
+    const ch = headerValue[index];
+    if (ch === '"' && headerValue[index - 1] !== '\\') {
+      inQuotes = !inQuotes;
+      current += ch;
+      continue;
+    }
+    if (ch === ',' && !inQuotes) {
+      const trimmed = current.trim();
+      if (trimmed) tags.push(trimmed);
+      current = '';
+      continue;
+    }
+    current += ch;
   }
-  return withoutWeak;
+  const tail = current.trim();
+  if (tail) tags.push(tail);
+  return tags;
 }
 
+function parseQuotedEntityTag(
+  raw: string,
+): { opaqueTag: string; weak: boolean } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('W/')) {
+    const rest = trimmed.slice(2);
+    if (!strongQuotedEtagPattern.test(rest)) return null;
+    return { opaqueTag: rest, weak: true };
+  }
+  if (!strongQuotedEtagPattern.test(trimmed)) return null;
+  return { opaqueTag: trimmed, weak: false };
+}
+
+/**
+ * RFC 9110 §13.1.1 & §8.8.3.2 strong comparison for If-Match:
+ * - Rejects weak entity-tags (W/"...") and unquoted tokens.
+ * - Matches only when both current and candidate are strong quoted ETags with identical opaque-tag.
+ */
 export function matchesIfMatchHeader(
   ifMatch: string | undefined,
   currentEtag: string,
 ): boolean {
   if (!ifMatch?.trim()) return true;
   const trimmed = ifMatch.trim();
-  if (trimmed === '*') return true;
-  const expectedNormalized = normalizeEtagValue(currentEtag);
-  return trimmed
-    .split(',')
-    .map((candidate) => normalizeEtagValue(candidate))
-    .some((candidate) => candidate === expectedNormalized);
+  if (trimmed === '*') return Boolean(currentEtag.trim());
+  const current = parseQuotedEntityTag(currentEtag);
+  if (!current || current.weak) return false;
+  const candidates = splitEntityTagList(trimmed);
+  if (candidates.length === 0) return false;
+  return candidates.some((candidate) => {
+    const parsed = parseQuotedEntityTag(candidate);
+    return Boolean(
+      parsed && !parsed.weak && parsed.opaqueTag === current.opaqueTag,
+    );
+  });
+}
+
+/**
+ * RFC 9110 §13.1.2 & §8.8.3.2 weak comparison for If-None-Match.
+ */
+export function matchesIfNoneMatchHeader(
+  ifNoneMatch: string | undefined,
+  currentEtag: string,
+): boolean {
+  if (!ifNoneMatch?.trim()) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (trimmed === '*') return Boolean(currentEtag.trim());
+  const current = parseQuotedEntityTag(currentEtag);
+  if (!current) return false;
+  const candidates = splitEntityTagList(trimmed);
+  return candidates.some((candidate) => {
+    const parsed = parseQuotedEntityTag(candidate);
+    return Boolean(parsed && parsed.opaqueTag === current.opaqueTag);
+  });
 }
 
 const mimeByExtension: Record<string, string> = {

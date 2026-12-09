@@ -8,6 +8,11 @@ import type {
   DownloadHeadPayload,
   DownloadResponsePayload,
 } from '../../common/http/download-response';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+  type WorkspaceRole,
+} from '../../common/security/permission-policy';
 import { StorageService } from '../storage/storage.service';
 import {
   type BatchDownloadIntentResponse,
@@ -28,6 +33,8 @@ type AuditMetadata = Record<string, unknown>;
 type FileAccessOptions = {
   actorRole?: string;
   actorUserId?: string;
+  internalSystemAccess?: boolean;
+  workspaceRoles?: Record<string, WorkspaceRole>;
 };
 type FileAuditOptions = FileAccessOptions & {
   actor?: string;
@@ -533,16 +540,37 @@ export class FileDownloadPreviewService {
   }
 
   private assertNodeAccess(node: FileNodeResponse, access: FileAccessOptions) {
-    if (
-      node.spaceScope !== 'personal' ||
-      !access.actorUserId ||
-      access.actorRole === 'admin' ||
-      access.actorRole === 'owner' ||
-      node.ownerUserId === access.actorUserId
-    ) {
+    if (access.internalSystemAccess) {
       return;
     }
-    throw new NotFoundException('File node not found');
+    if (node.spaceScope === 'personal') {
+      if (access.actorUserId && node.ownerUserId === access.actorUserId) {
+        return;
+      }
+      if (!access.actorUserId && !access.actorRole) {
+        return;
+      }
+      throw new NotFoundException('File node not found');
+    }
+    if (access.workspaceRoles === undefined && !access.actorRole) {
+      return;
+    }
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId: node.workspaceId,
+      workspaceRoles: access.workspaceRoles,
+    });
+    const effectiveRole =
+      workspaceRole ??
+      (access.workspaceRoles === undefined ? 'contributor' : null);
+    if (!canWorkspaceRole(effectiveRole, 'node.read')) {
+      throw new ForbiddenException({
+        code: 'WORKSPACE_PERMISSION_DENIED',
+        capability: 'node.read',
+        workspaceId: node.workspaceId,
+        message: 'Workspace permission node.read is required',
+      });
+    }
   }
 
   private destroyPreparedFileDownload(

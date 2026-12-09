@@ -6,6 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  canWorkspaceRole,
+  isPlatformAdminRole,
+  resolveEffectiveWorkspaceRole,
+} from '../../common/security/permission-policy';
 import { FileNodesService } from '../files/file-nodes.service';
 import { MailService } from '../admin/mail/mail.service';
 import { BootstrapStateService } from '../admin/setup/bootstrap-state.service';
@@ -351,12 +356,18 @@ export class SharesService {
       status?: 'active' | 'exhausted' | 'expired' | 'expiring' | 'revoked';
     } = {},
   ) {
-    const isAdmin =
+    const isPlatformAdmin =
       access.actorRole === 'admin' || access.actorRole === 'owner';
+    const canManageAny = this.canManageAnySharesInWorkspace(
+      workspaceId,
+      access,
+    );
     const effectiveWorkspaceId =
-      isAdmin && filters.scope === 'all' ? undefined : workspaceId;
+      isPlatformAdmin && filters.scope === 'all' ? undefined : workspaceId;
     const effectiveCreatorId =
-      !isAdmin || filters.scope === 'mine' ? access.actorUserId : undefined;
+      !canManageAny || filters.scope === 'mine'
+        ? access.actorUserId
+        : undefined;
     const rawShares = await this.sharesRepository.list(
       effectiveWorkspaceId,
       effectiveCreatorId,
@@ -453,8 +464,7 @@ export class SharesService {
           );
     if (
       !share ||
-      (access.actorRole !== 'admin' &&
-        access.actorRole !== 'owner' &&
+      (!this.canManageAnySharesInWorkspace(share.workspaceId, access) &&
         share.creatorUserId !== access.actorUserId)
     ) {
       throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
@@ -574,13 +584,13 @@ export class SharesService {
       return this.toPublicShare(result.share);
     }
 
-    if (
-      access &&
-      access.actorRole !== 'admin' &&
-      access.actorRole !== 'owner'
-    ) {
+    if (access) {
       const existing = await this.sharesRepository.findByToken(token);
-      if (!existing || existing.creatorUserId !== access.actorUserId) {
+      if (
+        !existing ||
+        (!this.canManageAnySharesInWorkspace(existing.workspaceId, access) &&
+          existing.creatorUserId !== access.actorUserId)
+      ) {
         throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
       }
     }
@@ -626,8 +636,7 @@ export class SharesService {
         const canAccessCurrent =
           Boolean(current) &&
           (!access ||
-            access.actorRole === 'admin' ||
-            access.actorRole === 'owner' ||
+            this.canManageAnySharesInWorkspace(current?.workspaceId, access) ||
             current?.creatorUserId === access.actorUserId);
         if (current && canAccessCurrent && current.revokedAt) {
           revoked.push(this.toPublicShare(current));
@@ -660,8 +669,7 @@ export class SharesService {
     if (
       !existing ||
       (access &&
-        access.actorRole !== 'admin' &&
-        access.actorRole !== 'owner' &&
+        !this.canManageAnySharesInWorkspace(existing.workspaceId, access) &&
         existing.creatorUserId !== access.actorUserId)
     ) {
       throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
@@ -831,6 +839,7 @@ export class SharesService {
     const intent = await this.fileNodesService.createPreviewIntent(nodeId, {
       actorRole: 'admin',
       actorUserId: accessSession?.actorUserId,
+      internalSystemAccess: true,
       auditMetadata: {
         ...sanitizedPreviewAuditMetadata,
         shareTokenMask: maskShareToken(share.token),
@@ -908,12 +917,27 @@ export class SharesService {
       artifactPreviewId,
       {
         actorRole: 'admin',
+        internalSystemAccess: true,
         ...(accessSession?.actorUserId
           ? { actorUserId: accessSession.actorUserId }
           : {}),
       },
     );
     return this.toSharedPreviewResponse(status, share.token, nodeId, previewId);
+  }
+
+  private canManageAnySharesInWorkspace(
+    workspaceId: string | undefined,
+    access: ShareCreatorAccess,
+  ) {
+    if (isPlatformAdminRole(access.actorRole)) return true;
+    if (!workspaceId) return false;
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId,
+      workspaceRoles: access.workspaceRoles,
+    });
+    return canWorkspaceRole(workspaceRole, 'share.manage_any');
   }
 
   private toSharedPreviewResponse(

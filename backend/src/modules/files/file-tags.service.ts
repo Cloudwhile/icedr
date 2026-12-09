@@ -9,6 +9,12 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { Prisma, type FileTag } from '../../generated/prisma/client';
 import { retryPrismaSerializableTransaction } from '../../common/database/serializable-transaction-retry';
+import {
+  canWorkspaceRole,
+  resolveEffectiveWorkspaceRole,
+  type WorkspaceCapability,
+  type WorkspaceRole,
+} from '../../common/security/permission-policy';
 import { getFileNameConflictKey } from '../../common/security/file-name-policy';
 import { isSqliteBusyPrismaError } from './file-node-versions.repository';
 import type { FileNodeResponse, FileNodeSpaceScope } from './file-nodes.dto';
@@ -44,6 +50,7 @@ type TagAccessOptions = {
   actorRole?: string;
   actorUserId?: string;
   auditMetadata?: Record<string, unknown>;
+  workspaceRoles?: Record<string, WorkspaceRole>;
 };
 
 @Injectable()
@@ -59,7 +66,11 @@ export class FileTagsService {
     access: TagAccessOptions = {},
   ): Promise<FileTagResponse[]> {
     const workspaceId = query.workspaceId?.trim() || 'workspace-default';
+    await this.assertWorkspaceExists(workspaceId);
     const spaceScope = this.normalizeSpaceScope(query.spaceScope);
+    if (spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(workspaceId, 'node.read', access);
+    }
     const { ownerScopeKey, ownerUserId } = this.resolveOwnerScope(
       spaceScope,
       access.actorUserId,
@@ -90,6 +101,9 @@ export class FileTagsService {
     }
     await this.assertWorkspaceExists(workspaceId);
     const spaceScope = this.normalizeSpaceScope(dto.spaceScope);
+    if (spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(workspaceId, 'tag.create', access);
+    }
     const { ownerScopeKey, ownerUserId } = this.resolveOwnerScope(
       spaceScope,
       access.actorUserId,
@@ -154,6 +168,13 @@ export class FileTagsService {
     access: TagAccessOptions = {},
   ): Promise<FileTagResponse> {
     const existing = await this.requireAccessibleTag(tagId, access);
+    if (existing.spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(
+        existing.workspaceId,
+        'tag.manage',
+        access,
+      );
+    }
     const nextName =
       dto.name !== undefined ? this.normalizeTagName(dto.name) : existing.name;
     const nextNameKey = getFileNameConflictKey(nextName);
@@ -222,6 +243,13 @@ export class FileTagsService {
     access: TagAccessOptions = {},
   ): Promise<{ deleted: true; id: string }> {
     const existing = await this.requireAccessibleTag(tagId, access);
+    if (existing.spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(
+        existing.workspaceId,
+        'tag.manage',
+        access,
+      );
+    }
     await this.runSerializableTagTransaction(async (tx) => {
       await this.lockFileTagRowsIfSupported(tx, [existing.id]);
       const current = await tx.fileTag.findUnique({
@@ -268,6 +296,13 @@ export class FileTagsService {
 
     const source = await this.requireAccessibleTag(trimmedSourceId, access);
     const target = await this.requireAccessibleTag(trimmedTargetId, access);
+    if (source.spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(
+        source.workspaceId,
+        'tag.manage',
+        access,
+      );
+    }
     if (
       source.workspaceId !== target.workspaceId ||
       source.spaceScope !== target.spaceScope ||
@@ -363,7 +398,13 @@ export class FileTagsService {
     const node = await this.fileNodesService.getFileNode(nodeId, {
       actorRole: access.actorRole,
       actorUserId: access.actorUserId,
+      ...(access.workspaceRoles !== undefined
+        ? { workspaceRoles: access.workspaceRoles }
+        : {}),
     });
+    if (node.spaceScope === 'workspace') {
+      this.assertWorkspaceTagCapability(node.workspaceId, 'tag.assign', access);
+    }
     if (node.archivedAt) {
       throw new ForbiddenException('File node is archived');
     }
@@ -582,6 +623,30 @@ export class FileTagsService {
       throw new BadRequestException('Invalid tag color');
     }
     return color as FileTagColor;
+  }
+
+  private assertWorkspaceTagCapability(
+    workspaceId: string,
+    capability: WorkspaceCapability,
+    access: TagAccessOptions,
+  ) {
+    if (access.workspaceRoles === undefined && !access.actorRole) return;
+    const workspaceRole = resolveEffectiveWorkspaceRole({
+      actorRole: access.actorRole,
+      workspaceId,
+      workspaceRoles: access.workspaceRoles,
+    });
+    const effectiveRole =
+      workspaceRole ??
+      (access.workspaceRoles === undefined ? 'content_manager' : null);
+    if (!canWorkspaceRole(effectiveRole, capability)) {
+      throw new ForbiddenException({
+        code: 'WORKSPACE_PERMISSION_DENIED',
+        capability,
+        workspaceId,
+        message: `Workspace permission ${capability} is required`,
+      });
+    }
   }
 
   private async assertWorkspaceExists(workspaceId: string) {

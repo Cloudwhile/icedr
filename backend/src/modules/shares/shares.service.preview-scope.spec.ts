@@ -163,7 +163,7 @@ describe('SharesService preview and scope', () => {
     expect(fileNodesService.getPreviewStatus).toHaveBeenCalledWith(
       'roadmap',
       'preview-test',
-      { actorRole: 'admin' },
+      { actorRole: 'admin', internalSystemAccess: true },
     );
     await expect(
       repository.countAuditEvents('share.preview_requested'),
@@ -193,6 +193,7 @@ describe('SharesService preview and scope', () => {
       {
         actorRole: 'admin',
         actorUserId: 'user_main',
+        internalSystemAccess: true,
         auditMetadata: expect.objectContaining({
           actorUserId: 'user_main',
           identityType: 'ica',

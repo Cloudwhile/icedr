@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from '../../common/security/permission-policy';
 import type { FileNodeResponse } from '../files/file-nodes.dto';
 import type {
   CreateShareDto,
@@ -40,8 +41,11 @@ export type ResolvedShareCreateScope = {
 };
 
 export type ShareCreatorAccess = {
+  actorDisplayName?: string;
   actorRole?: string;
   actorUserId?: string;
+  internalSystemAccess?: boolean;
+  workspaceRoles?: Record<string, WorkspaceRole>;
 };
 
 export type ResolvedShareContentNode = {
