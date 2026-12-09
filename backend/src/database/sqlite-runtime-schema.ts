@@ -133,6 +133,7 @@ export async function ensureSqliteRuntimeSchema(client: SqliteRawClient) {
   await ensureSqliteStorageMigrationSchema(client);
   await ensureSqliteFileNodeParentIntegrity(client);
   await ensureSqliteFileTagsSchema(client);
+  await ensureSqliteWorkspaceMembersSchema(client);
   await ensureSqliteColumn(
     client,
     'upload_sessions',
@@ -433,6 +434,9 @@ export async function ensureSqliteStoragePoliciesSchema(
   await client.$executeRawUnsafe(
     'CREATE INDEX IF NOT EXISTS "upload_sessions_storage_policy_id_idx" ON "upload_sessions"("storage_policy_id")',
   );
+  await client.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "upload_sessions_policy_status_expires_idx" ON "upload_sessions"("storage_policy_id", "status", "expires_at")',
+  );
 
   await client.$executeRawUnsafe(
     `INSERT OR IGNORE INTO "storage_policies" (
@@ -683,6 +687,66 @@ export async function ensureSqliteFileTagsSchema(client: SqliteRawClient) {
   ];
   for (const statement of statements) {
     await client.$executeRawUnsafe(statement);
+  }
+}
+
+export async function ensureSqliteWorkspaceMembersSchema(
+  client: SqliteRawClient,
+) {
+  const statements = [
+    'CREATE TABLE IF NOT EXISTS "workspace_members" ("workspace_id" TEXT NOT NULL, "user_id" TEXT NOT NULL, "role" TEXT NOT NULL DEFAULT \'contributor\', "created_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "updated_at" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY ("workspace_id", "user_id"), CONSTRAINT "workspace_members_workspace_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "workspaces" ("id") ON DELETE CASCADE ON UPDATE CASCADE, CONSTRAINT "workspace_members_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE CASCADE)',
+    'CREATE INDEX IF NOT EXISTS "workspace_members_user_id_idx" ON "workspace_members"("user_id")',
+    'CREATE INDEX IF NOT EXISTS "workspace_members_workspace_role_idx" ON "workspace_members"("workspace_id", "role")',
+  ];
+  for (const statement of statements) {
+    await client.$executeRawUnsafe(statement);
+  }
+
+  await client.$executeRawUnsafe(
+    `UPDATE "users" SET "role" = 'user' WHERE "role" = 'member'`,
+  );
+  await client.$executeRawUnsafe(
+    `UPDATE "users"
+     SET "role" = 'owner'
+     WHERE "id" = (
+       SELECT "id" FROM "users"
+       WHERE "role" = 'admin'
+       ORDER BY "created_at" ASC, "id" ASC
+       LIMIT 1
+     )
+     AND NOT EXISTS (SELECT 1 FROM "users" WHERE "role" = 'owner')`,
+  );
+  await client.$executeRawUnsafe(
+    `INSERT OR IGNORE INTO "workspace_members" ("workspace_id", "user_id", "role", "created_at", "updated_at")
+     SELECT
+       'workspace-default',
+       "u"."id",
+       CASE
+         WHEN "u"."role" IN ('owner', 'admin') THEN 'manager'
+         ELSE 'contributor'
+       END,
+       "u"."created_at",
+       CURRENT_TIMESTAMP
+     FROM "users" AS "u"
+     WHERE EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = 'workspace-default')`,
+  );
+
+  const workspaceColumns = await client.$queryRawUnsafe<unknown>(
+    'PRAGMA table_info("workspaces")',
+  );
+  const rootNodeNullable =
+    Array.isArray(workspaceColumns) &&
+    workspaceColumns.some((column) => {
+      if (!column || typeof column !== 'object') return false;
+      const record = column as Record<string, unknown>;
+      return (
+        record.name === 'root_node_id' && Number(record.notnull ?? 1) === 0
+      );
+    });
+  if (rootNodeNullable) {
+    await client.$executeRawUnsafe(
+      `UPDATE "workspaces" SET "root_node_id" = NULL WHERE "root_node_id" = 'node-root'`,
+    );
   }
 }
 

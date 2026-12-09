@@ -80,6 +80,7 @@ const copyModels = [
   'authOAuthExchangeCode',
   'setting',
   'workspace',
+  'workspaceMember',
   'filePolicySetting',
   'workspaceShareSetting',
   'storageSetting',
@@ -243,6 +244,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   get workspace(): PrismaClient['workspace'] {
     return this.activeClient.workspace as PrismaClient['workspace'];
+  }
+
+  get workspaceMember(): PrismaClient['workspaceMember'] {
+    return this.activeClient.workspaceMember as PrismaClient['workspaceMember'];
   }
 
   get filePolicySetting(): PrismaClient['filePolicySetting'] {

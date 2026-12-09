@@ -24,7 +24,7 @@ model User {
   id                     String    @id
   email                  String    @unique
   displayName            String    @map("display_name")
-  role                   String    @default("member")
+  role                   String    @default("user")
   storageQuotaBytes      BigInt?   @map("storage_quota_bytes")
   emailVerifiedAt        DateTime? @map("email_verified_at") @db.Timestamptz
   legalConsentVersion    String?   @map("legal_consent_version")
@@ -41,8 +41,9 @@ model User {
   stepUpTokens        AuthStepUpToken[]
   recoveryCodes       AuthRecoveryCode[]
   oauthStates         AuthOAuthState[]
-  oauthExchangeCodes  AuthOAuthExchangeCode[]
-  ownedFileNodes      FileNode[]
+  oauthExchangeCodes   AuthOAuthExchangeCode[]
+  ownedFileNodes       FileNode[]
+  workspaceMemberships WorkspaceMember[]
 
   @@map("users")
 }
@@ -251,16 +252,17 @@ model SetupOperation {
 }
 
 model Workspace {
-  id          String   @id
-  name        String
-  rootNodeId  String   @map("root_node_id")
-  memberCount Int      @default(1) @map("member_count")
-  quotaBytes  BigInt?  @map("quota_bytes")
-  defaultUserQuotaBytes BigInt? @map("default_user_quota_bytes")
-  storagePolicyId String? @map("storage_policy_id")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  id                    String   @id
+  name                  String
+  rootNodeId            String?  @map("root_node_id")
+  memberCount           Int      @default(0) @map("member_count")
+  quotaBytes            BigInt?  @map("quota_bytes")
+  defaultUserQuotaBytes BigInt?  @map("default_user_quota_bytes")
+  storagePolicyId       String?  @map("storage_policy_id")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
+  members        WorkspaceMember[]
   shareSetting   WorkspaceShareSetting?
   fileNodes      FileNode[]
   fileTags       FileTag[]
@@ -270,6 +272,22 @@ model Workspace {
 
   @@index([storagePolicyId], map: "workspaces_storage_policy_id_idx")
   @@map("workspaces")
+}
+
+model WorkspaceMember {
+  workspaceId String   @map("workspace_id")
+  userId      String   @map("user_id")
+  role        String   @default("contributor")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId], map: "workspace_members_user_id_idx")
+  @@index([workspaceId, role], map: "workspace_members_workspace_role_idx")
+  @@map("workspace_members")
 }
 
 model FilePolicySetting {
@@ -491,6 +509,7 @@ model UploadSession {
   @@index([completionStartedAt], map: "upload_sessions_completion_started_at_idx")
   @@index([objectKey], map: "upload_sessions_object_key_idx")
   @@index([storagePolicyId], map: "upload_sessions_storage_policy_id_idx")
+  @@index([storagePolicyId, status, expiresAt], map: "upload_sessions_policy_status_expires_idx")
   @@map("upload_sessions")
 }
 
