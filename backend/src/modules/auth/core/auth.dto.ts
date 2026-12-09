@@ -8,6 +8,11 @@ import {
   Matches,
 } from 'class-validator';
 
+import type {
+  PlatformRole,
+  WorkspaceRole,
+} from '../../../common/security/permission-policy';
+
 export type AuthLocale = 'en' | 'zh';
 
 export const CURRENT_LEGAL_CONSENT_VERSION = '2026-04-01';
@@ -32,7 +37,8 @@ export type AuthUserResponse = {
   id: string;
   email: string;
   displayName: string;
-  role: 'admin' | 'member' | 'owner';
+  role: PlatformRole | 'member';
+  workspaceRoles?: Record<string, WorkspaceRole>;
   avatarUrl: string | null;
   locale: string | null;
   theme: string | null;

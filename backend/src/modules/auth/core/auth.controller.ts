@@ -63,13 +63,17 @@ export class AuthController {
   async updateSettings(
     @Body() dto: UpdateAuthSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Req() request?: Request,
   ) {
     if (this.adminGuard) {
-      await this.adminGuard.requirePermission(
+      const session = await this.adminGuard.requirePermission(
         authorization,
         'settings',
         'manage',
       );
+      if (typeof this.adminGuard.requireStepUp === 'function') {
+        await this.adminGuard.requireStepUp(session, request, 'admin-security');
+      }
     }
     return this.authService.updateSettings(dto, authorization);
   }
@@ -80,11 +84,13 @@ export class AuthController {
   }
 
   @Post('login')
+  @HttpCode(200)
   login(@Body() dto: LoginDto, @Req() request: Request) {
     return this.authService.login(dto, request);
   }
 
   @Post('logout')
+  @HttpCode(200)
   logout(@Headers('authorization') authorization?: string) {
     return this.authService.logout(authorization);
   }
@@ -141,6 +147,7 @@ export class AuthController {
   }
 
   @Post('password-reset/request')
+  @HttpCode(200)
   requestPasswordReset(
     @Body() dto: PasswordResetRequestDto,
     @Req() request: Request,
@@ -149,6 +156,7 @@ export class AuthController {
   }
 
   @Post('password-reset/verify')
+  @HttpCode(200)
   verifyPasswordReset(
     @Body() dto: PasswordResetVerifyDto,
     @Req() request: Request,
@@ -157,6 +165,7 @@ export class AuthController {
   }
 
   @Post('password-reset/confirm')
+  @HttpCode(200)
   confirmPasswordReset(
     @Body() dto: PasswordResetConfirmDto,
     @Req() request: Request,
@@ -286,16 +295,20 @@ export class AuthController {
   @HttpCode(200)
   async startOAuthStepUp(
     @Query('providerId') providerId?: string,
+    @Query('purpose') purpose?: 'manage-authenticators' | 'admin-security',
     @Headers('authorization') authorization?: string,
     @Headers('x-oauth-flow') flowToken?: string,
     @Req() request?: Request,
     @Res({ passthrough: true }) response?: Response,
   ) {
+    const resolvedPurpose =
+      purpose === 'admin-security' ? 'admin-security' : 'manage-authenticators';
     const result = await this.authService.startOAuthStepUp(
       providerId,
       authorization,
       flowToken,
       request,
+      resolvedPurpose,
     );
     if (response && flowToken) {
       setOAuthCookie(response, OAUTH_FLOW_COOKIE, flowToken, 600, request);
@@ -317,7 +330,7 @@ export class AuthController {
       clearOAuthCookie(response, OAUTH_FLOW_COOKIE, request);
     }
     return this.authService.exchangeOAuthStepUpCode(
-      { code },
+      { code, purpose: dto.purpose },
       authorization,
       request,
     );

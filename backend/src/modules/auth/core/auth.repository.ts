@@ -15,6 +15,14 @@ import {
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
 import { retryPrismaSerializableTransaction } from '../../../common/database/serializable-transaction-retry';
+import {
+  isPlatformAdminRole,
+  normalizePlatformRole,
+  normalizeWorkspaceRole,
+  type PermissionRole,
+  type WorkspaceRole,
+} from '../../../common/security/permission-policy';
+import type { PasskeyStepUpPurpose } from './passkey.repository';
 import { AuthSettings, AuthUserResponse } from './auth.dto';
 import type {
   OAuthEmailSource,
@@ -299,13 +307,19 @@ export class AuthRepository implements OnModuleInit {
     email: string;
     displayName: string;
     passwordHash: string;
-    role?: 'admin' | 'member';
+    role?: PermissionRole;
     emailVerifiedAt?: Date | null;
     legalConsentVersion?: string | null;
     legalConsentAcceptedAt?: Date | null;
   }): Promise<StoredAuthUser> {
     const id = `user_${randomBytes(12).toString('base64url')}`;
     const now = new Date();
+    const normalizedRole = normalizePlatformRole(input.role);
+    const defaultWorkspaceRole: WorkspaceRole = isPlatformAdminRole(
+      normalizedRole,
+    )
+      ? 'manager'
+      : 'contributor';
     let user;
     try {
       user = await this.prisma.$transaction(async (tx) => {
@@ -314,7 +328,7 @@ export class AuthRepository implements OnModuleInit {
             id,
             email: input.email,
             displayName: input.displayName,
-            role: input.role ?? 'member',
+            role: normalizedRole,
             emailVerifiedAt: input.emailVerifiedAt ?? null,
             legalConsentVersion: input.legalConsentVersion ?? null,
             legalConsentAcceptedAt: input.legalConsentAcceptedAt ?? null,
@@ -340,6 +354,12 @@ export class AuthRepository implements OnModuleInit {
             updatedAt: now,
           },
         });
+        await this.enrollDefaultWorkspaceMember(
+          tx,
+          id,
+          defaultWorkspaceRole,
+          now,
+        );
         return tx.user.findUnique({
           where: { id },
           include: { meta: true },
@@ -352,26 +372,43 @@ export class AuthRepository implements OnModuleInit {
       throw error;
     }
     if (!user) throw new Error('Created user is unavailable');
-    return this.mapper.mapPrismaUserWithPassword(user, input.passwordHash);
+    const mapped = this.mapper.mapPrismaUserWithPassword(
+      user,
+      input.passwordHash,
+    );
+    return {
+      ...mapped,
+      workspaceRoles: await this.listUserWorkspaceRoles(mapped.id),
+    };
   }
 
   async createOrPromoteLocalUser(input: {
     email: string;
     displayName: string;
     passwordHash: string;
-    role: 'admin' | 'member';
+    role: PermissionRole;
   }): Promise<StoredAuthUser> {
     const existing = await this.findUserByEmail(input.email);
     if (!existing) return this.createUser(input);
 
+    const normalizedRole = normalizePlatformRole(input.role);
     await this.prisma.user.update({
       where: { id: existing.id },
       data: {
         displayName: input.displayName,
-        role: input.role,
+        role: normalizedRole,
         updatedAt: new Date(),
       },
     });
+    if (isPlatformAdminRole(normalizedRole)) {
+      await this.enrollDefaultWorkspaceMember(
+        this.prisma,
+        existing.id,
+        'manager',
+        new Date(),
+        true,
+      );
+    }
     await this.updateUserPassword(existing.id, input.passwordHash);
     const updated = await this.findUserByEmail(input.email);
     if (!updated) return this.createUser(input);
@@ -382,17 +419,18 @@ export class AuthRepository implements OnModuleInit {
     userId: string;
     email: string;
     displayName: string;
-    role: 'admin' | 'member';
+    role: PermissionRole;
     emailVerifiedAt?: Date | null;
     legalConsentVersion?: string | null;
     legalConsentAcceptedAt?: Date | null;
   }): Promise<StoredAuthUser> {
     const now = new Date();
+    const normalizedRole = normalizePlatformRole(input.role);
     await this.prisma.user.update({
       where: { id: input.userId },
       data: {
         displayName: input.displayName,
-        role: input.role,
+        role: normalizedRole,
         ...(input.emailVerifiedAt !== undefined
           ? { emailVerifiedAt: input.emailVerifiedAt }
           : {}),
@@ -405,6 +443,15 @@ export class AuthRepository implements OnModuleInit {
         updatedAt: now,
       },
     });
+    if (isPlatformAdminRole(normalizedRole)) {
+      await this.enrollDefaultWorkspaceMember(
+        this.prisma,
+        input.userId,
+        'manager',
+        now,
+        true,
+      );
+    }
     const updated = await this.findUserByEmail(input.email);
     if (!updated) {
       throw new Error('Promoted local user is unavailable');
@@ -428,7 +475,12 @@ export class AuthRepository implements OnModuleInit {
       `,
       [userId],
     );
-    return result.rows[0] ? this.mapper.mapUserRow(result.rows[0]) : null;
+    if (!result.rows[0]) return null;
+    const mapped = this.mapper.mapUserRow(result.rows[0]);
+    const workspaceRoles = await this.listUserWorkspaceRoles(mapped.id);
+    return Object.keys(workspaceRoles).length > 0
+      ? { ...mapped, workspaceRoles }
+      : mapped;
   }
 
   async getAuthenticationMethodStatus(userId: string) {
@@ -639,7 +691,7 @@ export class AuthRepository implements OnModuleInit {
             id,
             email: input.email,
             displayName: input.displayName,
-            role: 'member',
+            role: 'user',
             emailVerifiedAt: markVerified ? now : null,
             createdAt: now,
             updatedAt: now,
@@ -665,6 +717,12 @@ export class AuthRepository implements OnModuleInit {
             updatedAt: now,
           },
         });
+        await this.enrollDefaultWorkspaceMember(
+          tx,
+          createdUser.id,
+          'contributor',
+          now,
+        );
         return tx.user.findUnique({
           where: { id: createdUser.id },
           include: { meta: true },
@@ -677,8 +735,10 @@ export class AuthRepository implements OnModuleInit {
       throw error;
     }
     if (!user) throw new Error('OAuth user is unavailable');
+    const workspaceRoles = await this.listUserWorkspaceRoles(user.id);
     return {
       ...this.mapper.mapPrismaUser(user),
+      ...(Object.keys(workspaceRoles).length > 0 ? { workspaceRoles } : {}),
       emailSource: input.emailSource,
     };
   }
@@ -731,17 +791,163 @@ export class AuthRepository implements OnModuleInit {
       `,
       [tokenHash],
     );
-    return result.rows[0] ? this.mapper.mapSessionRow(result.rows[0]) : null;
+    if (!result.rows[0]) return null;
+    const session = this.mapper.mapSessionRow(result.rows[0]);
+    const workspaceRoles = await this.listUserWorkspaceRoles(session.user.id);
+    return Object.keys(workspaceRoles).length > 0
+      ? {
+          ...session,
+          user: { ...session.user, workspaceRoles },
+        }
+      : session;
+  }
+
+  async findValidStepUpToken(
+    tokenHash: string,
+    userId: string,
+    sessionTokenHash: string,
+    purpose: PasskeyStepUpPurpose,
+  ) {
+    if (typeof this.prisma.authStepUpToken?.findFirst !== 'function') {
+      return null;
+    }
+    return this.prisma.authStepUpToken.findFirst({
+      where: {
+        tokenHash,
+        userId,
+        sessionTokenHash,
+        purpose,
+        expiresAt: { gt: new Date() },
+        usedAt: null,
+      },
+    });
+  }
+
+  async findWorkspaceMemberRole(
+    workspaceId: string,
+    userId: string,
+  ): Promise<WorkspaceRole | null> {
+    if (typeof this.prisma.workspaceMember?.findUnique !== 'function') {
+      return null;
+    }
+    const row = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId,
+        },
+      },
+      select: { role: true },
+    });
+    return normalizeWorkspaceRole(row?.role);
+  }
+
+  async listUserWorkspaceRoles(
+    userId: string,
+  ): Promise<Record<string, WorkspaceRole>> {
+    if (typeof this.prisma.workspaceMember?.findMany !== 'function') {
+      return {};
+    }
+    const rows = await this.prisma.workspaceMember.findMany({
+      where: { userId },
+      select: { workspaceId: true, role: true },
+    });
+    const result: Record<string, WorkspaceRole> = {};
+    for (const row of rows) {
+      const role = normalizeWorkspaceRole(row.role);
+      if (role) result[row.workspaceId] = role;
+    }
+    return result;
   }
 
   async deleteSessionByTokenHash(tokenHash: string) {
     await this.query('delete from auth_sessions where token_hash = $1', [
       tokenHash,
     ]);
+    if (typeof this.prisma.authStepUpToken?.deleteMany === 'function') {
+      await this.prisma.authStepUpToken
+        .deleteMany({ where: { sessionTokenHash: tokenHash } })
+        .catch(() => undefined);
+    }
   }
 
   async deleteSessionsForUser(userId: string) {
     await this.query('delete from auth_sessions where user_id = $1', [userId]);
+    if (typeof this.prisma.authStepUpToken?.deleteMany === 'function') {
+      await this.prisma.authStepUpToken
+        .deleteMany({ where: { userId } })
+        .catch(() => undefined);
+    }
+    await this.revokeEphemeralUserAccessArtifacts(userId);
+  }
+
+  async revokeEphemeralUserAccessArtifacts(userId: string) {
+    const now = new Date();
+    if (typeof this.prisma.fileDownloadIntent?.updateMany === 'function') {
+      await this.prisma.fileDownloadIntent
+        .updateMany({
+          where: {
+            actorUserId: userId,
+            consumedAt: null,
+            expiresAt: { gt: now },
+          },
+          data: {
+            expiresAt: now,
+            updatedAt: now,
+          },
+        })
+        .catch(() => undefined);
+    }
+    if (typeof this.prisma.previewArtifact?.updateMany === 'function') {
+      await this.prisma.previewArtifact
+        .updateMany({
+          where: {
+            actorUserId: userId,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+          data: {
+            expiresAt: now,
+            updatedAt: now,
+          },
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  private async enrollDefaultWorkspaceMember(
+    client: Pick<Prisma.TransactionClient, 'workspace' | 'workspaceMember'>,
+    userId: string,
+    role: WorkspaceRole,
+    now: Date,
+    upgradeExisting = false,
+  ) {
+    if (
+      typeof client.workspace?.findUnique !== 'function' ||
+      typeof client.workspaceMember?.upsert !== 'function'
+    ) {
+      return;
+    }
+    const defaultWorkspace = await client.workspace.findUnique({
+      where: { id: 'workspace-default' },
+      select: { id: true },
+    });
+    if (!defaultWorkspace) return;
+    await client.workspaceMember.upsert({
+      where: {
+        workspaceId_userId: {
+          workspaceId: 'workspace-default',
+          userId,
+        },
+      },
+      update: upgradeExisting ? { role, updatedAt: now } : {},
+      create: {
+        workspaceId: 'workspace-default',
+        userId,
+        role,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
   }
 
   async recordLegalConsent(
@@ -1176,7 +1382,9 @@ export class AuthRepository implements OnModuleInit {
     sessionTokenHash: string;
     stepUpTokenHash: string;
     stepUpExpiresAt: string;
+    purpose?: PasskeyStepUpPurpose;
   }) {
+    const expectedPurpose = input.purpose ?? 'manage-authenticators';
     return this.prisma.$transaction(async (tx) => {
       const code = await tx.authOAuthExchangeCode.findUnique({
         where: { codeHash: input.codeHash },
@@ -1186,7 +1394,7 @@ export class AuthRepository implements OnModuleInit {
         code.flow !== 'step-up' ||
         code.userId !== input.userId ||
         code.sessionTokenHash !== input.sessionTokenHash ||
-        code.purpose !== 'manage-authenticators' ||
+        code.purpose !== expectedPurpose ||
         code.usedAt ||
         code.expiresAt.getTime() <= Date.now()
       ) {
@@ -1203,7 +1411,7 @@ export class AuthRepository implements OnModuleInit {
           userId: input.userId,
           sessionTokenHash: input.sessionTokenHash,
           method: 'oauth',
-          purpose: 'manage-authenticators',
+          purpose: expectedPurpose,
           expiresAt: new Date(input.stepUpExpiresAt),
         },
       });
@@ -1229,7 +1437,7 @@ export class AuthRepository implements OnModuleInit {
             id,
             email,
             display_name,
-            'member',
+            'user',
             created_at,
             updated_at
           from auth_users

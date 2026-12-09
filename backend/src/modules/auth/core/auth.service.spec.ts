@@ -50,7 +50,7 @@ function createUserResponse(locale: string | null = null) {
     id: 'user_1',
     email: 'user@example.com',
     displayName: 'User',
-    role: 'member' as const,
+    role: 'user' as const,
     avatarUrl: null,
     locale,
     theme: null,

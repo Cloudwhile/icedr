@@ -24,6 +24,12 @@ import {
   type MailAuthMethod,
 } from '../../admin/mail/mail-templates';
 import { BootstrapStateService } from '../../admin/setup/bootstrap-state.service';
+import { extractStrictBearerToken } from '../../../common/security/bearer-token';
+import {
+  isPlatformAdminRole,
+  normalizePlatformRole,
+} from '../../../common/security/permission-policy';
+import type { PasskeyStepUpPurpose } from './passkey.repository';
 import {
   AUTH_UNAUTHORIZED_CODES,
   createAuthUnauthorizedError,
@@ -227,7 +233,7 @@ export class AuthService {
       email,
       displayName,
       passwordHash: await this.hashPassword(dto.password),
-      role: 'member',
+      role: 'user',
       emailVerifiedAt: null,
       legalConsentVersion: consentVersion,
       legalConsentAcceptedAt: now,
@@ -262,7 +268,7 @@ export class AuthService {
           email,
           displayName,
           passwordHash: await this.hashPassword(dto.password),
-          role: 'admin',
+          role: 'owner',
           emailVerifiedAt: now,
           legalConsentVersion: CURRENT_LEGAL_CONSENT_VERSION,
           legalConsentAcceptedAt: now,
@@ -358,16 +364,28 @@ export class AuthService {
     if (token) {
       const tokenHash = this.hashToken(token);
       let sessionEmail: string | null = null;
+      let sessionUserId: string | null = null;
       if (typeof this.authRepository.findSessionByTokenHash === 'function') {
         try {
           const existing =
             await this.authRepository.findSessionByTokenHash(tokenHash);
           sessionEmail = existing?.user.email ?? null;
+          sessionUserId = existing?.user.id ?? null;
         } catch {
           sessionEmail = null;
+          sessionUserId = null;
         }
       }
       await this.authRepository.deleteSessionByTokenHash(tokenHash);
+      if (
+        sessionUserId &&
+        typeof this.authRepository.revokeEphemeralUserAccessArtifacts ===
+          'function'
+      ) {
+        await this.authRepository
+          .revokeEphemeralUserAccessArtifacts(sessionUserId)
+          .catch(() => undefined);
+      }
       if (
         sessionEmail &&
         typeof this.authRepository.revokeShareAccessSessionsForEmail ===
@@ -732,6 +750,7 @@ export class AuthService {
     authorization?: string,
     flowToken?: string,
     request?: Request,
+    purpose: PasskeyStepUpPurpose = 'manage-authenticators',
   ): Promise<OAuthStartResponse> {
     const session = await this.requireSession(authorization);
     await this.assertAuthRateLimit({
@@ -768,7 +787,7 @@ export class AuthService {
       userId: session.user.id,
       sessionTokenHash: session.tokenHash,
       browserFlowHash,
-      purpose: 'manage-authenticators',
+      purpose,
     });
   }
 
@@ -898,7 +917,7 @@ export class AuthService {
             'An account already exists for this email and automatic linking is not allowed',
           );
         }
-        if (existingUser.role !== 'member') {
+        if (isPlatformAdminRole(existingUser.role)) {
           throw new ConflictException(
             'Administrator accounts cannot be linked automatically by email',
           );
@@ -974,6 +993,7 @@ export class AuthService {
         message: 'OAuth reauthentication failed',
       });
     }
+    const purpose = dto.purpose ?? 'manage-authenticators';
     const token = this.createToken('stepup');
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
     const consumed = await this.authRepository.consumeOAuthStepUpExchangeCode({
@@ -982,6 +1002,7 @@ export class AuthService {
       sessionTokenHash: session.tokenHash,
       stepUpTokenHash: this.hashToken(token),
       stepUpExpiresAt: expiresAt,
+      ...(purpose !== 'manage-authenticators' ? { purpose } : {}),
     });
     if (!consumed) {
       await this.authAuditService.record(
@@ -1004,7 +1025,7 @@ export class AuthService {
       session.user,
       { method: 'oauth', request },
     );
-    return { token, expiresAt, method: 'oauth' as const };
+    return { token, expiresAt, method: 'oauth' as const, purpose };
   }
 
   async completeFrontendOAuthCallback(
@@ -1181,7 +1202,7 @@ export class AuthService {
       userId: existing.id,
       email: existing.email,
       displayName,
-      role: 'admin',
+      role: 'owner',
       emailVerifiedAt: existing.emailVerifiedAt
         ? new Date(existing.emailVerifiedAt)
         : now,
@@ -1593,7 +1614,8 @@ export class AuthService {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
-      role: user.role ?? 'member',
+      role: normalizePlatformRole(user.role),
+      ...(user.workspaceRoles ? { workspaceRoles: user.workspaceRoles } : {}),
       avatarUrl: user.avatarUrl,
       locale: user.locale,
       theme: user.theme,
@@ -1631,10 +1653,7 @@ export class AuthService {
   }
 
   private extractBearerToken(authorization?: string) {
-    if (!authorization) return null;
-    const [type, token] = authorization.split(/\s+/, 2);
-    if (type?.toLowerCase() !== 'bearer' || !token) return null;
-    return token;
+    return extractStrictBearerToken(authorization);
   }
 
   private createToken(prefix: string) {

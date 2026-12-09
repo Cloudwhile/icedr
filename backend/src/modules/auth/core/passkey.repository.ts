@@ -15,7 +15,7 @@ export type PasskeyChallengeFlow =
   | 'passkey-authentication'
   | 'passkey-step-up';
 
-export type PasskeyStepUpPurpose = 'manage-authenticators';
+export type PasskeyStepUpPurpose = 'manage-authenticators' | 'admin-security';
 export type PasskeyStepUpMethod = 'password' | 'passkey' | 'oauth' | 'recovery';
 
 const challengeLeaseMs = 30_000;
@@ -519,6 +519,7 @@ export class PasskeyRepository {
     tokenHash: string;
     sessionTokenHash: string;
     expiresAt: string;
+    purpose?: PasskeyStepUpPurpose;
   }) {
     return this.prisma.$transaction(async (tx) => {
       const consumed = await tx.authRecoveryCode.updateMany({
@@ -532,7 +533,7 @@ export class PasskeyRepository {
           userId: input.userId,
           sessionTokenHash: input.sessionTokenHash,
           method: 'recovery',
-          purpose: 'manage-authenticators',
+          purpose: input.purpose ?? 'manage-authenticators',
           expiresAt: new Date(input.expiresAt),
         },
       });

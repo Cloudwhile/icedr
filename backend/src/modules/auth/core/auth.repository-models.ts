@@ -1,3 +1,4 @@
+import type { PlatformRole } from '../../../common/security/permission-policy';
 import type { Prisma } from '../../../generated/prisma/client';
 import type { AuthUserResponse } from './auth.dto';
 import type {
@@ -19,7 +20,7 @@ export type UserRow = {
   id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member' | 'owner';
+  role: PlatformRole | 'member';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;
@@ -42,7 +43,7 @@ export type AuthSessionRow = {
   user_id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member' | 'owner';
+  role: PlatformRole | 'member';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;
@@ -62,7 +63,7 @@ export type PasswordResetRow = {
   user_id: string;
   email: string;
   display_name: string;
-  role: 'admin' | 'member' | 'owner';
+  role: PlatformRole | 'member';
   avatar_url: string | null;
   locale: string | null;
   theme: string | null;

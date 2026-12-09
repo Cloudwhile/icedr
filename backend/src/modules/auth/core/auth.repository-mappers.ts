@@ -1,3 +1,4 @@
+import { normalizePlatformRole } from '../../../common/security/permission-policy';
 import type { Prisma } from '../../../generated/prisma/client';
 import type { AuthSettings, AuthUserResponse } from './auth.dto';
 import type {
@@ -45,7 +46,7 @@ export class AuthRepositoryMapper {
       id: row.id,
       email: row.email,
       displayName: row.display_name,
-      role: row.role ?? 'member',
+      role: normalizePlatformRole(row.role),
       avatarUrl: row.avatar_url,
       locale: row.locale,
       theme: row.theme,
@@ -69,7 +70,7 @@ export class AuthRepositoryMapper {
       id: row.id,
       email: row.email,
       displayName: row.displayName,
-      role: (row.role as 'admin' | 'member' | 'owner') ?? 'member',
+      role: normalizePlatformRole(row.role),
       avatarUrl: row.meta?.avatarUrl ?? null,
       locale: row.meta?.locale ?? null,
       theme: row.meta?.theme ?? null,
@@ -130,7 +131,7 @@ export class AuthRepositoryMapper {
       id: row.user_id,
       email: row.email,
       displayName: row.display_name,
-      role: row.role ?? 'member',
+      role: normalizePlatformRole(row.role),
       avatarUrl: row.avatar_url,
       locale: row.locale,
       theme: row.theme,

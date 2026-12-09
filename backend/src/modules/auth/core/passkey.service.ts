@@ -318,7 +318,12 @@ export class PasskeyService {
       );
       throw this.reauthenticationFailed();
     }
-    return this.issueStepUpToken(session, 'password', request);
+    return this.issueStepUpToken(
+      session,
+      'password',
+      request,
+      dto.purpose ?? 'manage-authenticators',
+    );
   }
 
   async createPasskeyStepUpOptions(
@@ -469,6 +474,7 @@ export class PasskeyService {
       );
     }
 
+    const purpose = dto.purpose ?? 'manage-authenticators';
     const responseToken = this.createStepUpToken();
     try {
       await this.passkeyRepository.completeStepUpAuthentication({
@@ -481,7 +487,7 @@ export class PasskeyService {
         userId: session.user.id,
         tokenHash: this.passkeyRepository.hashOpaqueToken(responseToken.token),
         sessionTokenHash: session.tokenHash,
-        purpose: 'manage-authenticators',
+        purpose,
         expiresAt: responseToken.expiresAt,
         lastUsedIpHash: this.requestIpHash(request),
         lastUsedUserAgent: this.requestUserAgent(request),
@@ -497,7 +503,7 @@ export class PasskeyService {
       session.user,
       { method: 'passkey', request },
     );
-    return { ...responseToken, method: 'passkey' as const };
+    return { ...responseToken, method: 'passkey' as const, purpose };
   }
 
   async reauthenticateWithRecoveryCode(
@@ -518,6 +524,7 @@ export class PasskeyService {
       limit: 5,
       windowSeconds: 300,
     });
+    const purpose = dto.purpose ?? 'manage-authenticators';
     const responseToken = this.createStepUpToken();
     const consumed = await this.passkeyRepository.consumeRecoveryCodeForStepUp({
       codeHash: this.hashRecoveryCode(dto.code),
@@ -525,6 +532,7 @@ export class PasskeyService {
       tokenHash: this.passkeyRepository.hashOpaqueToken(responseToken.token),
       sessionTokenHash: session.tokenHash,
       expiresAt: responseToken.expiresAt,
+      ...(purpose !== 'manage-authenticators' ? { purpose } : {}),
     });
     if (!consumed) {
       await this.auditService.record(
@@ -554,7 +562,7 @@ export class PasskeyService {
       authMethod: 'recovery',
       request,
     });
-    return { ...responseToken, method: 'recovery' as const };
+    return { ...responseToken, method: 'recovery' as const, purpose };
   }
 
   async generateRecoveryCodes(
@@ -959,6 +967,9 @@ export class PasskeyService {
     },
     method: 'password' | 'oauth' | 'recovery',
     request?: Request,
+    purpose:
+      | 'manage-authenticators'
+      | 'admin-security' = 'manage-authenticators',
   ) {
     const response = this.createStepUpToken();
     await this.passkeyRepository.createStepUpToken({
@@ -966,7 +977,7 @@ export class PasskeyService {
       userId: session.user.id,
       sessionTokenHash: session.tokenHash,
       method,
-      purpose: 'manage-authenticators',
+      purpose,
       expiresAt: response.expiresAt,
     });
     await this.auditService.recordSuccess(
@@ -977,7 +988,7 @@ export class PasskeyService {
         request,
       },
     );
-    return { ...response, method };
+    return { ...response, method, purpose };
   }
 
   private createStepUpToken() {

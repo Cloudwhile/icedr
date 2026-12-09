@@ -178,7 +178,7 @@ describe('AuthService setup preflight', () => {
     ).resolves.toMatchObject({
       user: {
         id: localUser.id,
-        role: 'admin',
+        role: 'owner',
       },
     });
 
@@ -186,7 +186,7 @@ describe('AuthService setup preflight', () => {
       userId: localUser.id,
       email: localUser.email,
       displayName: adminDto.displayName,
-      role: 'admin',
+      role: 'owner',
       emailVerifiedAt: expect.any(Date) as unknown,
       legalConsentVersion: '2026-04-01',
       legalConsentAcceptedAt: expect.any(Date) as unknown,
@@ -199,7 +199,7 @@ function createContext() {
   const promotedUser = {
     ...localUser,
     displayName: adminDto.displayName,
-    role: 'admin' as const,
+    role: 'owner' as const,
   };
   const repository = {
     createSession: jest.fn(() => Promise.resolve()),

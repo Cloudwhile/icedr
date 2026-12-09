@@ -14,15 +14,21 @@ describe('AdminGuardService', () => {
   function createRepository(session: unknown) {
     const deleteSessionByTokenHash = jest.fn(() => Promise.resolve());
     const findSessionByTokenHash = jest.fn(() => Promise.resolve(session));
+    const findValidStepUpToken = jest.fn(() => Promise.resolve(null));
+    const findWorkspaceMemberRole = jest.fn(() => Promise.resolve(null));
     const getAuthenticationMethodStatus = jest.fn(() =>
       Promise.resolve({ compliant: true }),
     );
     return {
       deleteSessionByTokenHash,
       findSessionByTokenHash,
+      findValidStepUpToken,
+      findWorkspaceMemberRole,
       repository: {
         deleteSessionByTokenHash,
         findSessionByTokenHash,
+        findValidStepUpToken,
+        findWorkspaceMemberRole,
         getAuthenticationMethodStatus,
       } as unknown as AuthRepository,
     };
@@ -169,5 +175,95 @@ describe('AdminGuardService', () => {
       guard.requirePermission(`Bearer ${token}`, 'settings', 'manage'),
     ).rejects.toMatchObject({ response: { code: 'SETUP_REQUIRED' } });
     expect(findSessionByTokenHash).not.toHaveBeenCalled();
+  });
+
+  it('enforces strict RFC 6750 Bearer token syntax', async () => {
+    const { findSessionByTokenHash, repository } = createRepository(
+      createSession('admin'),
+    );
+    const guard = createGuard(repository);
+
+    for (const invalidHeader of [
+      'Basic dXNlcjpwYXNz',
+      'Bearer token with spaces',
+      'Bearer ',
+      'Bearer tok;injection',
+    ]) {
+      await expect(guard.requireSession(invalidHeader)).rejects.toMatchObject({
+        response: { code: 'AUTH_SESSION_REQUIRED' },
+        status: 401,
+      });
+    }
+    expect(findSessionByTokenHash).not.toHaveBeenCalled();
+  });
+
+  it('requires a valid session-bound admin-security step-up token for Sudo Mode', async () => {
+    const session = createSession('admin');
+    const { findValidStepUpToken, repository } = createRepository(session);
+    const guard = createGuard(repository);
+
+    await expect(
+      guard.requireStepUp(session as never, undefined, 'admin-security'),
+    ).rejects.toMatchObject({
+      response: { code: 'AUTH_REAUTH_REQUIRED', purpose: 'admin-security' },
+      status: 403,
+    });
+
+    const stepUpRaw = 'stepup_valid_token';
+    const expectedHash = createHash('sha256').update(stepUpRaw).digest('hex');
+    findValidStepUpToken.mockResolvedValueOnce({
+      id: 'stepup-1',
+      purpose: 'admin-security',
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    } as never);
+
+    await expect(
+      guard.requireStepUp(
+        session as never,
+        { headers: { 'x-step-up-token': stepUpRaw } } as never,
+        'admin-security',
+      ),
+    ).resolves.toMatchObject({ id: 'stepup-1', purpose: 'admin-security' });
+    expect(findValidStepUpToken).toHaveBeenCalledWith(
+      expectedHash,
+      session.user.id,
+      session.tokenHash,
+      'admin-security',
+    );
+  });
+
+  it('evaluates workspace capabilities using the member role matrix', async () => {
+    const session = {
+      ...createSession('member'),
+      user: {
+        ...createSession('member').user,
+        role: 'user',
+        workspaceRoles: { 'workspace-default': 'viewer' as const },
+      },
+    };
+    const { repository } = createRepository(session);
+    const guard = createGuard(repository);
+
+    await expect(
+      guard.requireWorkspaceCapability(
+        `Bearer ${token}`,
+        'workspace-default',
+        'node.read',
+      ),
+    ).resolves.toMatchObject({ workspaceRole: 'viewer' });
+
+    await expect(
+      guard.requireWorkspaceCapability(
+        `Bearer ${token}`,
+        'workspace-default',
+        'node.create',
+      ),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'WORKSPACE_PERMISSION_DENIED',
+        capability: 'node.create',
+      },
+      status: 403,
+    });
   });
 });
