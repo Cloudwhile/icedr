@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
@@ -76,7 +80,7 @@ export class AdminPoliciesService {
             throw new BadRequestException('Storage settings were not found');
           }
           if (!workspace) {
-            throw new BadRequestException('Workspace was not found');
+            throw new NotFoundException('Workspace was not found');
           }
           const quotaBytes = this.resolveQuota(
             dto.quotaBytes,

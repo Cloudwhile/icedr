@@ -42,6 +42,9 @@ export class AdminPoliciesController {
     @Req() request?: Request,
   ) {
     const session = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(session, request, 'admin-security');
+    }
     return this.policies.updateAuthPolicy(
       dto,
       session.user.id,

@@ -35,6 +35,7 @@ export class StorageIntegrityController {
   ) {}
 
   @Post('results/:resultId/acknowledge')
+  @HttpCode(200)
   async acknowledgeResult(
     @Param('resultId') resultId: string,
     @Headers('authorization') authorization?: string,

@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { parseRfc3339Date } from '../../../common/http/rfc3339-date';
 import { PrismaService } from '../../../database/prisma.service';
 import { Prisma } from '../../../generated/prisma/client';
@@ -140,7 +144,7 @@ export class OverviewService {
       where: { id: workspaceId },
       select: { id: true },
     });
-    if (!workspace) throw new BadRequestException('Workspace was not found');
+    if (!workspace) throw new NotFoundException('Workspace was not found');
   }
 
   private async aggregateStorage(scope: AuditScope) {

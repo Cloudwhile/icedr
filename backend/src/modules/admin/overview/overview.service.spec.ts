@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../../logs/audit.service';
 import { PrismaService } from '../../../database/prisma.service';
 import { OverviewService } from './overview.service';
@@ -214,7 +214,7 @@ describe('OverviewService', () => {
 
     await expect(
       service.getOverview({ scope: 'workspace', workspaceId: 'missing' }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(prisma.workspace.findUnique).toHaveBeenCalledWith({
       where: { id: 'missing' },

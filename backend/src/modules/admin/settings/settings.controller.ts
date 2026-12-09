@@ -183,6 +183,9 @@ export class OAuthSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.createOAuthProvider(
       dto,
       actor.user.id,
@@ -198,6 +201,9 @@ export class OAuthSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.updateOAuthProvider(
       id,
       dto,
@@ -214,6 +220,9 @@ export class OAuthSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.updateOAuthProvider(
       id,
       { enabled: true },
@@ -229,6 +238,9 @@ export class OAuthSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.deleteOAuthProvider(
       id,
       actor.user.id,
@@ -243,6 +255,9 @@ export class OAuthSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.updateOAuthSettings(
       dto,
       actor.user.id,
@@ -297,6 +312,9 @@ export class PasskeySettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.updatePasskeySettings(
       dto,
       actor?.user?.id,

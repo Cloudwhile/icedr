@@ -57,6 +57,9 @@ export class MailSettingsController {
     @Req() request?: Request,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
+    if (typeof this.adminGuard.requireStepUp === 'function') {
+      await this.adminGuard.requireStepUp(actor, request, 'admin-security');
+    }
     return this.settingsService.updateMailSettings(
       dto,
       actor?.user?.id,
