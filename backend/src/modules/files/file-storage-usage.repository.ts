@@ -149,6 +149,7 @@ export class FileStorageUsageRepository {
       excludeUploadSessionId?: string;
       ownerUserId?: string;
       spaceScope?: FileNodeSpaceScope;
+      storagePolicyId?: string;
       workspaceId?: string;
     } = {},
   ) {
@@ -161,6 +162,9 @@ export class FileStorageUsageRepository {
         ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}),
         ...(filter.spaceScope ? { spaceScope: filter.spaceScope } : {}),
         ...(filter.ownerUserId ? { ownerUserId: filter.ownerUserId } : {}),
+        ...(filter.storagePolicyId
+          ? { storagePolicyId: filter.storagePolicyId }
+          : {}),
         ...(filter.excludeUploadSessionId
           ? { id: { not: filter.excludeUploadSessionId } }
           : {}),
@@ -168,6 +172,89 @@ export class FileStorageUsageRepository {
       _sum: { sizeBytes: true },
     });
     return Number(stats._sum.sizeBytes ?? 0);
+  }
+
+  async getWorkspacePooledUsage(
+    workspaceId: string,
+    excludeUploadSessionId?: string,
+  ) {
+    const [fileStats, versionStats, reservedBytes, workspace] =
+      await Promise.all([
+        this.prisma.fileNode.aggregate({
+          where: { workspaceId, sizeBytes: { not: null } },
+          _sum: { sizeBytes: true },
+        }),
+        this.prisma.fileVersion.aggregate({
+          where: { node: { workspaceId } },
+          _sum: { sizeBytes: true },
+        }),
+        this.getReservedUploadBytes({
+          workspaceId,
+          excludeUploadSessionId,
+        }),
+        this.prisma.workspace.findUnique({
+          where: { id: workspaceId },
+          select: { defaultUserQuotaBytes: true, quotaBytes: true },
+        }),
+      ]);
+    const usedBytes =
+      Number(fileStats._sum.sizeBytes ?? 0) +
+      Number(versionStats._sum.sizeBytes ?? 0);
+    return {
+      defaultUserQuotaBytes:
+        workspace?.defaultUserQuotaBytes !== null &&
+        workspace?.defaultUserQuotaBytes !== undefined
+          ? Number(workspace.defaultUserQuotaBytes)
+          : null,
+      quotaBytes:
+        workspace?.quotaBytes !== null && workspace?.quotaBytes !== undefined
+          ? Number(workspace.quotaBytes)
+          : null,
+      reservedBytes,
+      totalUsedBytes: usedBytes + reservedBytes,
+      usedBytes,
+      workspaceId,
+    };
+  }
+
+  async getPolicyStorageUsage(
+    storagePolicyId: string,
+    excludeUploadSessionId?: string,
+  ) {
+    const [fileStats, versionStats, reservedBytes, policy] = await Promise.all([
+      this.prisma.fileNode.aggregate({
+        where: { storagePolicyId, sizeBytes: { not: null } },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: { storagePolicyId },
+        _sum: { sizeBytes: true },
+      }),
+      this.getReservedUploadBytes({
+        storagePolicyId,
+        excludeUploadSessionId,
+      }),
+      typeof this.prisma.storagePolicy?.findUnique === 'function'
+        ? this.prisma.storagePolicy.findUnique({
+            where: { id: storagePolicyId },
+            select: { quotaBytes: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const usedBytes =
+      Number(fileStats._sum.sizeBytes ?? 0) +
+      Number(versionStats._sum.sizeBytes ?? 0);
+    const rawQuota =
+      policy?.quotaBytes !== null && policy?.quotaBytes !== undefined
+        ? Number(policy.quotaBytes)
+        : null;
+    return {
+      quotaBytes: rawQuota !== null && rawQuota > 0 ? rawQuota : null,
+      reservedBytes,
+      storagePolicyId,
+      totalUsedBytes: usedBytes + reservedBytes,
+      usedBytes,
+    };
   }
 
   async getGlobalStorageUsage(excludeUploadSessionId?: string) {

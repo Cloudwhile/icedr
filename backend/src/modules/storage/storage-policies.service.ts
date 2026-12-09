@@ -42,7 +42,10 @@ import {
   normalizeStoragePolicyDraft,
   probeLocalDirectoryCapacity,
 } from './storage-policy-validation';
-import { assertSafePositiveQuota } from './storage-quota-policy';
+import {
+  assertQuotaHierarchyAgainstPolicy,
+  assertSafePositiveQuota,
+} from './storage-quota-policy';
 import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 @Injectable()
@@ -159,6 +162,20 @@ export class StoragePoliciesService {
     return this.repository.findById(id);
   }
 
+  async listPolicyRecords(): Promise<StoragePolicyRecord[]> {
+    return this.repository.listAll();
+  }
+
+  async hasConfiguredObjectPolicy(): Promise<boolean> {
+    const policies = await this.repository.listAll();
+    return policies.some(
+      (policy) =>
+        policy.providerType !== 'local' &&
+        policy.enabled &&
+        this.isPolicyConfigured(policy),
+    );
+  }
+
   async createPolicy(
     dto: CreateStoragePolicyDto,
     actorUserId?: string,
@@ -188,6 +205,12 @@ export class StoragePoliciesService {
 
     if (normalized.providerType === 'local' && normalized.localSubpath) {
       await this.assertLocalSubpathUnique(normalized.localSubpath);
+    }
+
+    if (normalized.isDefault && normalized.quotaBytes !== null) {
+      await assertQuotaHierarchyAgainstPolicy(this.prisma, {
+        storagePolicyQuotaBytes: BigInt(normalized.quotaBytes),
+      });
     }
 
     const created = await this.repository.create(normalized);
@@ -236,6 +259,12 @@ export class StoragePoliciesService {
       );
     }
 
+    if (candidate.isDefault && candidate.quotaBytes !== null) {
+      await assertQuotaHierarchyAgainstPolicy(this.prisma, {
+        storagePolicyQuotaBytes: BigInt(candidate.quotaBytes),
+      });
+    }
+
     const updated = await this.repository.update(id, (current) => {
       const merged = mergeStoragePolicyUpdate(current, dto);
       this.validatePolicyRecord(merged, {
@@ -270,6 +299,11 @@ export class StoragePoliciesService {
       isDefault: dto.setAsDefault ? true : existing.isDefault,
     };
     this.validatePolicyRecord(next, { requireComplete: true });
+    if (next.isDefault && next.quotaBytes !== null) {
+      await assertQuotaHierarchyAgainstPolicy(this.prisma, {
+        storagePolicyQuotaBytes: BigInt(next.quotaBytes),
+      });
+    }
     const updated = await this.repository.update(id, (current) => ({
       name: current.name,
       providerType: current.providerType,
@@ -399,6 +433,7 @@ export class StoragePoliciesService {
       this.prisma.fileNode.findMany({
         where: {
           workspaceId,
+          spaceScope: 'workspace',
           archivedAt: null,
           kind: 'folder',
           mountedStoragePolicyId: { not: null },
@@ -532,11 +567,16 @@ export class StoragePoliciesService {
         id: true,
         name: true,
         kind: true,
+        spaceScope: true,
         archivedAt: true,
         workspaceId: true,
       },
     });
-    if (!folder || folder.archivedAt) {
+    if (
+      !folder ||
+      folder.archivedAt ||
+      (folder.spaceScope ?? 'workspace') !== 'workspace'
+    ) {
       throw new NotFoundException('Folder not found');
     }
     if (folder.kind !== 'folder') {
@@ -655,7 +695,28 @@ export class StoragePoliciesService {
   async resolveEffectiveSummaryForNode(
     workspaceId: string,
     nodeId: string | null,
+    access?: { actorUserId?: string; enforceNodeAccess?: boolean },
   ): Promise<ResolvedStoragePolicySummary> {
+    if (nodeId && access?.enforceNodeAccess) {
+      const node = await this.prisma.fileNode.findUnique({
+        where: { id: nodeId },
+        select: {
+          id: true,
+          workspaceId: true,
+          spaceScope: true,
+          ownerUserId: true,
+        },
+      });
+      if (!node || node.workspaceId !== workspaceId) {
+        throw new NotFoundException('File node not found');
+      }
+      if (
+        node.spaceScope === 'personal' &&
+        node.ownerUserId !== access.actorUserId
+      ) {
+        throw new NotFoundException('File node not found');
+      }
+    }
     const resolved = await this.resolveEffectiveWritePolicy({
       workspaceId,
       parentNodeId: nodeId,
@@ -837,6 +898,10 @@ export class StoragePoliciesService {
 
   private async syncLegacyMirrorIfDefault(policy: StoragePolicyRecord) {
     if (!policy.isDefault) return;
+    const encryptedSecret =
+      typeof this.repository.encryptSecret === 'function'
+        ? this.repository.encryptSecret(policy.secretAccessKey)
+        : policy.secretAccessKey;
     await this.prisma.storageSetting
       .upsert({
         where: { settingKey: 'global' },
@@ -853,7 +918,7 @@ export class StoragePoliciesService {
           region: policy.region,
           bucket: policy.bucket,
           accessKeyId: policy.accessKeyId,
-          secretAccessKey: '',
+          secretAccessKey: encryptedSecret,
           forcePathStyle: policy.forcePathStyle,
         },
         update: {
@@ -868,6 +933,7 @@ export class StoragePoliciesService {
           region: policy.region,
           bucket: policy.bucket,
           accessKeyId: policy.accessKeyId,
+          secretAccessKey: encryptedSecret,
           forcePathStyle: policy.forcePathStyle,
           updatedAt: new Date(),
         },

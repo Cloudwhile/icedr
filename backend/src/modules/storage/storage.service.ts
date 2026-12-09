@@ -146,10 +146,15 @@ export class StorageService {
     );
   }
 
-  resolveEffectiveSummaryForNode(workspaceId: string, nodeId: string | null) {
+  resolveEffectiveSummaryForNode(
+    workspaceId: string,
+    nodeId: string | null,
+    access?: { actorUserId?: string; enforceNodeAccess?: boolean },
+  ) {
     return this.requirePoliciesService().resolveEffectiveSummaryForNode(
       workspaceId,
       nodeId,
+      access,
     );
   }
 

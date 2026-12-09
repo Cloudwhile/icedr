@@ -91,6 +91,7 @@ describe('StorageReconcileRepository', () => {
     ).resolves.toContainEqual({
       nodeId: 'node-unknown',
       objectKey: 'previews/unknown.bin',
+      storagePolicyId: null,
       workspaceId: 'workspace-default',
     });
 
@@ -103,6 +104,7 @@ describe('StorageReconcileRepository', () => {
         nodeId: true,
         previewObjectKey: true,
         status: true,
+        storagePolicyId: true,
         updatedAt: true,
       },
     });
@@ -136,6 +138,7 @@ describe('StorageReconcileRepository', () => {
     ).resolves.toContainEqual({
       nodeId: 'node-1',
       objectKey: 'workspaces/workspace-default/versions/version-1.blob',
+      storagePolicyId: null,
       workspaceId: 'workspace-default',
     });
     expect(fileVersionFindMany).toHaveBeenCalledWith({
@@ -143,6 +146,7 @@ describe('StorageReconcileRepository', () => {
       select: {
         nodeId: true,
         objectKey: true,
+        storagePolicyId: true,
         node: { select: { workspaceId: true } },
       },
     });
@@ -195,6 +199,7 @@ describe('StorageReconcileRepository', () => {
         objectKey: 'uploads/a.bin',
         status: 'running',
         storageFinalizedAt: null,
+        storagePolicyId: null,
         transferId: 'transfer-deleted',
         updatedAt: '2026-07-18T02:00:00.000Z',
         uploadSessionId: 'upload-session-a',
@@ -208,6 +213,7 @@ describe('StorageReconcileRepository', () => {
         objectKey: 'uploads/b.bin',
         status: 'failed',
         storageFinalizedAt: null,
+        storagePolicyId: null,
         transferId: 'transfer-deleted',
         updatedAt: '2026-07-17T02:00:00.000Z',
         uploadSessionId: 'upload-session-b',
@@ -224,6 +230,7 @@ describe('StorageReconcileRepository', () => {
         objectKey: true,
         status: true,
         storageFinalizedAt: true,
+        storagePolicyId: true,
         transferId: true,
         updatedAt: true,
       },

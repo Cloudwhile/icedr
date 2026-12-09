@@ -17,6 +17,8 @@ import {
   StorageObjectService,
 } from './storage-object.service';
 import { getWorkspaceObjectPrefixes } from './storage-object-keys';
+import { DEFAULT_LOCAL_STORAGE_POLICY_ID } from './storage-policies.repository';
+import { StoragePoliciesService } from './storage-policies.service';
 import { StorageSettingsUsageService } from './storage-settings-usage.service';
 
 const minimumOrphanGraceMinutes = 15;
@@ -30,6 +32,7 @@ export class StorageReconcileRunner {
     private readonly objectStorage: StorageObjectService,
     private readonly settingsUsage: StorageSettingsUsageService,
     @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly policiesService?: StoragePoliciesService,
   ) {}
 
   async reconcileObjects(
@@ -145,13 +148,20 @@ export class StorageReconcileRunner {
         allFileReferences.some((r) => !r.objectKey.startsWith('local/')) ||
         allTransferReferences.some((r) => !r.objectKey.startsWith('local/'));
       const objectStorageConfigured = await this.isObjectStorageConfigured();
+      const hasConfiguredObjectPolicy =
+        this.policiesService &&
+        typeof this.policiesService.hasConfiguredObjectPolicy === 'function'
+          ? await this.policiesService.hasConfiguredObjectPolicy()
+          : false;
       const scanLocal =
         storageMode === 'local' ||
         storageMode === 'hybrid' ||
-        hasLocalReferences;
+        hasLocalReferences ||
+        (await this.hasEnabledLocalPolicy());
       const scanObject =
         storageMode === 'object' ||
         storageMode === 'hybrid' ||
+        hasConfiguredObjectPolicy ||
         (hasObjectReferences && objectStorageConfigured);
       const matchesScannedBackend = (objectKey: string) =>
         objectKey.startsWith('local/') ? scanLocal : scanObject;
@@ -162,6 +172,27 @@ export class StorageReconcileRunner {
         storageMode,
         workspaceId,
       });
+      const defaultObjectPolicyId = await this.resolveDefaultObjectPolicyId();
+      const usePolicyScopedMatching = storageObjects.some((item) =>
+        Boolean(item.storagePolicyId),
+      );
+      const resolveRefPolicyId = (
+        objectKey: string,
+        storagePolicyId?: string | null,
+      ) => {
+        if (storagePolicyId) return storagePolicyId;
+        if (objectKey.startsWith('local/')) {
+          return DEFAULT_LOCAL_STORAGE_POLICY_ID;
+        }
+        return defaultObjectPolicyId;
+      };
+      const toMatchKey = (
+        objectKey: string,
+        storagePolicyId?: string | null,
+      ) =>
+        usePolicyScopedMatching
+          ? `${resolveRefPolicyId(objectKey, storagePolicyId) ?? ''}::${objectKey}`
+          : objectKey;
 
       const orphanGraceMinutes = Math.max(
         staleUploadMinutes,
@@ -176,18 +207,28 @@ export class StorageReconcileRunner {
       const otherBackendReferencedKeys = new Set(
         allFileReferences
           .filter((reference) => !matchesScannedBackend(reference.objectKey))
-          .map((reference) => reference.objectKey),
+          .map((reference) =>
+            toMatchKey(reference.objectKey, reference.storagePolicyId),
+          ),
       );
       const transferReferences = allTransferReferences.filter((reference) =>
         matchesScannedBackend(reference.objectKey),
       );
 
-      const fileReferenceByObjectKey = new Map(
-        fileReferences.map((reference) => [reference.objectKey, reference]),
+      const fileReferenceByMatchKey = new Map(
+        fileReferences.map((reference) => [
+          toMatchKey(reference.objectKey, reference.storagePolicyId),
+          reference,
+        ]),
       );
-      const referencedObjectKeys = new Set(fileReferenceByObjectKey.keys());
-      const storageObjectKeys = new Set(storageObjects.map((item) => item.key));
-      const protectedUploadObjectKeys = new Set<string>();
+      const referencedMatchKeys = new Set(fileReferenceByMatchKey.keys());
+      const storageObjectByMatchKey = new Map(
+        storageObjects.map((item) => [
+          toMatchKey(item.key, item.storagePolicyId),
+          item,
+        ]),
+      );
+      const protectedUploadMatchKeys = new Set<string>();
       const cleanupEligibleUploadReferences = transferReferences.filter(
         (reference) =>
           !isTransferObjectReferenceProtected(reference, protectionWindow),
@@ -203,7 +244,10 @@ export class StorageReconcileRunner {
             ),
         );
       const staleUploadReferences = cleanupEligibleUploadReferences.filter(
-        (reference) => !referencedObjectKeys.has(reference.objectKey),
+        (reference) =>
+          !referencedMatchKeys.has(
+            toMatchKey(reference.objectKey, reference.storagePolicyId),
+          ),
       );
       const staleUploadTransferIds = new Set(
         staleUploadReferences.map((reference) => reference.transferId),
@@ -217,41 +261,70 @@ export class StorageReconcileRunner {
 
       transferReferences.forEach((reference) => {
         const stale = staleUploadTransferIds.has(reference.transferId);
-        if (!stale && !referencedObjectKeys.has(reference.objectKey)) {
-          protectedUploadObjectKeys.add(reference.objectKey);
+        const matchKey = toMatchKey(
+          reference.objectKey,
+          reference.storagePolicyId,
+        );
+        if (!stale && !referencedMatchKeys.has(matchKey)) {
+          protectedUploadMatchKeys.add(matchKey);
         }
       });
 
       const missingObjects = fileReferences
-        .filter((reference) => !storageObjectKeys.has(reference.objectKey))
+        .filter(
+          (reference) =>
+            !storageObjectByMatchKey.has(
+              toMatchKey(reference.objectKey, reference.storagePolicyId),
+            ),
+        )
         .map((reference) => ({
           objectKey: reference.objectKey,
           nodeId: reference.nodeId,
           workspaceId: reference.workspaceId,
           reason: 'missing-object' as const,
         }));
-      const orphanObjects = storageObjects
-        .filter(
-          (item) =>
-            !referencedObjectKeys.has(item.key) &&
-            !protectedUploadObjectKeys.has(item.key) &&
-            (item.lastModified === null ||
-              item.lastModified.getTime() <= orphanBefore.getTime()),
-        )
-        .map((item) => ({
-          objectKey: item.key,
-          workspaceId,
-          reason: 'orphan-object' as const,
-        }));
+      const orphanItems = storageObjects.filter((item) => {
+        const matchKey = toMatchKey(item.key, item.storagePolicyId);
+        return (
+          !referencedMatchKeys.has(matchKey) &&
+          !protectedUploadMatchKeys.has(matchKey) &&
+          (item.lastModified === null ||
+            item.lastModified.getTime() <= orphanBefore.getTime())
+        );
+      });
+      const orphanObjects = orphanItems.map((item) => ({
+        objectKey: item.key,
+        workspaceId,
+        reason: 'orphan-object' as const,
+      }));
 
-      const cleanupCandidates = [
-        ...new Set([
-          ...orphanObjects.map((issue) => issue.objectKey),
-          ...staleUploads
-            .filter((issue) => storageObjectKeys.has(issue.objectKey))
-            .map((issue) => issue.objectKey),
-        ]),
-      ].filter((objectKey) => !protectedUploadObjectKeys.has(objectKey));
+      const cleanupCandidateMap = new Map<
+        string,
+        { objectKey: string; storagePolicyId?: string | null }
+      >();
+      for (const item of orphanItems) {
+        const matchKey = toMatchKey(item.key, item.storagePolicyId);
+        if (!protectedUploadMatchKeys.has(matchKey)) {
+          cleanupCandidateMap.set(matchKey, {
+            objectKey: item.key,
+            storagePolicyId: item.storagePolicyId,
+          });
+        }
+      }
+      for (const reference of staleUploadReferences) {
+        const matchKey = toMatchKey(
+          reference.objectKey,
+          reference.storagePolicyId,
+        );
+        const storedItem = storageObjectByMatchKey.get(matchKey);
+        if (storedItem && !protectedUploadMatchKeys.has(matchKey)) {
+          cleanupCandidateMap.set(matchKey, {
+            objectKey: storedItem.key,
+            storagePolicyId: storedItem.storagePolicyId,
+          });
+        }
+      }
+      const cleanupCandidates = [...cleanupCandidateMap.values()];
       const deletedObjects: string[] = [];
       results = {
         deletedObjects,
@@ -259,7 +332,7 @@ export class StorageReconcileRunner {
         orphanObjects,
         staleUploads,
         summary: {
-          referencedObjects: referencedObjectKeys.size,
+          referencedObjects: referencedMatchKeys.size,
           storageObjects: storageObjects.length,
           missingObjects: missingObjects.length,
           orphanObjects: orphanObjects.length,
@@ -273,7 +346,7 @@ export class StorageReconcileRunner {
         },
       };
       if (cleanup) {
-        for (const objectKey of cleanupCandidates) {
+        for (const candidate of cleanupCandidates) {
           const deleteCheckNow = new Date();
           const isProtected =
             await this.reconcileRepository.isObjectKeyProtected({
@@ -281,14 +354,21 @@ export class StorageReconcileRunner {
                 deleteCheckNow.getTime() - uploadCompletionClaimLeaseMs,
               ),
               now: deleteCheckNow,
-              objectKey,
+              objectKey: candidate.objectKey,
               staleBefore: new Date(
                 deleteCheckNow.getTime() - staleUploadMinutes * 60 * 1000,
               ),
             });
           if (isProtected) continue;
-          await this.objectStorage.deleteObject(objectKey);
-          deletedObjects.push(objectKey);
+          if (candidate.storagePolicyId) {
+            await this.objectStorage.deleteObject(
+              candidate.objectKey,
+              candidate.storagePolicyId,
+            );
+          } else {
+            await this.objectStorage.deleteObject(candidate.objectKey);
+          }
+          deletedObjects.push(candidate.objectKey);
           results.summary.deletedObjects = deletedObjects.length;
         }
         const cleanedUploadSessionIds = new Set<string>();
@@ -319,6 +399,9 @@ export class StorageReconcileRunner {
             await this.objectStorage
               .abortMultipartUpload({
                 objectKey: reference.objectKey,
+                ...(reference.storagePolicyId
+                  ? { policyId: reference.storagePolicyId }
+                  : {}),
                 uploadId: reference.multipartUploadId,
               })
               .catch((abortError: unknown) => {
@@ -469,6 +552,12 @@ export class StorageReconcileRunner {
 
   private async isObjectStorageConfigured() {
     if (
+      this.policiesService &&
+      typeof this.policiesService.hasConfiguredObjectPolicy === 'function'
+    ) {
+      if (await this.policiesService.hasConfiguredObjectPolicy()) return true;
+    }
+    if (
       typeof this.settingsUsage.getResolvedSettings !== 'function' ||
       typeof this.settingsUsage.isConfigured !== 'function'
     ) {
@@ -478,12 +567,72 @@ export class StorageReconcileRunner {
     return this.settingsUsage.isConfigured(resolved);
   }
 
+  private async hasEnabledLocalPolicy() {
+    if (
+      !this.policiesService ||
+      typeof this.policiesService.listPolicyRecords !== 'function'
+    ) {
+      return false;
+    }
+    const policies = await this.policiesService.listPolicyRecords();
+    return policies.some(
+      (policy) => policy.providerType === 'local' && policy.enabled,
+    );
+  }
+
+  private async resolveDefaultObjectPolicyId(): Promise<string | null> {
+    if (
+      !this.policiesService ||
+      typeof this.policiesService.listPolicyRecords !== 'function'
+    ) {
+      return null;
+    }
+    const policies = await this.policiesService.listPolicyRecords();
+    const configured = policies.filter(
+      (policy) =>
+        policy.providerType !== 'local' &&
+        this.policiesService!.isPolicyConfigured(policy),
+    );
+    return (
+      configured.find((policy) => policy.isDefault)?.id ??
+      configured[0]?.id ??
+      null
+    );
+  }
+
   private async listObjectsForScan(input: {
     scanLocal: boolean;
     scanObject: boolean;
     storageMode: 'local' | 'object' | 'hybrid';
     workspaceId?: string;
   }): Promise<ListedStorageObject[]> {
+    if (
+      typeof this.objectStorage.listPolicyObjects === 'function' &&
+      this.policiesService
+    ) {
+      const prefixes = input.workspaceId
+        ? [
+            ...(input.scanLocal
+              ? getWorkspaceObjectPrefixes({
+                  distributedStorage: false,
+                  workspaceId: input.workspaceId,
+                })
+              : []),
+            ...(input.scanObject
+              ? getWorkspaceObjectPrefixes({
+                  distributedStorage: true,
+                  workspaceId: input.workspaceId,
+                })
+              : []),
+          ]
+        : undefined;
+      return this.objectStorage.listPolicyObjects({
+        includeLocal: input.scanLocal,
+        includeObject: input.scanObject,
+        prefixes,
+      });
+    }
+
     if (input.workspaceId) {
       const prefixes = [
         ...(input.scanLocal

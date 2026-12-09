@@ -313,10 +313,18 @@ export class StorageController {
     @Query('nodeId') nodeId?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    await this.adminGuard.requirePermission(authorization, 'storage', 'read');
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'storage',
+      'read',
+    );
     return this.storageService.resolveEffectiveSummaryForNode(
       workspaceId.trim() || 'workspace-default',
       nodeId?.trim() || null,
+      {
+        actorUserId: session?.user?.id,
+        enforceNodeAccess: true,
+      },
     );
   }
 

@@ -373,5 +373,21 @@ describe('StoragePoliciesService', () => {
     });
     expect(fallbackResolved.policy.id).toBe('sp_cos_ws');
     expect(fallbackResolved.source).toBe('workspace');
+
+    // 6. Personal-space folders cannot be mounted and return 404
+    folders.set('folder-personal', {
+      id: 'folder-personal',
+      name: 'Private',
+      parentNodeId: null,
+      workspaceId: 'workspace-default',
+      spaceScope: 'personal',
+      kind: 'folder',
+      archivedAt: null,
+      mountedStoragePolicyId: null,
+      updatedAt: now,
+    } as never);
+    await expect(
+      service.setFolderMount('folder-personal', { policyId: 'sp_cos_ws' }),
+    ).rejects.toThrow('Folder not found');
   });
 });

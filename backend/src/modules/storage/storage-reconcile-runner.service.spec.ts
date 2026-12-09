@@ -1037,4 +1037,68 @@ describe('StorageReconcileRunner', () => {
       }),
     );
   });
+
+  it('matches referenced and orphan objects by composite (storagePolicyId, objectKey) across custom policies during cleanup', async () => {
+    const {
+      createReconcileTask,
+      listFileObjectReferences,
+      objectStorage,
+      service,
+      updateReconcileTask,
+    } = createStorageTestContext();
+    createReconcileTask.mockResolvedValue({
+      id: 'blobrec-multi-policy',
+      status: 'running',
+    });
+    updateReconcileTask.mockImplementation(
+      (_id: string, input: Record<string, unknown>) =>
+        Promise.resolve({ id: 'blobrec-multi-policy', ...input }),
+    );
+    listFileObjectReferences.mockResolvedValue([
+      {
+        nodeId: 'node-custom-live',
+        objectKey: 'local/workspaces/workspace-default/custom-live.bin',
+        storagePolicyId: 'policy-custom-subpath',
+        workspaceId: 'workspace-default',
+      },
+    ]);
+    jest.spyOn(objectStorage, 'listObjects').mockResolvedValue([
+      {
+        key: 'local/workspaces/workspace-default/custom-live.bin',
+        lastModified: new Date(0),
+        storagePolicyId: 'policy-custom-subpath',
+      },
+      {
+        key: 'local/workspaces/workspace-default/custom-orphan.bin',
+        lastModified: new Date(0),
+        storagePolicyId: 'policy-custom-subpath',
+      },
+    ]);
+    const deleteObject = jest
+      .spyOn(objectStorage, 'deleteObject')
+      .mockResolvedValue();
+
+    await service.reconcileObjects(
+      { cleanup: true, workspaceId: 'workspace-default' },
+      'admin-multi-policy',
+    );
+
+    expect(deleteObject).toHaveBeenCalledTimes(1);
+    expect(deleteObject).toHaveBeenCalledWith(
+      'local/workspaces/workspace-default/custom-orphan.bin',
+      'policy-custom-subpath',
+    );
+    expect(updateReconcileTask).toHaveBeenCalledWith(
+      'blobrec-multi-policy',
+      expect.objectContaining({
+        missingObjects: [],
+        summary: expect.objectContaining({
+          deletedObjects: 1,
+          missingObjects: 0,
+          orphanObjects: 1,
+          referencedObjects: 1,
+        }) as unknown,
+      }),
+    );
+  });
 });

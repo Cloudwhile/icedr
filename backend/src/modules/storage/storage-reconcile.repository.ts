@@ -27,6 +27,7 @@ export type FileObjectReference = {
   nodeId: string;
   workspaceId: string;
   objectKey: string;
+  storagePolicyId?: string | null;
 };
 
 export type TransferObjectReference = {
@@ -34,6 +35,7 @@ export type TransferObjectReference = {
   transferId: string;
   workspaceId: string;
   objectKey: string;
+  storagePolicyId?: string | null;
   status: string;
   updatedAt: string;
 };
@@ -41,6 +43,7 @@ export type TransferObjectReference = {
 export type UploadSessionCleanupReference = UploadSessionStagingReference & {
   multipartUploadId: string | null;
   objectKey: string;
+  storagePolicyId?: string | null;
 };
 
 type CreateBlobReconcileTaskInput = {
@@ -107,6 +110,7 @@ export class StorageReconcileRepository {
       select: {
         id: true,
         objectKey: true,
+        storagePolicyId: true,
         workspaceId: true,
       },
     });
@@ -115,6 +119,7 @@ export class StorageReconcileRepository {
       select: {
         nodeId: true,
         objectKey: true,
+        storagePolicyId: true,
         node: {
           select: { workspaceId: true },
         },
@@ -129,6 +134,7 @@ export class StorageReconcileRepository {
         nodeId: true,
         previewObjectKey: true,
         status: true,
+        storagePolicyId: true,
         updatedAt: true,
       },
     });
@@ -161,6 +167,7 @@ export class StorageReconcileRepository {
           nodeId: row.id,
           workspaceId: row.workspaceId,
           objectKey: row.objectKey ?? '',
+          storagePolicyId: row.storagePolicyId ?? null,
         }),
       ),
       ...fileVersions.map(
@@ -168,6 +175,7 @@ export class StorageReconcileRepository {
           nodeId: row.nodeId,
           workspaceId: row.node.workspaceId,
           objectKey: row.objectKey,
+          storagePolicyId: row.storagePolicyId ?? null,
         }),
       ),
       ...protectedPreviewArtifacts
@@ -178,6 +186,7 @@ export class StorageReconcileRepository {
             nodeId: artifact.nodeId,
             workspaceId: previewWorkspaceId,
             objectKey: artifact.previewObjectKey,
+            storagePolicyId: artifact.storagePolicyId ?? null,
           };
         })
         .filter((reference): reference is FileObjectReference =>
@@ -187,27 +196,48 @@ export class StorageReconcileRepository {
   }
 
   async listUploadTransferObjectReferences(workspaceId?: string) {
-    const rows = await this.prisma.transferTask.findMany({
-      where: {
-        transferType: 'upload',
-        objectKey: { not: null },
-        ...(workspaceId ? { workspaceId } : {}),
-      },
-      select: {
-        id: true,
-        expiresAt: true,
-        objectKey: true,
-        status: true,
-        updatedAt: true,
-        workspaceId: true,
-      },
-    });
+    const [rows, sessions] = await Promise.all([
+      this.prisma.transferTask.findMany({
+        where: {
+          transferType: 'upload',
+          objectKey: { not: null },
+          ...(workspaceId ? { workspaceId } : {}),
+        },
+        select: {
+          id: true,
+          expiresAt: true,
+          objectKey: true,
+          status: true,
+          updatedAt: true,
+          workspaceId: true,
+        },
+      }),
+      typeof this.prisma.uploadSession?.findMany === 'function'
+        ? this.prisma.uploadSession.findMany({
+            where: {
+              ...(workspaceId ? { workspaceId } : {}),
+              storagePolicyId: { not: null },
+            },
+            select: {
+              transferId: true,
+              storagePolicyId: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+    const policyByTransferId = new Map(
+      sessions.map((session) => [
+        session.transferId,
+        session.storagePolicyId ?? null,
+      ]),
+    );
     return rows.map(
       (row): TransferObjectReference => ({
         expiresAt: row.expiresAt?.toISOString() ?? null,
         transferId: row.id,
         workspaceId: row.workspaceId,
         objectKey: row.objectKey ?? '',
+        storagePolicyId: policyByTransferId.get(row.id) ?? null,
         status: row.status,
         updatedAt: row.updatedAt.toISOString(),
       }),
@@ -230,6 +260,7 @@ export class StorageReconcileRepository {
         objectKey: true,
         status: true,
         storageFinalizedAt: true,
+        storagePolicyId: true,
         transferId: true,
         updatedAt: true,
       },
@@ -244,6 +275,7 @@ export class StorageReconcileRepository {
         objectKey: row.objectKey,
         status: row.status,
         storageFinalizedAt: row.storageFinalizedAt?.toISOString() ?? null,
+        storagePolicyId: row.storagePolicyId ?? null,
         transferId: row.transferId,
         updatedAt: row.updatedAt.toISOString(),
         uploadSessionId: row.id,

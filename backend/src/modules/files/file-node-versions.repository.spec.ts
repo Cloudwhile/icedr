@@ -344,6 +344,7 @@ describe('FileNodeVersionsRepository integrity metadata', () => {
     ).resolves.toEqual({
       nodes: [],
       objectKeysToDelete: [],
+      objectsToDelete: [],
       versions: [],
     });
     expect(deleteMany).not.toHaveBeenCalled();
@@ -396,6 +397,7 @@ describe('FileNodeVersionsRepository integrity metadata', () => {
     ).resolves.toEqual({
       nodes: [],
       objectKeysToDelete: [],
+      objectsToDelete: [],
       versions: [],
     });
     expect(deleteMany).not.toHaveBeenCalled();
@@ -435,6 +437,7 @@ describe('FileNodeVersionsRepository integrity metadata', () => {
     await expect(repository.cleanupTrash(new Date())).resolves.toEqual({
       nodes: [],
       objectKeysToDelete: [],
+      objectsToDelete: [],
       versions: [],
     });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);

@@ -41,6 +41,10 @@ export class StoragePoliciesRepository implements OnModuleInit {
     );
   }
 
+  encryptSecret(value: string) {
+    return encryptSecretValue(value, this.masterSecret, SECRET_CONTEXT);
+  }
+
   async onModuleInit() {
     await this.ensureInitialized();
   }

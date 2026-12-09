@@ -68,6 +68,12 @@ function hasUnacknowledgedIntegrityAnomaly(input: {
 
 export type StoredFileVersionResponse = FileVersionResponse & {
   objectKey: string;
+  storagePolicyId?: string | null;
+};
+
+export type StoredObjectDeletionRef = {
+  objectKey: string;
+  storagePolicyId?: string | null;
 };
 
 type FileNodePathRow = Pick<FileNode, 'id' | 'name' | 'parentNodeId'>;
@@ -253,12 +259,31 @@ export class FileNodeVersionsRepository {
       if (!deleted) throw new FileTreeChangedDuringWriteError();
       return deleted;
     }, this.treeTransactionRetryOptions());
+    const rawRefs: StoredObjectDeletionRef[] = [
+      ...deletion.nodes
+        .filter((node): node is FileNode & { objectKey: string } =>
+          Boolean(node.objectKey),
+        )
+        .map((node) => ({
+          objectKey: node.objectKey,
+          storagePolicyId: node.storagePolicyId ?? null,
+        })),
+      ...deletion.versions.map((version) => ({
+        objectKey: version.objectKey,
+        storagePolicyId: version.storagePolicyId ?? null,
+      })),
+    ];
+    const objectKeysToDelete = await this.filterUnreferencedObjectKeys(
+      rawRefs.map((ref) => ref.objectKey),
+    );
+    const unreferencedSet = new Set(objectKeysToDelete);
+    const objectsToDelete = this.deduplicateDeletionRefs(
+      rawRefs.filter((ref) => unreferencedSet.has(ref.objectKey)),
+    );
     return {
       ...deletion,
-      objectKeysToDelete: await this.filterUnreferencedObjectKeys([
-        ...deletion.nodes.map((node) => node.objectKey),
-        ...deletion.versions.map((version) => version.objectKey),
-      ]),
+      objectKeysToDelete,
+      objectsToDelete,
     };
   }
 
@@ -290,12 +315,31 @@ export class FileNodeVersionsRepository {
       deletedNodes.push(...deleted.nodes);
       deletedVersions.push(...deleted.versions);
     }
+    const rawRefs: StoredObjectDeletionRef[] = [
+      ...deletedNodes
+        .filter((node): node is FileNode & { objectKey: string } =>
+          Boolean(node.objectKey),
+        )
+        .map((node) => ({
+          objectKey: node.objectKey,
+          storagePolicyId: node.storagePolicyId ?? null,
+        })),
+      ...deletedVersions.map((version) => ({
+        objectKey: version.objectKey,
+        storagePolicyId: version.storagePolicyId ?? null,
+      })),
+    ];
+    const objectKeysToDelete = await this.filterUnreferencedObjectKeys(
+      rawRefs.map((ref) => ref.objectKey),
+    );
+    const unreferencedSet = new Set(objectKeysToDelete);
+    const objectsToDelete = this.deduplicateDeletionRefs(
+      rawRefs.filter((ref) => unreferencedSet.has(ref.objectKey)),
+    );
     return {
       nodes: deletedNodes,
-      objectKeysToDelete: await this.filterUnreferencedObjectKeys([
-        ...deletedNodes.map((node) => node.objectKey),
-        ...deletedVersions.map((version) => version.objectKey),
-      ]),
+      objectKeysToDelete,
+      objectsToDelete,
       versions: deletedVersions,
     };
   }
@@ -315,6 +359,7 @@ export class FileNodeVersionsRepository {
           mime_type as "mimeType",
           size_bytes as "sizeBytes",
           object_key as "objectKey",
+          storage_policy_id as "storagePolicyId",
           checksum_algorithm as "checksumAlgorithm",
           checksum_value as "checksumValue",
           integrity_status as "integrityStatus",
@@ -344,6 +389,7 @@ export class FileNodeVersionsRepository {
           child.mime_type as "mimeType",
           child.size_bytes as "sizeBytes",
           child.object_key as "objectKey",
+          child.storage_policy_id as "storagePolicyId",
           child.checksum_algorithm as "checksumAlgorithm",
           child.checksum_value as "checksumValue",
           child.integrity_status as "integrityStatus",
@@ -373,6 +419,7 @@ export class FileNodeVersionsRepository {
         "mimeType",
         "sizeBytes",
         "objectKey",
+        "storagePolicyId",
         "checksumAlgorithm",
         "checksumValue",
         "integrityStatus",
@@ -645,6 +692,17 @@ export class FileNodeVersionsRepository {
       versionRetentionDays: number;
     },
   ) {
+    const refs = await this.pruneVersionsWithPolicies(nodeId, preloadedPolicy);
+    return refs.map((ref) => ref.objectKey);
+  }
+
+  async pruneVersionsWithPolicies(
+    nodeId: string,
+    preloadedPolicy?: {
+      versionRetentionCount: number;
+      versionRetentionDays: number;
+    },
+  ): Promise<StoredObjectDeletionRef[]> {
     const policy = preloadedPolicy ?? (await this.getPolicy());
     const cutoff = new Date(
       Date.now() - policy.versionRetentionDays * 24 * 60 * 60 * 1000,
@@ -663,7 +721,7 @@ export class FileNodeVersionsRepository {
       (version) =>
         !keepIds.has(version.id) && !hasUnacknowledgedIntegrityAnomaly(version),
     );
-    const deletedObjectKeys: string[] = [];
+    const deletedRefs: StoredObjectDeletionRef[] = [];
     for (const version of versionsToDelete) {
       const deleted = await this.prisma.fileVersion.deleteMany({
         where: {
@@ -675,9 +733,33 @@ export class FileNodeVersionsRepository {
           ],
         },
       });
-      if (deleted.count === 1) deletedObjectKeys.push(version.objectKey);
+      if (deleted.count === 1) {
+        deletedRefs.push({
+          objectKey: version.objectKey,
+          storagePolicyId: version.storagePolicyId ?? null,
+        });
+      }
     }
-    return this.filterUnreferencedObjectKeys(deletedObjectKeys);
+    const unreferencedKeys = await this.filterUnreferencedObjectKeys(
+      deletedRefs.map((ref) => ref.objectKey),
+    );
+    const unreferencedSet = new Set(unreferencedKeys);
+    return this.deduplicateDeletionRefs(
+      deletedRefs.filter((ref) => unreferencedSet.has(ref.objectKey)),
+    );
+  }
+
+  private deduplicateDeletionRefs(
+    refs: StoredObjectDeletionRef[],
+  ): StoredObjectDeletionRef[] {
+    const byKey = new Map<string, StoredObjectDeletionRef>();
+    for (const ref of refs) {
+      const compositeKey = `${ref.storagePolicyId ?? ''}::${ref.objectKey}`;
+      if (!byKey.has(compositeKey)) {
+        byKey.set(compositeKey, ref);
+      }
+    }
+    return [...byKey.values()];
   }
 
   async filterUnreferencedObjectKeys(objectKeys: Array<string | null>) {
@@ -934,6 +1016,7 @@ export class FileNodeVersionsRepository {
       nodeId: row.nodeId,
       versionNumber: row.versionNumber,
       objectKey: row.objectKey,
+      storagePolicyId: row.storagePolicyId ?? null,
       sizeBytes: Number(row.sizeBytes),
       mimeType: row.mimeType,
       checksumAlgorithm: row.checksumAlgorithm,

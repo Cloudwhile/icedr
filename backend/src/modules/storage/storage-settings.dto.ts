@@ -108,6 +108,8 @@ export type StorageUsageResponse = {
   usagePercent: number | null;
   versionBytes: number;
   versionCount: number;
+  workspacePooledUsedBytes?: number;
+  workspaceQuotaBytes?: number | null;
   updatedAt: string;
 };
 

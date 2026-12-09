@@ -70,6 +70,7 @@ export type ObjectHeadResult = Omit<ObjectStreamResult, 'stream'>;
 export type ListedStorageObject = {
   key: string;
   lastModified: Date | null;
+  storagePolicyId?: string | null;
 };
 
 @Injectable()
@@ -232,6 +233,7 @@ export class StorageObjectService {
     if (input.parts.length === 0) {
       await this.abortMultipartUpload({
         objectKey: input.objectKey,
+        policyId: input.policyId,
         uploadId: input.uploadId,
       }).catch(() => undefined);
       await this.createClient(settings).send(
@@ -926,10 +928,95 @@ export class StorageObjectService {
       : this.listDistributedObjects(prefix);
   }
 
+  async listPolicyObjects(options: {
+    includeLocal: boolean;
+    includeObject: boolean;
+    prefixes?: string[];
+  }): Promise<ListedStorageObject[]> {
+    const prefixes = options.prefixes?.length ? options.prefixes : [undefined];
+    const results: ListedStorageObject[] = [];
+    const localPrefixes = prefixes.filter(
+      (prefix) => prefix === undefined || prefix.startsWith('local/'),
+    );
+    const objectPrefixes = prefixes.filter(
+      (prefix) => prefix === undefined || !prefix.startsWith('local/'),
+    );
+
+    if (options.includeLocal && localPrefixes.length > 0) {
+      const lists = await Promise.all(
+        localPrefixes.map((prefix) => this.listLocalObjects(prefix)),
+      );
+      results.push(...lists.flat());
+    }
+    if (options.includeObject && objectPrefixes.length > 0) {
+      const lists = await Promise.all(
+        objectPrefixes.map((prefix) => this.listDistributedObjects(prefix)),
+      );
+      results.push(...lists.flat());
+    }
+    return this.deduplicateListedObjects(results);
+  }
+
+  private deduplicateListedObjects(items: ListedStorageObject[]) {
+    const byCompositeKey = new Map<string, ListedStorageObject>();
+    for (const item of items) {
+      const compositeKey = `${item.storagePolicyId ?? ''}::${item.key}`;
+      const existing = byCompositeKey.get(compositeKey);
+      if (
+        !existing ||
+        (item.lastModified !== null &&
+          (existing.lastModified === null ||
+            item.lastModified.getTime() > existing.lastModified.getTime()))
+      ) {
+        byCompositeKey.set(compositeKey, item);
+      }
+    }
+    return [...byCompositeKey.values()];
+  }
+
   private async listDistributedObjects(
     prefix?: string,
   ): Promise<ListedStorageObject[]> {
+    if (
+      this.policiesService &&
+      typeof this.policiesService.listPolicyRecords === 'function'
+    ) {
+      const policies = await this.policiesService.listPolicyRecords();
+      const configuredObjectPolicies = policies.filter(
+        (policy) =>
+          policy.providerType !== 'local' &&
+          this.policiesService!.isPolicyConfigured(policy),
+      );
+      if (configuredObjectPolicies.length > 0) {
+        const objects: ListedStorageObject[] = [];
+        for (const policy of configuredObjectPolicies) {
+          const policyObjects = await this.listDistributedObjectsForSettings(
+            {
+              endpoint: policy.endpoint,
+              region: policy.region,
+              bucket: policy.bucket,
+              accessKeyId: policy.accessKeyId,
+              secretAccessKey: policy.secretAccessKey,
+              forcePathStyle: policy.forcePathStyle,
+            },
+            prefix,
+            policy.id,
+          );
+          objects.push(...policyObjects);
+        }
+        return objects;
+      }
+    }
+
     const settings = await this.getResolvedSettings();
+    return this.listDistributedObjectsForSettings(settings, prefix, null);
+  }
+
+  private async listDistributedObjectsForSettings(
+    settings: ObjectStorageConnectionSettings,
+    prefix: string | undefined,
+    storagePolicyId: string | null,
+  ): Promise<ListedStorageObject[]> {
     const client = this.createClient(settings);
     const bucket = this.getBucket(settings);
     const objects: ListedStorageObject[] = [];
@@ -948,6 +1035,7 @@ export class StorageObjectService {
           objects.push({
             key: item.Key,
             lastModified: item.LastModified ?? null,
+            ...(storagePolicyId ? { storagePolicyId } : {}),
           });
         }
       });
@@ -1395,7 +1483,60 @@ export class StorageObjectService {
   }
 
   private async listLocalObjects(prefix?: string) {
+    if (
+      this.policiesService &&
+      typeof this.policiesService.listPolicyRecords === 'function'
+    ) {
+      const policies = await this.policiesService.listPolicyRecords();
+      const localPolicies = policies
+        .filter((policy) => policy.providerType === 'local')
+        .map((policy) => ({
+          id: policy.id,
+          root: resolve(
+            this.policiesService!.resolveLocalPolicyRoot(policy.localSubpath),
+          ),
+        }));
+      if (localPolicies.length > 0) {
+        const objects: ListedStorageObject[] = [];
+        for (const policy of localPolicies) {
+          const excludedRoots = new Set<string>([
+            this.getLocalComposeStagingRoot(),
+          ]);
+          for (const other of localPolicies) {
+            if (
+              other.id !== policy.id &&
+              other.root.startsWith(`${policy.root}${sep}`)
+            ) {
+              excludedRoots.add(other.root);
+            }
+          }
+          const policyObjects = await this.walkLocalObjectsDirectory(
+            policy.root,
+            excludedRoots,
+            prefix,
+            policy.id,
+          );
+          objects.push(...policyObjects);
+        }
+        return objects;
+      }
+    }
+
     const root = resolve(this.getLocalRoot());
+    return this.walkLocalObjectsDirectory(
+      root,
+      new Set([this.getLocalComposeStagingRoot()]),
+      prefix,
+      null,
+    );
+  }
+
+  private async walkLocalObjectsDirectory(
+    root: string,
+    excludedRoots: Set<string>,
+    prefix: string | undefined,
+    storagePolicyId: string | null,
+  ): Promise<ListedStorageObject[]> {
     const objects: ListedStorageObject[] = [];
 
     const visit = async (directory: string) => {
@@ -1408,7 +1549,7 @@ export class StorageObjectService {
 
       for (const entry of entries) {
         const entryPath = resolve(directory, entry.name);
-        if (entryPath === this.getLocalComposeStagingRoot()) continue;
+        if (excludedRoots.has(entryPath)) continue;
         if (entry.isDirectory()) {
           await visit(entryPath);
           continue;
@@ -1425,7 +1566,11 @@ export class StorageObjectService {
           if (this.isNotFoundError(error)) continue;
           throw error;
         }
-        objects.push({ key, lastModified });
+        objects.push({
+          key,
+          lastModified,
+          ...(storagePolicyId ? { storagePolicyId } : {}),
+        });
       }
     };
 

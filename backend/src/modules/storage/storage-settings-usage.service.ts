@@ -527,6 +527,8 @@ export class StorageSettingsUsageService {
       trashStats,
       folderCount,
       versionStats,
+      pooledNodeStats,
+      pooledVersionStats,
       workspace,
       user,
     ] = await Promise.all([
@@ -560,6 +562,17 @@ export class StorageSettingsUsageService {
         _count: { _all: true },
         _sum: { sizeBytes: true },
       }),
+      this.prisma.fileNode.aggregate({
+        where: {
+          workspaceId,
+          sizeBytes: { not: null },
+        },
+        _sum: { sizeBytes: true },
+      }),
+      this.prisma.fileVersion.aggregate({
+        where: { node: { workspaceId } },
+        _sum: { sizeBytes: true },
+      }),
       this.prisma.workspace.findUnique({ where: { id: workspaceId } }),
       ownerUserId
         ? this.prisma.user.findUnique({
@@ -568,10 +581,16 @@ export class StorageSettingsUsageService {
           })
         : Promise.resolve(null),
     ]);
+    if (!workspace && workspaceId !== 'workspace-default') {
+      throw new NotFoundException('Workspace not found');
+    }
     const activeBytes = Number(activeStats._sum.sizeBytes ?? 0);
     const trashBytes = Number(trashStats._sum.sizeBytes ?? 0);
     const versionBytes = Number(versionStats._sum.sizeBytes ?? 0);
     const usedBytes = activeBytes + trashBytes + versionBytes;
+    const workspacePooledUsedBytes =
+      Number(pooledNodeStats._sum.sizeBytes ?? 0) +
+      Number(pooledVersionStats._sum.sizeBytes ?? 0);
     const workspaceQuotaBytes =
       workspace?.quotaBytes !== null && workspace?.quotaBytes !== undefined
         ? Number(workspace.quotaBytes)
@@ -621,6 +640,8 @@ export class StorageSettingsUsageService {
           : null,
       versionBytes,
       versionCount: versionStats._count._all,
+      workspacePooledUsedBytes,
+      workspaceQuotaBytes,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -895,6 +916,22 @@ export class StorageSettingsUsageService {
       dto.quotaBytes,
       'User quota exceeds the storage policy quota',
     );
+    if (dto.quotaBytes !== undefined && dto.quotaBytes !== null) {
+      const workspace = await this.prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { quotaBytes: true },
+      });
+      if (!workspace && workspaceId !== 'workspace-default') {
+        throw new NotFoundException('Workspace not found');
+      }
+      if (
+        workspace?.quotaBytes !== null &&
+        workspace?.quotaBytes !== undefined &&
+        BigInt(dto.quotaBytes) > workspace.quotaBytes
+      ) {
+        throw new BadRequestException('User quota exceeds the workspace quota');
+      }
+    }
     const userWhere = userId ? { id: userId } : { email: email as string };
     const existingUser = await this.prisma.user.findUnique({
       where: userWhere,
