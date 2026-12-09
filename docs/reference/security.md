@@ -27,14 +27,22 @@ ICEDR 保存账号、文件、分享和审计记录，应按业务数据系统�
 - 工单、截图和日志中隐藏密码、Secret、验证码、Cookie 和连接串。
 - 轮换凭据前准备双凭据过渡或维护窗口。
 
-## 身份认证
+## 身份认证与 5 分钟 Sudo Mode
 
 - 至少保留两种经过验证、可以独立登录的管理员认证方式。
-- OAuth 要求已验证邮箱，并限制允许域名。
-- 只对可信 Provider 启用邮箱关联已有账户。
+- **高危管理写操作 Sudo Mode（`purpose: "admin-security"`）**：修改认证策略（`PATCH /api/auth/settings`、`PUT /api/admin/auth-policy`）、OAuth 提供商配置、Passkey 配置、邮件配置、工作区外链策略、工作区成员与平台用户角色时，服务端强制校验会话绑定的 `X-Step-Up-Token`（TTL 5 分钟内可复用）；登出或重置密码时，系统同步吊销全部活跃 `AuthStepUpToken`、下载意图与私有预览令牌。
+- 认证器增删（`purpose: "manage-authenticators"`）仍保持严格单次消费，不与 Sudo Mode 混用。
+- **RFC 6750 令牌解析与挑战**：`Authorization` 仅接受合法 `Bearer` 令牌语法；失效或过期令牌响应 `WWW-Authenticate: Bearer realm="ICEDR", error="invalid_token"`。
+- OAuth 要求已验证邮箱，并限制允许域名；只对可信 Provider 启用邮箱关联已有账户。
 - Passkey 使用正式 HTTPS 域名，管理员至少绑定两个独立设备。
 - 恢复码只用于现有登录会话中的敏感操作验证，不用于登录，也不替代备用登录方式。
 - 关闭本地登录前在无痕窗口验证替代方式。
+
+## 权限隔离与所有权防伪造
+
+- **个人空间隐私墙**：个人空间（`spaceScope=personal`）严格按 `ownerUserId === actorUserId` 鉴权，包括平台 `owner` / `admin` 在内均无直接读取、下载、预览或查询目录挂载的旁路（统一返 `404`）。
+- **防所有权伪造与劫持**：文件上传、文件夹创建与分享创建完全忽略客户端自定义 `owner` 或 `X-Workspace-Actor` 字段，强制绑定已认证会话身份；协作编辑或上传新版本时严禁覆盖原始文件 `ownerUserId`。
+- **多策略存储对账与清理隔离**：删除文件/清空回收站/版本修剪以及存储对账（`cleanup: true`）均按 `(storagePolicyId, objectKey)` 复合键精确路由，防止跨策略或自定义 `localSubpath` 误删在用对象。
 
 ## 外链
 
@@ -71,7 +79,7 @@ ICEDR 保存账号、文件、分享和审计记录，应按业务数据系统�
 
 ## 审计与隐私
 
-- 只有管理员可以查看完整审计记录。
+- 只有平台 `owner` / `admin` 可以查看与导出完整审计记录（导出响应头严格遵守 RFC 6266 `filename` + `filename*` 编码，`/api/*` 默认 `Cache-Control: no-store`）。
 - 审计中可能包含账号、IP、文件名和访客身份，应限制导出和保留范围。
-- 定期检查登录失败、策略阻止、分享限流、永久删除和配额变更。
+- 定期检查登录失败、策略阻止、成员与平台角色变更、分享限流、永久删除和 `507` 配额超限事件。
 - 发生安全事件时先保留日志和故障现场，再轮换凭据和恢复服务。

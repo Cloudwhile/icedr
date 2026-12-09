@@ -26,12 +26,14 @@ ICEDR 的 JSON 错误响应使用以下字段：
 | `404` | 目标不存在 | 文件、分享、版本或传输记录已不存在 |
 | `409` | 状态冲突 | 邮箱已注册、同名目标冲突、上传策略要求跳过 |
 | `410` | 目标曾存在但已失效 | 分享已撤销、已过期、次数已用尽 |
+| `412` | 条件前置检查失败 | 在线文本保存 `If-Match` ETag 强比较失败或存在并发修改冲突 |
 | `413` | 请求体超过代理限制 | Nginx、CDN 或 WAF 拒绝大文件上传 |
 | `422` | 表单验证失败 | 字段格式或组合不符合要求 |
 | `429` | 请求过于频繁 | 验证码、登录、分享查看或下载触发限流 |
 | `500` | 服务内部错误 | 未处理异常、数据库或存储操作失败 |
 | `502` / `504` | 代理无法连接或等待超时 | ICEDR 未运行、上游地址错误、上传下载超时 |
 | `503` | 依赖暂时不可用 | 数据库验证失败、服务启动未就绪 |
+| `507` | 存储配额不足（RFC 4918） | 触发个人、工作区池化、挂载存储策略或全局存储配额上限 |
 
 `413`、`502` 和 `504` 经常由反向代理产生，不一定来自 ICEDR 本身。
 
@@ -42,7 +44,7 @@ ICEDR 的 JSON 错误响应使用以下字段：
 | `AUTH_SESSION_REQUIRED` | 请求缺少主会话 | 返回登录页，并保留安全的站内返回地址 |
 | `AUTH_SESSION_INVALID` | 主会话已失效 | 清除本地会话并重新登录 |
 | `AUTH_SESSION_EXPIRED` | 主会话已过期 | 清除本地会话并重新登录 |
-| `AUTH_REAUTH_REQUIRED` | 敏感操作需要最近认证 | 按提示重新输入密码、使用 Passkey 或恢复方式 |
+| `AUTH_REAUTH_REQUIRED` | 高危管理写操作或安全器管理缺少有效的最近二次认证（`403`；`purpose: "admin-security"` 为 5 分钟可复用 Sudo Mode 令牌，通过 `X-Step-Up-Token` 传递） | 按提示完成密码、Passkey 或恢复码二次验证后自动重试 |
 | `AUTH_REAUTH_FAILED` | 重新认证失败 | 检查凭据，等待限流窗口后重试 |
 | `AUTH_REAUTH_METHOD_UNAVAILABLE` | 当前没有可用的重新认证方式 | 保留至少一种可用于敏感操作验证的认证方式 |
 | `AUTH_METHOD_POLICY_REQUIRED` | 管理策略要求指定认证方式 | 使用管理员允许的方法完成认证 |
@@ -50,6 +52,16 @@ ICEDR 的 JSON 错误响应使用以下字段：
 | `AUTH_LAST_LOGIN_METHOD` | 操作会删除最后一种登录方式 | 先启用并验证另一种登录方式 |
 | `PASSKEY_CEREMONY_UNAVAILABLE` | 浏览器无法开始 Passkey 流程 | 检查 HTTPS、RP ID、Origin 和浏览器支持 |
 | `PASSKEY_VERIFICATION_FAILED` | Passkey 验证未通过 | 使用正确设备，检查系统时间和站点 Origin |
+
+## 角色权限与存储配额业务错误码
+
+| 错误码 | 状态码 | 附加字段 | 含义与处理方式 |
+| --- | --- | --- | --- |
+| `STORAGE_QUOTA_EXCEEDED` | `507` | `scope` (`user` \| `workspace` \| `policy` \| `global`) | 触达对应层级的存储配额上限；按 `scope` 清理个人空间、工作区空间或联系管理员提升配额 |
+| `STORAGE_QUOTA_INVALID` | `400` | — | 配额配置违反层级约束（必须满足 `userQuota <= workspaceQuota <= defaultPolicyQuota`）或数值非法 |
+| `WORKSPACE_PERMISSION_DENIED` | `403` | `capability`, `workspaceId` | 当前工作区角色（如 `viewer` / `contributor`）不具备该操作权限，或尝试操作他人文件/工作区标签 |
+| `WORKSPACE_LAST_MANAGER_PROTECTED` | `400` | — | 不能移除或降级工作区最后一位 `manager`，请先提升另一位成员为工作区管理员 |
+| `PLATFORM_LAST_OWNER_PROTECTED` | `400` / `403` | — | 不能降级系统最后一位平台 `owner`，或非 `owner` 管理员无权修改/移除平台 `owner` |
 
 ## 传输与预览业务错误码
 

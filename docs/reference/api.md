@@ -8,8 +8,15 @@
 - **OpenAPI / Swagger 文档**：在本地开发与非生产环境（`APP_ENV` / `NODE_ENV` 非 `production`）启动后端后，可访问 `/api/docs` 查看实时交互式 Swagger 文档；生产环境默认关闭公开 Swagger 暴露以收敛攻击面。
 - **数据格式**：除文件分片上传（二进制流 `application/octet-stream`）与文件下载流（支持 `Range` / `206 Partial Content`）外，请求与响应均使用 UTF-8 `application/json`。
 - **请求头约定**：
-  - 主站登录会话：`Authorization: Bearer <token>`
+  - 主站登录会话：`Authorization: Bearer <token>`（严格遵循 RFC 6750 §2.1 语法；无效或过期令牌在 `401` 响应头中返回 `WWW-Authenticate: Bearer realm="ICEDR", error="invalid_token"`）
+  - 5 分钟安全管理会话（Sudo Mode）：`X-Step-Up-Token: <stepUpToken>`（修改认证策略、OAuth、Passkey 配置、邮件配置、工作区外链策略、成员与平台角色等高危写操作必需；缺失或失效返回 `403` `code: "AUTH_REAUTH_REQUIRED"`, `purpose: "admin-security"`）
   - 外链访客访问会话：`X-Share-Access-Session: <accessSessionId>`（需要账号验证的外链可同时携带 `Authorization`）
+- **HTTP 状态与缓存语义（RFC 9110 / 9111 / 4918 / 6266）**：
+  - 非资源创建型动作接口（如 `POST /api/auth/login`、`POST /api/auth/logout`、批量文件移动/回收站/恢复、取消上传、恢复版本、合并标签、确认校验异常等）统一返回 `200 OK`。
+  - 所有安全 `GET` 接口零数据库写副作用；`/api/*` 默认返回 `Cache-Control: no-store`（公开站点设置与翻译接口除外），支持 `ETag` / `Last-Modified` 条件校验的下载与文本读取返回 `Cache-Control: private, no-cache` 并优先于 `Range` 评估 `If-None-Match` 返回 `304 Not Modified`。
+  - `PUT /api/file-nodes/:id/content` 的 `If-Match` 执行 RFC 9110 强比较（拒绝弱标签 `W/"..."` 与未加引号值）。
+  - 四级池化存储配额超限时返回 RFC 4918 `507 Insufficient Storage`（`code: "STORAGE_QUOTA_EXCEEDED"` 并携带 `scope: "user" | "workspace" | "policy" | "global"`）。
+  - `Workspace.rootNodeId` 允许为 `null`（采用虚拟工作区根目录模型，不再硬编码伪造节点 ID）。
 
 ## 接口权限矩阵
 
@@ -17,8 +24,9 @@
 | --- | --- | --- |
 | **匿名公开** | 无需 `Authorization` | `GET /api/health`、`GET /api/setup/status`、`GET /api/auth/settings`、`POST /api/auth/login`、`GET /api/shares/:token`（元数据）、`POST /api/shares/:token/access-sessions/anonymous`、`POST /api/shares/:token/access-sessions/email-code`、`POST /api/shares/:token/access-sessions/verify-email` |
 | **已验证分享访客** | `X-Share-Access-Session`（账号策略外链需已验证邮箱的登录态） | `GET /api/shares/:token`（含内容列表）、`POST /api/shares/:token/items/:nodeId/preview-intents`、`POST /api/shares/:token/items/:nodeId/download-intents`、`GET /api/shares/:token/items/:nodeId/download` |
-| **已登录成员** | `Authorization: Bearer <token>`，并具备对应工作区读写权限（`file:read/write`、`share:read/write`） | `GET /api/auth/me`、`/api/file-nodes/*`（文件列表、搜索、上传、预览、下载、回收站）、`/api/shares`（创建、查看本人分享、撤销本人分享）、`/api/transfers/*` |
-| **系统管理员** | `Authorization: Bearer <token>`，角色为 `owner` 或具备对应管理权限的 `admin`（敏感变更可能要求最近重新认证） | `GET /api/audit/events`（`audit:read`）、`/api/workspaces/*`、`/api/storage/*`、`/api/admin/storage-integrity/*`、`PATCH /api/auth/settings`、`/api/mail/*`、`/api/site/*`（`settings:manage`） |
+| **已登录用户（工作区角色矩阵）** | `Authorization: Bearer <token>`，按工作区成员角色 `manager` / `content_manager` / `contributor` / `viewer` 分级鉴权；个人空间（`spaceScope=personal`）严格隔离仅限所有者本人 | `GET /api/auth/me`（含 `workspaceRoles`）、`/api/file-nodes/*`、`/api/file-tags/*`、`/api/shares`、`/api/transfers/*` |
+| **工作区管理员（`manager`）** | `Authorization: Bearer <token>` + `X-Step-Up-Token`（写操作） | `GET/POST/PATCH/DELETE /api/workspaces/:workspaceId/members*`、`PATCH /api/workspaces/:workspaceId/share-settings`、工作区目录存储挂载与成员配额管理 |
+| **平台管理员（`owner` / `admin`）** | `Authorization: Bearer <token>` + `X-Step-Up-Token`（高危安全写操作必需；对他人 `personal` 个人空间无访问旁路，统一返回 `404`） | `GET /api/admin/users`、`PATCH /api/admin/users/:userId/role`、`GET /api/audit/events`（`audit:read`）、`/api/workspaces/*`、`/api/storage/*`、`/api/admin/storage-integrity/*`、`PUT /api/admin/auth-policy`、`PATCH /api/auth/settings`、`/api/identity/oauth/settings*`、`PATCH /api/auth/passkeys/settings`、`/api/mail/*`、`/api/site/*` |
 
 ## 分页、排序与过滤约定
 
@@ -35,7 +43,8 @@
 | `type` | `folder` \| `doc` \| `sheet` \| `image` \| `video` \| `archive` \| `other` | 按节点类型过滤 |
 | `state` | `active` \| `archived` \| `all` | 正常文件、回收站或全部（默认 `active`） |
 | `starred` | `true` \| `false` | 仅筛选已收藏或未收藏项 |
-| `shared` | `shared` \| `unshared` \| `all` | 按是否存在有效分享过滤 |
+| `tagId` / `tagged` | `string` / `true` \| `false` | 按指定标签或是否存在任意标签过滤 |
+| `shared` | `shared` \| `unshared` \| `all` | 按是否存在当前调用者可见的有效分享过滤 |
 | `createdFrom` / `createdTo` | ISO 8601 时间字符串 | 创建时间区间过滤 |
 | `updatedFrom` / `updatedTo` | ISO 8601 时间字符串 | 修改时间区间过滤 |
 | `minSizeBytes` / `maxSizeBytes` | 非负整数 | 文件字节大小区间过滤 |
@@ -76,7 +85,7 @@ Content-Type: application/json
 }
 ```
 
-**响应：`201 Created`**
+**响应：`200 OK`**
 
 ```json
 {
@@ -87,6 +96,9 @@ Content-Type: application/json
     "email": "admin@example.net",
     "displayName": "Workspace Admin",
     "role": "owner",
+    "workspaceRoles": {
+      "workspace-default": "manager"
+    },
     "emailVerified": true
   }
 }
@@ -255,6 +267,17 @@ Authorization: Bearer <token>
 }
 ```
 
+### 6. 工作区成员与平台用户角色管理（Sudo Mode）
+
+所有写接口均需携带 5 分钟可复用的 `X-Step-Up-Token`（通过 `POST /api/auth/security/reauth/password`、`passkey-verification` 或 `recovery-code` 传入 `"purpose": "admin-security"` 获取）：
+
+- `GET /api/workspaces/:workspaceId/members`：列出工作区成员、平台角色、工作区角色、个人配额与个人空间已用字节。
+- `POST /api/workspaces/:workspaceId/members`：按 `email` 或 `userId` 添加或更新工作区成员角色（`manager | content_manager | contributor | viewer`）。
+- `PATCH /api/workspaces/:workspaceId/members/:userId`：变更指定成员的工作区角色（保护最后一位 `manager` 不被降级）。
+- `DELETE /api/workspaces/:workspaceId/members/:userId`：移除工作区成员（保护最后一位 `manager`，且非 `owner` 不可移除平台 `owner`）。
+- `GET /api/admin/users`：列出全部平台账户、平台角色及所属工作区角色汇总（仅平台 `owner` / `admin`）。
+- `PATCH /api/admin/users/:userId/role`：更新平台角色（`owner | admin | user`；仅 `owner` 可授予/修改 `owner` 或其他 `admin`，并保护系统最后一位 `owner`）。
+
 ## 外链分享完整调用顺序
 
 外链访问页（`/share/s/:token`）需要严格按 **读取公开策略 -> 建立访问会话 -> 读取分享目录/文件 -> 申请预览或下载意图 -> 拉取文件流** 的顺序调用：
@@ -308,7 +331,10 @@ Authorization: Bearer <token>
 | 模块 | 常见 `code` / 生命周期错误码 | HTTP 状态 / 载体 | 触发场景与客户端动作 |
 | --- | --- | --- | --- |
 | 认证与安全 (`auth`) | `AUTH_SESSION_REQUIRED` / `AUTH_SESSION_EXPIRED` | HTTP `401` (`code`) | 未携带令牌或主会话过期，清理本地登录态并引导重新登录 |
-| 认证与安全 (`auth`) | `AUTH_REAUTH_REQUIRED` | HTTP `401` (`code`) | 修改安全/认证配置等敏感操作要求最近重新认证（密码、Passkey 或恢复码） |
+| 认证与安全 (`auth`) | `AUTH_REAUTH_REQUIRED` | HTTP `403` (`code`, `purpose`) | 修改高危安全/角色配置缺少或已超过 5 分钟 Sudo Mode 验证窗口，触发二次认证并通过 `X-Step-Up-Token` 重试 |
+| 权限与角色 (`rbac`) | `WORKSPACE_PERMISSION_DENIED` | HTTP `403` (`code`, `capability`) | 当前工作区角色（如 `viewer` / `contributor`）不具备对应写/管理能力 |
+| 权限与角色 (`rbac`) | `WORKSPACE_LAST_MANAGER_PROTECTED` / `PLATFORM_LAST_OWNER_PROTECTED` | HTTP `400` / `403` (`code`) | 拒绝移除或降级最后一位工作区管理员或平台所有者 |
+| 存储配额 (`storage`) | `STORAGE_QUOTA_EXCEEDED` | HTTP `507` (`code`, `scope`) | 触达个人（`user`）、工作区池化（`workspace`）、存储策略（`policy`）或全局/物理容量（`global`）配额上限 |
 | 文件与上传 (`file-nodes`) | `UPLOAD_SESSION_EXPIRED` / `DOWNLOAD_INTENT_EXPIRED` | 任务 `lifecycle.errorCode`（下载流过期请求本身返回 HTTP `404`） | 上传会话或下载意图已过期，重新创建会话/意图，不要复用旧 ID |
 | 文件与上传 (`file-nodes`) | `PREVIEW_UNSUPPORTED` / `PREVIEW_TOO_LARGE` | `200` / `201` 预览意图响应（`status: "failed"` + `lifecycle.errorCode`） | 格式不支持在线预览或超出体积上限（不会抛出 HTTP `400`/`422`，`lifecycle.retryable` 为 `false`），检查意图状态并引导下载原文件 |
 | 传输生命周期 (`transfers`) | `TRANSFER_STATE_CONFLICT` | HTTP `409` (`code`) | 并发更新与服务端终态冲突，重新查询最新任务状态 |
