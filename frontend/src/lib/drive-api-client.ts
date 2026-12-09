@@ -9,6 +9,10 @@ import {
   safeRemoveLocalStorage,
   safeSetLocalStorage,
 } from "./safe-storage";
+import type {
+  AuthenticationStepUp,
+  AuthenticationStepUpPurpose,
+} from "./drive-api-types";
 
 export type DriveApiAuthMode = "required" | "optional" | "none";
 export type DriveApiUnauthorizedPolicy = "local" | "reauth" | "session";
@@ -16,11 +20,18 @@ export type DriveApiUnauthorizedPolicy = "local" | "reauth" | "session";
 export type DriveApiRequestOptions = {
   auth?: DriveApiAuthMode;
   fallbackMessage?: string;
+  stepUpRetry?: boolean;
   timeoutMs?: number;
   unauthorized?: DriveApiUnauthorizedPolicy;
 };
 
+export type DriveApiStepUpHandler = (
+  purpose: AuthenticationStepUpPurpose,
+) => Promise<AuthenticationStepUp | null>;
+
 const defaultDriveApiTimeoutMs = 30_000;
+const stepUpTokenHeaderName = "X-Step-Up-Token";
+const stepUpSafetyMarginMs = 2_000;
 
 export type DriveApiAuthExpiredEvent = {
   hadToken: boolean;
@@ -30,6 +41,9 @@ type DriveApiAuthExpiredListener = (event: DriveApiAuthExpiredEvent) => void;
 
 const authExpiredListeners = new Set<DriveApiAuthExpiredListener>();
 let authExpirationNotified = false;
+let cachedAdminStepUp: { expiresAtMs: number; token: string } | null = null;
+let activeStepUpHandler: DriveApiStepUpHandler | null = null;
+let inFlightStepUpPrompt: Promise<AuthenticationStepUp | null> | null = null;
 
 export function getApiBaseUrl() {
   const configuredBaseUrl = readConfiguredApiBaseUrl();
@@ -77,12 +91,45 @@ export function getStoredAuthToken() {
 
 export function setStoredAuthToken(token: string) {
   safeSetLocalStorage(authTokenStorageKey, token);
+  cachedAdminStepUp = null;
   authExpirationNotified = false;
 }
 
 export function clearStoredAuthToken() {
   safeRemoveLocalStorage(authTokenStorageKey);
+  cachedAdminStepUp = null;
   authExpirationNotified = false;
+}
+
+export function getCachedAdminStepUpToken(): string | null {
+  if (!cachedAdminStepUp) return null;
+  if (cachedAdminStepUp.expiresAtMs <= Date.now() + stepUpSafetyMarginMs) {
+    cachedAdminStepUp = null;
+    return null;
+  }
+  return cachedAdminStepUp.token;
+}
+
+export function setCachedAdminStepUpToken(token: string, expiresAt: string) {
+  const parsed = Date.parse(expiresAt);
+  if (!token.trim() || !Number.isFinite(parsed)) {
+    cachedAdminStepUp = null;
+    return;
+  }
+  cachedAdminStepUp = { expiresAtMs: parsed, token: token.trim() };
+}
+
+export function clearCachedAdminStepUpToken() {
+  cachedAdminStepUp = null;
+}
+
+export function registerDriveApiStepUpHandler(handler: DriveApiStepUpHandler) {
+  activeStepUpHandler = handler;
+  return () => {
+    if (activeStepUpHandler === handler) {
+      activeStepUpHandler = null;
+    }
+  };
 }
 
 export function getAuthHeaders(): Record<string, string> {
@@ -113,6 +160,18 @@ export async function fetchDriveApiResponse(
   const requestToken = authMode === "none" ? null : getStoredAuthToken();
   if (requestToken && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${requestToken}`);
+  }
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (
+    authMode !== "none" &&
+    method !== "GET" &&
+    method !== "HEAD" &&
+    !headers.has(stepUpTokenHeaderName)
+  ) {
+    const cachedStepUp = getCachedAdminStepUpToken();
+    if (cachedStepUp) {
+      headers.set(stepUpTokenHeaderName, cachedStepUp);
+    }
   }
 
   let response: Response;
@@ -146,6 +205,40 @@ export async function fetchDriveApiResponse(
       response,
       await readDriveApiError(response, options.fallbackMessage),
     );
+    if (
+      apiError.status === 403 &&
+      apiError.code === "AUTH_REAUTH_REQUIRED" &&
+      options.stepUpRetry !== false &&
+      activeStepUpHandler
+    ) {
+      const requestedPurpose: AuthenticationStepUpPurpose =
+        apiError.details?.purpose === "manage-authenticators"
+          ? "manage-authenticators"
+          : "admin-security";
+      if (requestedPurpose === "admin-security") {
+        clearCachedAdminStepUpToken();
+      }
+      const prompt =
+        inFlightStepUpPrompt ??
+        (inFlightStepUpPrompt = activeStepUpHandler(requestedPurpose).finally(
+          () => {
+            inFlightStepUpPrompt = null;
+          },
+        ));
+      const stepUp = await prompt;
+      if (stepUp?.token) {
+        if (requestedPurpose === "admin-security") {
+          setCachedAdminStepUpToken(stepUp.token, stepUp.expiresAt);
+        }
+        const retryHeaders = new Headers(init?.headers);
+        retryHeaders.set(stepUpTokenHeaderName, stepUp.token);
+        return fetchDriveApiResponse(
+          path,
+          { ...init, headers: retryHeaders },
+          { ...options, stepUpRetry: false },
+        );
+      }
+    }
     handleDriveApiUnauthorized(apiError, {
       auth: authMode,
       requestToken,
@@ -247,6 +340,7 @@ function handleSessionUnauthorized(
   if (requestToken) {
     safeRemoveLocalStorage(authTokenStorageKey);
   }
+  cachedAdminStepUp = null;
   if (authMode !== "required" || authExpirationNotified) return;
 
   authExpirationNotified = true;

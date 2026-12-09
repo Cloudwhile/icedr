@@ -6,7 +6,7 @@ export const reportFileName = "Quarterly Report.txt";
 export const budgetFileName = "Budget Forecast.csv";
 
 export const corsHeaders = {
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Step-Up-Token",
   "Access-Control-Allow-Methods": "DELETE, GET, OPTIONS, PATCH, POST, PUT",
   "Access-Control-Allow-Origin": "*",
 };
@@ -514,6 +514,7 @@ export function currentUser(theme: "light" | "dark" = "light") {
     role: "admin",
     theme,
     timezone: "UTC",
+    workspaceRoles: { [workspaceId]: "manager" },
   };
 }
 
@@ -559,6 +560,8 @@ export function storageUsage() {
     versionBytes: 0,
     versionCount: 0,
     workspaceId,
+    workspacePooledUsedBytes: 6144,
+    workspaceQuotaBytes: 1024 * 1024,
   };
 }
 

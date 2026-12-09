@@ -202,4 +202,49 @@ describe("drive api errors", () => {
       ),
     ).toBe(false);
   });
+
+  it("classifies HTTP 507 as quota error and resolves scope-specific STORAGE_QUOTA_EXCEEDED messages", async () => {
+    expect(new DriveApiError("Insufficient storage", 507).kind).toBe("quota");
+
+    for (const [scope, expectedKey] of [
+      ["user", "errors.storageQuotaExceededUser"],
+      ["workspace", "errors.storageQuotaExceededWorkspace"],
+      ["policy", "errors.storageQuotaExceededPolicy"],
+      ["global", "errors.storageQuotaExceededGlobal"],
+    ] as const) {
+      const response = new Response(
+        JSON.stringify({
+          code: "STORAGE_QUOTA_EXCEEDED",
+          message: "Quota exceeded",
+          scope,
+        }),
+        { headers: { "content-type": "application/json" }, status: 507 },
+      );
+      const parsed = await readDriveApiError(response);
+      const apiError = createDriveApiResponseError(response, parsed);
+      expect(apiError.kind).toBe("quota");
+      expect(getDriveApiErrorMessage(apiError, t)).toBe(expectedKey);
+    }
+  });
+
+  it("maps RBAC protection error codes cleanly", () => {
+    expect(
+      getDriveApiErrorMessage(
+        new DriveApiError("Denied", 403, "WORKSPACE_PERMISSION_DENIED"),
+        t,
+      ),
+    ).toBe("errors.workspacePermissionDenied");
+    expect(
+      getDriveApiErrorMessage(
+        new DriveApiError("Protected", 400, "WORKSPACE_LAST_MANAGER_PROTECTED"),
+        t,
+      ),
+    ).toBe("errors.workspaceLastManagerProtected");
+    expect(
+      getDriveApiErrorMessage(
+        new DriveApiError("Protected", 400, "PLATFORM_LAST_OWNER_PROTECTED"),
+        t,
+      ),
+    ).toBe("errors.platformLastOwnerProtected");
+  });
 });

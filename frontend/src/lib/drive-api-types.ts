@@ -426,6 +426,8 @@ export type StorageUsage = {
   usagePercent: number | null;
   versionBytes: number;
   versionCount: number;
+  workspacePooledUsedBytes?: number;
+  workspaceQuotaBytes?: number | null;
   updatedAt: string;
 };
 
@@ -502,11 +504,19 @@ export type FilePolicySettings = {
   updatedAt: string;
 };
 
+export type PlatformRole = "owner" | "admin" | "user" | "member";
+export type WorkspaceRole =
+  | "manager"
+  | "content_manager"
+  | "contributor"
+  | "viewer";
+
 export type AuthUser = {
   id: string;
   email: string;
   displayName: string;
-  role: "owner" | "admin" | "member";
+  role: PlatformRole;
+  workspaceRoles?: Record<string, WorkspaceRole>;
   avatarUrl: string | null;
   locale: string | null;
   theme: string | null;
@@ -756,10 +766,15 @@ export type AuthenticationMethodStatus = {
   };
 };
 
+export type AuthenticationStepUpPurpose =
+  | "manage-authenticators"
+  | "admin-security";
+
 export type AuthenticationStepUp = {
   token: string;
   expiresAt: string;
   method: "password" | "passkey" | "oauth" | "recovery";
+  purpose?: AuthenticationStepUpPurpose;
 };
 
 export type RecoveryCodeSet = {
@@ -820,7 +835,7 @@ export type WorkspaceShareSettings = {
 export type WorkspaceResponse = {
   id: string;
   name: string;
-  rootNodeId: string;
+  rootNodeId: string | null;
   memberCount: number;
   createdAt: string;
   updatedAt: string;

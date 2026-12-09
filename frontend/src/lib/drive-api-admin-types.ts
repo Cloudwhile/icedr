@@ -3,9 +3,11 @@ import type {
   AuditEventResponse,
   AuthSettings,
   PasskeySettings,
+  PlatformRole,
   StorageSettings,
   StorageUsage,
   FileVersionResponse,
+  WorkspaceRole,
 } from "./drive-api-types";
 
 export type AdminAuditActor = AuditEventResponse["actor"];
@@ -316,4 +318,35 @@ export type StorageIntegrityTargetVersion = FileVersionResponse & {
     | "mismatch"
     | "failed";
   lastVerifiedAt: string | null;
+};
+
+export type WorkspaceMemberResponse = {
+  workspaceId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  platformRole: Exclude<PlatformRole, "member">;
+  workspaceRole: WorkspaceRole;
+  storageQuotaBytes: number | null;
+  personalUsedBytes: number;
+  joinedAt: string;
+  updatedAt: string;
+};
+
+export type UpsertWorkspaceMemberInput = {
+  email?: string;
+  role: WorkspaceRole;
+  userId?: string;
+};
+
+export type AdminPlatformUserResponse = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Exclude<PlatformRole, "member">;
+  emailVerified: boolean;
+  storageQuotaBytes: number | null;
+  personalUsedBytes: number;
+  workspaceRoles: Record<string, WorkspaceRole>;
+  createdAt: string;
 };

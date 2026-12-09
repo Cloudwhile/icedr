@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShareAccountAccessSession } from "./drive-api-files";
 import {
+  clearCachedAdminStepUpToken,
   clearStoredAuthToken,
+  getCachedAdminStepUpToken,
   getStoredAuthToken,
+  registerDriveApiStepUpHandler,
   requestDriveApi,
   resetDriveApiAuthExpiredNotification,
   setStoredAuthToken,
@@ -190,5 +193,70 @@ describe("drive api authentication policy", () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(new Headers(init.headers).has("Authorization")).toBe(false);
     expect(getStoredAuthToken()).toBe("token-a");
+  });
+
+  it("prompts for Sudo Mode on 403 AUTH_REAUTH_REQUIRED, caches token for 5 minutes, and retries once", async () => {
+    setStoredAuthToken("admin-session-token");
+    clearCachedAdminStepUpToken();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            code: "AUTH_REAUTH_REQUIRED",
+            message: "Recent security re-authentication is required",
+            purpose: "admin-security",
+          },
+          { status: 403 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const stepUpHandler = vi.fn().mockResolvedValue({
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      method: "password",
+      purpose: "admin-security",
+      token: "sudo-token-123",
+    });
+    const unregister = registerDriveApiStepUpHandler(stepUpHandler);
+
+    try {
+      await expect(
+        requestDriveApi("/auth/settings", {
+          body: JSON.stringify({ localEnabled: true }),
+          method: "PATCH",
+        }),
+      ).resolves.toEqual({ ok: true });
+
+      expect(stepUpHandler).toHaveBeenCalledTimes(1);
+      expect(stepUpHandler).toHaveBeenCalledWith("admin-security");
+      expect(getCachedAdminStepUpToken()).toBe("sudo-token-123");
+
+      const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+      expect(new Headers(retryInit.headers).get("X-Step-Up-Token")).toBe(
+        "sudo-token-123",
+      );
+
+      // Subsequent mutating request reuses cached Sudo token without re-prompting.
+      await expect(
+        requestDriveApi("/mail/settings", {
+          body: JSON.stringify({ enabled: true }),
+          method: "PATCH",
+        }),
+      ).resolves.toEqual({ ok: true });
+      expect(stepUpHandler).toHaveBeenCalledTimes(1);
+      const [, thirdInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+      expect(new Headers(thirdInit.headers).get("X-Step-Up-Token")).toBe(
+        "sudo-token-123",
+      );
+
+      // Clearing auth session revokes the cached Sudo token immediately.
+      clearStoredAuthToken();
+      expect(getCachedAdminStepUpToken()).toBeNull();
+    } finally {
+      unregister();
+    }
   });
 });

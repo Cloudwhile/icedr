@@ -16,6 +16,7 @@ import type {
   AdminSettings,
   AuthenticationMethodStatus,
   AuthenticationStepUp,
+  AuthenticationStepUpPurpose,
   AuthSession,
   AuthSettings,
   AuthUser,
@@ -407,12 +408,15 @@ export function fetchAuthenticationMethodStatus() {
   return requestDriveApi<AuthenticationMethodStatus>("/auth/security/methods");
 }
 
-export function reauthenticateWithPassword(password: string) {
+export function reauthenticateWithPassword(
+  password: string,
+  purpose?: AuthenticationStepUpPurpose,
+) {
   return requestDriveApi<AuthenticationStepUp>(
     "/auth/security/reauth/password",
     {
       method: "POST",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, ...(purpose ? { purpose } : {}) }),
     },
     reauthenticationRequest,
   );
@@ -430,6 +434,7 @@ export function createPasskeyStepUpOptions() {
 
 export function verifyPasskeyStepUp(input: {
   ceremonyId: string;
+  purpose?: AuthenticationStepUpPurpose;
   response: unknown;
 }) {
   return requestDriveApi<AuthenticationStepUp>(
@@ -442,22 +447,29 @@ export function verifyPasskeyStepUp(input: {
   );
 }
 
-export function reauthenticateWithRecoveryCode(code: string) {
+export function reauthenticateWithRecoveryCode(
+  code: string,
+  purpose?: AuthenticationStepUpPurpose,
+) {
   return requestDriveApi<AuthenticationStepUp>(
     "/auth/security/reauth/recovery-code",
     {
       method: "POST",
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, ...(purpose ? { purpose } : {}) }),
     },
     reauthenticationRequest,
   );
 }
 
-export async function startOAuthStepUp(providerId?: string) {
+export async function startOAuthStepUp(
+  providerId?: string,
+  purpose?: AuthenticationStepUpPurpose,
+) {
   const flowToken = createOAuthFlowToken();
-  const query = providerId
-    ? `?providerId=${encodeURIComponent(providerId)}`
-    : "";
+  const params = new URLSearchParams();
+  if (providerId) params.set("providerId", providerId);
+  if (purpose) params.set("purpose", purpose);
+  const query = params.toString() ? `?${params.toString()}` : "";
   const response = await requestDriveApi<OAuthStartResponse>(
     `/auth/security/reauth/oauth-start${query}`,
     {
@@ -471,14 +483,20 @@ export async function startOAuthStepUp(providerId?: string) {
   return response;
 }
 
-export async function exchangeOAuthStepUpCode(code?: string) {
+export async function exchangeOAuthStepUpCode(
+  code?: string,
+  purpose?: AuthenticationStepUpPurpose,
+) {
   requireOAuthBrowserFlow('step-up');
   return requestDriveApi<AuthenticationStepUp>(
     "/auth/security/reauth/oauth-exchange",
     {
       credentials: "include",
       method: "POST",
-      body: JSON.stringify(code ? { code } : {}),
+      body: JSON.stringify({
+        ...(code ? { code } : {}),
+        ...(purpose ? { purpose } : {}),
+      }),
     },
     reauthenticationRequest,
   );

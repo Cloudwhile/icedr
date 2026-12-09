@@ -6,6 +6,7 @@ export type DriveApiErrorKind =
   | "html-response"
   | "network"
   | "not-found"
+  | "quota"
   | "rate-limited"
   | "server"
   | "unknown"
@@ -119,6 +120,12 @@ export async function readDriveApiError(response: Response, fallback = "Drive AP
         extraDetails[key] = val;
       }
     }
+    for (const key of ["scope", "purpose", "capability"] as const) {
+      const val = (body as Record<string, unknown>)[key];
+      if (typeof val === "string" && val.trim()) {
+        extraDetails[key] = val.trim();
+      }
+    }
     return {
       message: resolvedMessage || fallback,
       code: typeof code === "string" ? code : undefined,
@@ -173,7 +180,7 @@ export function getDriveApiErrorMessageKey(
   const transferFailureKey = getTransferFailureMessageKey(error.code);
   if (transferFailureKey) return transferFailureKey;
   if (scope === "share") return getShareErrorMessageKey(error);
-  const sharedCodeKey = getCommonErrorCodeMessageKey(error.code);
+  const sharedCodeKey = getCommonErrorCodeMessageKey(error.code, error.details);
   if (sharedCodeKey) return sharedCodeKey;
   if (scope === "form") return getFormErrorMessageKey(error);
 
@@ -192,6 +199,8 @@ export function getDriveApiErrorMessageKey(
       return "errors.network";
     case "not-found":
       return "errors.notFound";
+    case "quota":
+      return "errors.storageQuotaExceeded";
     case "rate-limited":
       return "errors.rateLimited";
     case "server":
@@ -305,12 +314,29 @@ function getShareErrorMessageKey(error: DriveApiError): string {
   }
 }
 
-function getCommonErrorCodeMessageKey(code?: string): string | null {
+function getCommonErrorCodeMessageKey(
+  code?: string,
+  details?: Record<string, unknown>,
+): string | null {
   switch (code) {
-    case "STORAGE_QUOTA_EXCEEDED":
+    case "STORAGE_QUOTA_EXCEEDED": {
+      const scope = details?.scope;
+      if (scope === "user") return "errors.storageQuotaExceededUser";
+      if (scope === "workspace") return "errors.storageQuotaExceededWorkspace";
+      if (scope === "policy") return "errors.storageQuotaExceededPolicy";
+      if (scope === "global") return "errors.storageQuotaExceededGlobal";
       return "errors.storageQuotaExceeded";
+    }
     case "STORAGE_QUOTA_INVALID":
       return "errors.storageQuotaInvalid";
+    case "AUTH_REAUTH_REQUIRED":
+      return "errors.reauthenticationRequired";
+    case "WORKSPACE_PERMISSION_DENIED":
+      return "errors.workspacePermissionDenied";
+    case "WORKSPACE_LAST_MANAGER_PROTECTED":
+      return "errors.workspaceLastManagerProtected";
+    case "PLATFORM_LAST_OWNER_PROTECTED":
+      return "errors.platformLastOwnerProtected";
     case "STORAGE_S3_OBJECTS_EXIST":
       return "errors.storageS3ObjectsExist";
     case "STORAGE_ACTIVE_MULTIPART_UPLOADS":
@@ -395,6 +421,7 @@ function classifyDriveApiStatus(status?: number, code?: string): DriveApiErrorKi
   if (status === 409 || status === 412) return "conflict";
   if (status === 410) return "gone";
   if (status === 429) return "rate-limited";
+  if (status === 507 || code === "STORAGE_QUOTA_EXCEEDED") return "quota";
   if (status >= 500) return "server";
   return "unknown";
 }

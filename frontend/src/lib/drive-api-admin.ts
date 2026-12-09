@@ -9,6 +9,7 @@ import type {
   AdminOverviewResponse,
   AdminAuthPolicyInput,
   AdminAuthPolicyResponse,
+  AdminPlatformUserResponse,
   AdminStoragePolicyInput,
   AdminStoragePolicyResponse,
   CreateStorageIntegrityTaskInput,
@@ -22,7 +23,10 @@ import type {
   StorageIntegrityTasksResponse,
   StorageIntegrityTargetsResponse,
   StorageIntegrityTargetVersion,
+  UpsertWorkspaceMemberInput,
+  WorkspaceMemberResponse,
 } from "./drive-api-admin-types";
+import type { PlatformRole, WorkspaceRole } from "./drive-api-types";
 
 export function fetchAdminOverview(
   scope: AdminScope,
@@ -303,6 +307,69 @@ export function cleanupExpiredTrash() {
     ok: boolean;
     trashRetentionDays: number;
   }>("/file-nodes/trash/cleanup", { method: "POST" });
+}
+
+export function fetchWorkspaceMembers(
+  workspaceId: string,
+  options: AdminAuditRequestOptions = {},
+) {
+  return requestDriveApi<WorkspaceMemberResponse[]>(
+    `/workspaces/${encodeURIComponent(requireWorkspaceId(workspaceId))}/members`,
+    { signal: options.signal },
+  );
+}
+
+export function addWorkspaceMember(
+  workspaceId: string,
+  input: UpsertWorkspaceMemberInput,
+) {
+  return requestDriveApi<WorkspaceMemberResponse>(
+    `/workspaces/${encodeURIComponent(requireWorkspaceId(workspaceId))}/members`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+) {
+  return requestDriveApi<WorkspaceMemberResponse>(
+    `/workspaces/${encodeURIComponent(requireWorkspaceId(workspaceId))}/members/${encodeURIComponent(userId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    },
+  );
+}
+
+export function removeWorkspaceMember(workspaceId: string, userId: string) {
+  return requestDriveApi<{ ok: boolean; userId: string; workspaceId: string }>(
+    `/workspaces/${encodeURIComponent(requireWorkspaceId(workspaceId))}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function fetchAdminUsers(options: AdminAuditRequestOptions = {}) {
+  return requestDriveApi<AdminPlatformUserResponse[]>("/admin/users", {
+    signal: options.signal,
+  });
+}
+
+export function updateAdminUserRole(
+  userId: string,
+  role: Exclude<PlatformRole, "member">,
+) {
+  return requestDriveApi<AdminPlatformUserResponse>(
+    `/admin/users/${encodeURIComponent(userId)}/role`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    },
+  );
 }
 
 function normalizeStorageIntegrityTaskInput(
