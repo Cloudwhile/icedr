@@ -151,6 +151,12 @@ function getAdminDocumentTitleParts(
   pathname: string,
   t: ReturnType<typeof useTranslations>,
 ): DocumentTitleParts {
+  if (pathname === "/admin/members") {
+    return {
+      title: t("admin.members.title"),
+      subtitle: t("admin.members.subtitle"),
+    };
+  }
   if (pathname === "/admin/audit") return { title: t("audit.title"), subtitle: t("audit.subtitle") };
   if (pathname === "/admin/status") {
     return {

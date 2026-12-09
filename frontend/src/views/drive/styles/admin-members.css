@@ -1,0 +1,319 @@
+/*
+ * Constraint brief (Refactoring UI Workflow B + modern-web-guidance responsive-table & tabs):
+ * - Hierarchy: Primary = member/user table & role selectors; Secondary = add-member form & quota controls; Tertiary = metadata pills & joined timestamps.
+ * - Actions: One primary solid CTA ("Add member"); secondary surface actions for quota save; tertiary subtle danger action for removal.
+ * - Tokens: Uses ICEDR existing design system custom properties (--ui-surface, --drive-ui-*, --text-ui-*, --radius-*, --font-weight-*).
+ */
+
+.admin-members-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.admin-members-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--drive-ui-line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.admin-members-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-members-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin-members-tab:hover {
+  color: var(--drive-ui-ink);
+}
+
+.admin-members-tab:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
+.admin-members-tab[aria-selected="true"] {
+  color: var(--ui-accent-text);
+}
+
+.admin-members-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--ui-accent-text);
+}
+
+.admin-members-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ui-surface-muted, rgba(128, 128, 128, 0.12));
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.admin-members-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--ui-surface);
+  min-width: 0;
+}
+
+.admin-members-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-members-card-title {
+  margin: 0;
+  color: var(--drive-ui-ink);
+  font-size: var(--text-ui-md, 15px);
+  font-weight: var(--font-weight-semibold);
+}
+
+.admin-members-card-desc {
+  margin: 4px 0 0;
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+  max-width: 65ch;
+  line-height: 1.5;
+}
+
+.admin-members-add-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(170px, 0.8fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-members-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-members-field label {
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.admin-members-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--drive-ui-line);
+  border-radius: var(--radius-md, 10px);
+  background: var(--ui-surface);
+  container-type: inline-size;
+}
+
+.admin-members-table-wrapper:focus-visible {
+  outline: 2px solid var(--ui-focus-outline);
+  outline-offset: 2px;
+}
+
+.admin-members-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-ui-sm);
+  text-align: left;
+}
+
+.admin-members-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.admin-members-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--ui-surface);
+}
+
+.admin-members-table thead th {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--drive-ui-line);
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.admin-members-table tbody tr:not(:last-child) th,
+.admin-members-table tbody tr:not(:last-child) td {
+  border-bottom: 1px solid var(--drive-ui-line);
+}
+
+.admin-members-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--ui-surface);
+  padding: 12px 14px;
+  font-weight: var(--font-weight-medium);
+  vertical-align: middle;
+}
+
+.admin-members-table tbody td {
+  padding: 12px 14px;
+  color: var(--drive-ui-ink);
+  vertical-align: middle;
+}
+
+.admin-members-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+}
+
+.admin-members-name {
+  color: var(--drive-ui-ink);
+  font-weight: var(--font-weight-semibold);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-members-email {
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+}
+
+.admin-members-role-select {
+  min-width: 168px;
+}
+
+.admin-members-quota-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.admin-members-quota-usage {
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-xs);
+}
+
+.admin-members-quota-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-members-quota-input {
+  width: 96px;
+}
+
+.admin-members-workspace-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-members-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.admin-members-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--drive-ui-subtle);
+  font-size: var(--text-ui-sm);
+}
+
+@container (width < 680px) {
+  .admin-members-add-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-members-table,
+  .admin-members-table thead,
+  .admin-members-table tbody,
+  .admin-members-table tr,
+  .admin-members-table th,
+  .admin-members-table td {
+    display: block;
+  }
+
+  .admin-members-table thead {
+    display: none;
+  }
+
+  .admin-members-table tbody tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--drive-ui-line);
+  }
+
+  .admin-members-table tbody tr:not(:last-child) th,
+  .admin-members-table tbody tr:not(:last-child) td {
+    border-bottom: 0;
+  }
+
+  .admin-members-table tbody th {
+    position: static;
+    padding: 0 0 10px;
+  }
+
+  .admin-members-table tbody td {
+    padding: 6px 0;
+  }
+
+  .admin-members-table tbody td::before {
+    content: attr(data-label) ": ";
+    display: block;
+    margin-bottom: 4px;
+    color: var(--drive-ui-subtle);
+    font-size: var(--text-ui-xs);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .admin-members-actions {
+    justify-content: flex-start;
+  }
+}

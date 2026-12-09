@@ -3,7 +3,7 @@ import {
   type AdminScope,
 } from "./admin-scope";
 
-export type AdminPanel = "overview" | "status" | "audit" | "system";
+export type AdminPanel = "overview" | "members" | "status" | "audit" | "system";
 export type AdminSystemSection =
   | "platform"
   | "oauth"
@@ -14,6 +14,7 @@ export type AdminSystemSection =
 
 const panelSegments: Record<AdminPanel, string> = {
   audit: "audit",
+  members: "members",
   overview: "overview",
   status: "status",
   system: "system",
@@ -98,7 +99,11 @@ export function buildAdminUrl(path: string, scope: AdminScope) {
 }
 
 export function getAdminPanelScope(panel: AdminPanel, current: AdminScope) {
-  return panel === "status" ? ({ kind: "system" } as const) : current;
+  if (panel === "status") return { kind: "system" } as const;
+  if (panel === "members" && current.kind === "system") {
+    return { kind: "all" } as const;
+  }
+  return current;
 }
 
 export function shouldShowAdminGlobalRefresh(

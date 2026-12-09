@@ -1,7 +1,7 @@
 "use client";
 
 import { AppMenu, type AppMenuItem } from "./app-menu";
-import { isAdminUser } from "@/features/auth/permissions";
+import { isAdminUser, isWorkspaceManager } from "@/features/auth/permissions";
 import type { AuthUser } from "@/lib/drive-api";
 import type { Palette } from "@/features/file/model";
 import { LocalIcon } from "./app-icon";
@@ -27,7 +27,9 @@ export function UserAccountMenu({
   const displayName = currentUser?.displayName?.trim() || (currentUser ? t("app.account") : t("app.accountGuest"));
   const items: AppMenuItem[] = [];
 
-  const showAdminEntry = isAdminUser(currentUser) && Boolean(onOpenAdmin);
+  const showAdminEntry =
+    (isAdminUser(currentUser) || isWorkspaceManager(currentUser)) &&
+    Boolean(onOpenAdmin);
 
   if (showAdminEntry) {
     items.push({

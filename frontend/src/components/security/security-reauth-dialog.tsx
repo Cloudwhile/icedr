@@ -11,6 +11,7 @@ import {
   verifyPasskeyStepUp,
   type AuthenticationMethodStatus,
   type AuthenticationStepUp,
+  type AuthenticationStepUpPurpose,
 } from "@/lib/drive-api";
 import { getDriveApiErrorMessage } from "@/lib/drive-api-errors";
 import { AppAlert } from "@/components/ui/app-alert";
@@ -46,14 +47,16 @@ export function SecurityReauthDialog({
   open,
   palette,
   purpose,
+  stepUpPurpose = "manage-authenticators",
 }: {
   methods: AuthenticationMethodStatus["methods"] | null;
   onAuthenticated: (stepUp: AuthenticationStepUp) => void;
   onClose: () => void;
-  onOAuthRedirect: () => Promise<void>;
+  onOAuthRedirect?: () => Promise<void>;
   open: boolean;
   palette: Palette;
   purpose: string;
+  stepUpPurpose?: AuthenticationStepUpPurpose;
 }) {
   const t = useTranslations();
   const titleId = useId();
@@ -68,8 +71,8 @@ export function SecurityReauthDialog({
     };
   }, [open]);
   const availableMethods = useMemo(
-    () => getAvailableMethods(methods),
-    [methods],
+    () => getAvailableMethods(methods, Boolean(onOAuthRedirect)),
+    [methods, onOAuthRedirect],
   );
   const [preferredMethod, setSelectedMethod] = useState<ReauthenticationMethod | null>(
     () => availableMethods[0] ?? null,
@@ -121,7 +124,7 @@ export function SecurityReauthDialog({
         setError(t("auth.passwordLengthInvalid"));
         return;
       }
-      complete(reauthenticateWithPassword(password));
+      complete(reauthenticateWithPassword(password, stepUpPurpose));
       return;
     }
     if (selectedMethod === "recovery") {
@@ -129,7 +132,12 @@ export function SecurityReauthDialog({
         setError(t("auth.recoveryCodeFormatInvalid"));
         return;
       }
-      complete(reauthenticateWithRecoveryCode(formatRecoveryCode(recoveryCode)));
+      complete(
+        reauthenticateWithRecoveryCode(
+          formatRecoveryCode(recoveryCode),
+          stepUpPurpose,
+        ),
+      );
       return;
     }
     if (selectedMethod === "passkey") {
@@ -140,6 +148,7 @@ export function SecurityReauthDialog({
             (response) =>
               verifyPasskeyStepUp({
                 ceremonyId: ceremony.ceremonyId,
+                purpose: stepUpPurpose,
                 response,
               }),
           );
@@ -148,6 +157,7 @@ export function SecurityReauthDialog({
       );
       return;
     }
+    if (!onOAuthRedirect) return;
     setBusy(true);
     setError(null);
     void onOAuthRedirect()
@@ -209,6 +219,11 @@ export function SecurityReauthDialog({
         }}
       >
         <AppDialogBody>
+          {stepUpPurpose === "admin-security" ? (
+            <AppAlert compact icon="shield" tone="info">
+              {t("settings.reauthSudoModeHint")}
+            </AppAlert>
+          ) : null}
           {availableMethods.length > 0 ? (
             <>
               <div
@@ -352,12 +367,15 @@ export function SecurityReauthDialog({
 
 function getAvailableMethods(
   methods: AuthenticationMethodStatus["methods"] | null,
+  allowOAuth = true,
 ): ReauthenticationMethod[] {
   if (!methods) return [];
   return [
     methods.password ? ("password" as const) : null,
     methods.passkey ? ("passkey" as const) : null,
-    (methods.oauthStepUp ?? methods.oauth) ? ("oauth" as const) : null,
+    allowOAuth && (methods.oauthStepUp ?? methods.oauth)
+      ? ("oauth" as const)
+      : null,
     methods.recoveryCodes > 0 ? ("recovery" as const) : null,
   ].filter((method): method is ReauthenticationMethod => Boolean(method));
 }

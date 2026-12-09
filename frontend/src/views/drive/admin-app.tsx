@@ -6,6 +6,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type Dispatch,
   type SetStateAction,
@@ -20,7 +21,7 @@ import { AppAlert } from "@/components/ui/app-alert";
 import { showAppToast } from "@/components/ui/app-toast-store";
 import { UserAccountMenu } from "@/components/ui/user-account-menu";
 import { usePathname, useRouter, useSearchParams } from "@/compat/navigation";
-import { isAdminUser } from "@/features/auth/permissions";
+import { isAdminUser, isWorkspaceManager } from "@/features/auth/permissions";
 import {
   DEFAULT_ADMIN_AUDIT_FILTERS,
   parseAdminAuditFilters,
@@ -60,18 +61,25 @@ import {
   fetchAdminAuditEvents,
   fetchAdminHealth,
   fetchAdminOverview,
+  fetchAuthenticationMethodStatus,
   fetchPublicSiteSettings,
   fetchStorageSettings,
   fetchStorageUsage,
   fetchSystemOverview,
   fetchWorkspaces,
   logoutLocalUser,
+  registerDriveApiStepUpHandler,
   type AdminAuditFilters,
+  type AuthenticationMethodStatus,
+  type AuthenticationStepUp,
+  type AuthenticationStepUpPurpose,
   type AuthUser,
 } from "@/lib/drive-api";
 import { AuthGate } from "@/components/auth/auth-gate";
+import { SecurityReauthDialog } from "@/components/security/security-reauth-dialog";
 import { LocalizedDriveShell } from "./drive-shell";
 import { AdminAuditPanel } from "./admin-audit-panel";
+import { AdminMembersPanel } from "./admin-members-panel";
 import { OAuthAdminSettingsPage } from "./drive-oauth-admin-settings";
 import { DriveSystemSettings } from "./drive-system-settings";
 import { ExternalShareAdminSettingsPage } from "./external-share-admin-settings";
@@ -83,6 +91,7 @@ import "./styles/responsive.css";
 import "./styles/admin.css";
 import "./styles/admin-overview.css";
 import "./styles/admin-audit.css";
+import "./styles/admin-members.css";
 import "./styles/admin-system.css";
 import "./styles/admin-oauth.css";
 
@@ -92,6 +101,7 @@ const adminPanels: Array<{
   labelKey: string;
 }> = [
   { icon: "house", id: "overview", labelKey: "admin.overview" },
+  { icon: "user_group", id: "members", labelKey: "admin.members.title" },
   { icon: "activity", id: "status", labelKey: "settings.systemStatus" },
   { icon: "audit", id: "audit", labelKey: "audit.title" },
   { icon: "settings", id: "system", labelKey: "settings.systemSettings" },
@@ -175,7 +185,34 @@ function AdminPanelGate({
   const panelNavRef = useRef<HTMLElement | null>(null);
   const activePanel = resolveAdminPanelFromPath(pathname);
   const activeSystemSection = resolveAdminSystemSectionFromPath(pathname);
-  const canUseAdminPanel = isAdminUser(currentUser);
+  const isPlatformAdmin = isAdminUser(currentUser);
+  const canUseAdminPanel = isPlatformAdmin || isWorkspaceManager(currentUser);
+  const [membersRefreshSignal, setMembersRefreshSignal] = useState(0);
+  const [sudoPrompt, setSudoPrompt] = useState<{
+    methods: AuthenticationMethodStatus["methods"] | null;
+    purpose: AuthenticationStepUpPurpose;
+    resolve: (stepUp: AuthenticationStepUp | null) => void;
+  } | null>(null);
+  const cachedAuthMethodsRef = useRef<AuthenticationMethodStatus["methods"] | null>(null);
+
+  useEffect(() => {
+    if (!canUseAdminPanel) return;
+    return registerDriveApiStepUpHandler(async (purpose) => {
+      let methods = cachedAuthMethodsRef.current;
+      if (!methods) {
+        try {
+          const status = await fetchAuthenticationMethodStatus();
+          methods = status.methods;
+          cachedAuthMethodsRef.current = methods;
+        } catch {
+          methods = null;
+        }
+      }
+      return new Promise<AuthenticationStepUp | null>((resolve) => {
+        setSudoPrompt({ methods, purpose, resolve });
+      });
+    });
+  }, [canUseAdminPanel]);
   const requestedScope = useMemo(
     () => parseAdminScope(searchParams),
     [searchParams],
@@ -258,24 +295,24 @@ function AdminPanelGate({
     [effectiveStorageWorkspaceId],
   );
   const overviewQuery = useRetainedAdminQuery({
-    enabled: canUseAdminPanel && activePanel === "overview",
+    enabled: isPlatformAdmin && activePanel === "overview",
     key: `admin-overview:${scopeKey}`,
     load: loadOverview,
   });
   const auditQuery = useRetainedAdminQuery({
-    enabled: canUseAdminPanel && activePanel === "audit",
+    enabled: isPlatformAdmin && activePanel === "audit",
     key: `admin-audit:${scopeKey}:${JSON.stringify(auditFilters)}`,
     load: loadAudit,
   });
   const healthQuery = useRetainedAdminQuery({
     enabled:
-      canUseAdminPanel &&
+      isPlatformAdmin &&
       (activePanel === "overview" || activePanel === "status"),
     key: "admin-health",
     load: loadHealth,
   });
   const systemQuery = useRetainedAdminQuery({
-    enabled: canUseAdminPanel && activePanel === "status",
+    enabled: isPlatformAdmin && activePanel === "status",
     key: "admin-system-overview",
     load: loadSystemOverview,
   });
@@ -284,7 +321,7 @@ function AdminPanelGate({
     (activeSystemSection === "storage" ||
       activeSystemSection === "lifecycle");
   const storageQuery = useRetainedAdminQuery({
-    enabled: canUseAdminPanel && needsWorkspaceStorage,
+    enabled: isPlatformAdmin && needsWorkspaceStorage,
     key: `admin-storage:${effectiveStorageWorkspaceId}`,
     load: loadWorkspaceStorage,
   });
@@ -372,8 +409,18 @@ function AdminPanelGate({
   );
 
   useEffect(() => {
-    if (!canUseAdminPanel) router.replace("/");
-  }, [canUseAdminPanel, router]);
+    if (!canUseAdminPanel) {
+      router.replace("/");
+      return;
+    }
+    if (
+      !isPlatformAdmin &&
+      activePanel !== "members" &&
+      !(activePanel === "system" && activeSystemSection === "external-share")
+    ) {
+      router.replace("/admin/members");
+    }
+  }, [activePanel, activeSystemSection, canUseAdminPanel, isPlatformAdmin, router]);
 
   useEffect(() => {
     const nav = panelNavRef.current;
@@ -400,14 +447,22 @@ function AdminPanelGate({
   const refreshAdminData = useCallback(async () => {
     if (!canUseAdminPanel) return;
     const requests = [siteQuery.refresh(), workspaceQuery.refresh()];
-    if (activePanel === "overview") {
+    if (activePanel === "overview" && isPlatformAdmin) {
       requests.push(overviewQuery.refresh(), healthQuery.refresh());
     }
-    if (activePanel === "audit") requests.push(auditQuery.refresh());
-    if (activePanel === "status") {
+    if (activePanel === "members") {
+      setMembersRefreshSignal((current) => current + 1);
+    }
+    if (activePanel === "audit" && isPlatformAdmin) requests.push(auditQuery.refresh());
+    if (activePanel === "status" && isPlatformAdmin) {
       requests.push(healthQuery.refresh(), systemQuery.refresh());
     }
-    if (activePanel === "system" && needsWorkspaceStorage && workspaceId) {
+    if (
+      activePanel === "system" &&
+      needsWorkspaceStorage &&
+      effectiveStorageWorkspaceId &&
+      isPlatformAdmin
+    ) {
       requests.push(storageQuery.refresh());
     }
     const results = await Promise.all(requests);
@@ -425,14 +480,15 @@ function AdminPanelGate({
     activePanel,
     auditQuery,
     canUseAdminPanel,
+    effectiveStorageWorkspaceId,
     healthQuery,
+    isPlatformAdmin,
     needsWorkspaceStorage,
     overviewQuery,
     siteQuery,
     storageQuery,
     systemQuery,
     t,
-    workspaceId,
     workspaceQuery,
   ]);
 
@@ -463,33 +519,54 @@ function AdminPanelGate({
       });
   }, [router]);
 
+  const visibleAdminPanels = useMemo(
+    () =>
+      isPlatformAdmin
+        ? adminPanels
+        : adminPanels.filter((panel) => panel.id === "members" || panel.id === "system"),
+    [isPlatformAdmin],
+  );
+  const visibleSystemSections = useMemo(
+    () =>
+      isPlatformAdmin
+        ? systemSettingSections
+        : systemSettingSections.filter((section) => section.id === "external-share"),
+    [isPlatformAdmin],
+  );
   const activePanelMeta = useMemo(
     () =>
-      adminPanels.find((panel) => panel.id === activePanel) ?? adminPanels[0],
-    [activePanel],
+      visibleAdminPanels.find((panel) => panel.id === activePanel) ??
+      visibleAdminPanels[0] ??
+      adminPanels[0],
+    [activePanel, visibleAdminPanels],
   );
   const activeSystemSectionMeta = useMemo(
     () =>
-      systemSettingSections.find(
+      visibleSystemSections.find(
         (section) => section.id === activeSystemSection,
-      ) ?? systemSettingSections[0],
-    [activeSystemSection],
+      ) ??
+      visibleSystemSections[0] ??
+      systemSettingSections[0],
+    [activeSystemSection, visibleSystemSections],
   );
   const activeWorkspaceHeading =
     activePanel === "system" ? activeSystemSectionMeta : activePanelMeta;
   const activePanelSubtitle =
     activePanel === "overview"
       ? t("admin.overviewSubtitle")
-      : activePanel === "audit"
-        ? t("audit.subtitle")
-        : activePanel === "status"
-          ? t("settings.systemStatusSubtitle")
-          : t(activeSystemSectionMeta.subtitleKey);
+      : activePanel === "members"
+        ? t("admin.members.subtitle")
+        : activePanel === "audit"
+          ? t("audit.subtitle")
+          : activePanel === "status"
+            ? t("settings.systemStatusSubtitle")
+            : t(activeSystemSectionMeta.subtitleKey);
   const panelOwnsHeading =
     (activePanel === "system" &&
       (activeSystemSection === "oauth" || activeSystemSection === "integrity"));
   const showsScopeSelector =
     activePanel === "overview" ||
+    activePanel === "members" ||
     activePanel === "audit" ||
     (activePanel === "system" &&
       (activeSystemSection === "storage" ||
@@ -539,7 +616,7 @@ function AdminPanelGate({
         </button>
         <div className="admin-sidebar-label">{t("app.adminFunctions")}</div>
         <nav className="admin-panel-nav" aria-label={t("app.adminFunctions")} ref={panelNavRef}>
-          {adminPanels.map((panel) => {
+          {visibleAdminPanels.map((panel) => {
             const active = activePanel === panel.id;
             return (
               <div
@@ -556,7 +633,11 @@ function AdminPanelGate({
                   }
                   aria-expanded={panel.id === "system" ? active : undefined}
                   data-active={active ? "true" : undefined}
-                  onClick={() => openPanel(panel.id)}
+                  onClick={() =>
+                    panel.id === "system" && !isPlatformAdmin
+                      ? openSystemSection("external-share")
+                      : openPanel(panel.id)
+                  }
                   type="button"
                 >
                   <LocalIcon name={panel.icon} size={16} />
@@ -575,7 +656,7 @@ function AdminPanelGate({
                     className="admin-panel-subnav"
                     aria-label={t("settings.systemSettings")}
                   >
-                    {systemSettingSections.map((section) => (
+                    {visibleSystemSections.map((section) => (
                       <button
                         aria-current={
                           activeSystemSection === section.id
@@ -631,6 +712,7 @@ function AdminPanelGate({
               <AdminScopeSelector
                 disabled={workspaceQuery.initialLoading && !workspaceQuery.data}
                 includeSystem={
+                  activePanel !== "members" &&
                   !(
                     activePanel === "system" &&
                     activeSystemSection === "integrity"
@@ -701,7 +783,7 @@ function AdminPanelGate({
 
           <div className="admin-panel-frame">
             <div className="admin-panel-surface">
-                {activePanel === "overview" ? (
+                {activePanel === "overview" && isPlatformAdmin ? (
                   <AdminOverviewDashboard
                     data={overviewQuery.data}
                     error={overviewQuery.error ? t("admin.loadFailed") : null}
@@ -736,7 +818,17 @@ function AdminPanelGate({
                     workspaces={workspaces}
                   />
                 ) : null}
-                {activePanel === "audit" ? (
+                {activePanel === "members" ? (
+                  <AdminMembersPanel
+                    currentUser={currentUser}
+                    locale={locale}
+                    palette={palette}
+                    refreshSignal={membersRefreshSignal}
+                    workspaceId={effectiveStorageWorkspaceId}
+                    workspaces={workspaces}
+                  />
+                ) : null}
+                {activePanel === "audit" && isPlatformAdmin ? (
                   <AdminAuditPanel
                     data={auditQuery.data}
                     error={auditQuery.error ? t("audit.loadFailed") : null}
@@ -753,7 +845,7 @@ function AdminPanelGate({
                     workspaces={workspaces}
                   />
                 ) : null}
-                {activePanel === "status" ? (
+                {activePanel === "status" && isPlatformAdmin ? (
                   <div className="admin-status-stack">
                     <AdminHealthCenter
                       data={healthQuery.data}
@@ -832,6 +924,23 @@ function AdminPanelGate({
         </main>
       </div>
       </div>
+      <SecurityReauthDialog
+        methods={sudoPrompt?.methods ?? null}
+        onAuthenticated={(stepUp) => {
+          const pending = sudoPrompt;
+          setSudoPrompt(null);
+          pending?.resolve(stepUp);
+        }}
+        onClose={() => {
+          const pending = sudoPrompt;
+          setSudoPrompt(null);
+          pending?.resolve(null);
+        }}
+        open={Boolean(sudoPrompt)}
+        palette={palette}
+        purpose={t("settings.reauthSudoModeTitle")}
+        stepUpPurpose={sudoPrompt?.purpose ?? "admin-security"}
+      />
     </AdminUnsavedChangesProvider>
   );
 }
