@@ -45,30 +45,28 @@ export function writeDownloadHeadResponse(
   response: Response,
   request?: Request,
 ) {
-  setPrivateDownloadHeaders(download, response);
   if (download.method === 'manifest') {
+    setPrivateDownloadHeaders(download, response, false);
     response.status(200);
     response.setHeader('Content-Length', Buffer.byteLength(download.content));
     return;
   }
 
+  const hasValidators = Boolean(download.etag || download.lastModified);
   if (
     request &&
-    download.statusCode === 200 &&
     isNotModifiedConditionalRequest(
       request,
       download.etag,
       download.lastModified,
     )
   ) {
-    if (download.etag) response.setHeader('ETag', download.etag);
-    if (download.lastModified) {
-      response.setHeader('Last-Modified', download.lastModified.toUTCString());
-    }
+    setNotModifiedDownloadHeaders(download, response);
     response.status(304);
     return;
   }
 
+  setPrivateDownloadHeaders(download, response, hasValidators);
   response.status(download.statusCode);
   response.setHeader('Accept-Ranges', download.acceptRanges);
   response.setHeader('Content-Length', download.contentLength);
@@ -86,15 +84,15 @@ export function writeDownloadResponse(
   request: Request,
   response: Response,
 ) {
-  setPrivateDownloadHeaders(download, response);
   if (download.method === 'manifest') {
+    setPrivateDownloadHeaders(download, response, false);
     response.status(200);
     response.setHeader('Content-Length', Buffer.byteLength(download.content));
     return download.content;
   }
 
+  const hasValidators = Boolean(download.etag || download.lastModified);
   if (
-    download.statusCode === 200 &&
     isNotModifiedConditionalRequest(
       request,
       download.etag,
@@ -102,14 +100,12 @@ export function writeDownloadResponse(
     )
   ) {
     if (!download.stream.destroyed) download.stream.destroy();
-    if (download.etag) response.setHeader('ETag', download.etag);
-    if (download.lastModified) {
-      response.setHeader('Last-Modified', download.lastModified.toUTCString());
-    }
+    setNotModifiedDownloadHeaders(download, response);
     response.status(304);
     return undefined;
   }
 
+  setPrivateDownloadHeaders(download, response, hasValidators);
   response.status(download.statusCode);
   response.setHeader('Accept-Ranges', download.acceptRanges);
   response.setHeader('Content-Length', download.contentLength);
@@ -187,14 +183,32 @@ export function applyDownloadErrorHeaders(error: unknown, response: Response) {
   }
 }
 
+function setNotModifiedDownloadHeaders(
+  download: Pick<HeadDownloadResponse, 'etag' | 'lastModified'>,
+  response: Response,
+) {
+  response.setHeader('Cache-Control', 'private, no-cache');
+  response.setHeader('Cross-Origin-Resource-Policy', resolveResourcePolicy());
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (download.etag) response.setHeader('ETag', download.etag);
+  if (download.lastModified) {
+    response.setHeader('Last-Modified', download.lastModified.toUTCString());
+  }
+}
+
 function setPrivateDownloadHeaders(
   download: Pick<
     DownloadResponsePayload,
     'contentType' | 'filename' | 'purpose'
   >,
   response: Response,
+  supportsConditionalRevalidation = false,
 ) {
-  response.setHeader('Cache-Control', 'private, no-store');
+  response.setHeader(
+    'Cache-Control',
+    supportsConditionalRevalidation ? 'private, no-cache' : 'private, no-store',
+  );
   response.setHeader(
     'Content-Type',
     sanitizeResponseContentType(download.contentType),

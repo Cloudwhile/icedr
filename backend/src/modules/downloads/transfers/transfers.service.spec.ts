@@ -6,15 +6,38 @@ describe('TransfersService', () => {
     jest.useRealTimers();
   });
 
-  it('fails stale running transfers before listing them', async () => {
+  it('projects stale running transfers in memory without writing during GET list', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-06-02T08:00:00.000Z'));
     const repository = {
       failStaleRunning: jest.fn(() => Promise.resolve([])),
-      list: jest.fn(() => Promise.resolve([])),
+      list: jest.fn(() =>
+        Promise.resolve([
+          {
+            id: 'transfer-stale',
+            workspaceId: 'workspace-default',
+            status: 'running',
+            progress: 40,
+            failureCode: null,
+            expiresAt: null,
+            createdAt: '2026-06-02T07:45:00.000Z',
+            updatedAt: '2026-06-02T07:50:00.000Z',
+          },
+          {
+            id: 'transfer-fresh',
+            workspaceId: 'workspace-default',
+            status: 'running',
+            progress: 70,
+            failureCode: null,
+            expiresAt: null,
+            createdAt: '2026-06-02T07:55:00.000Z',
+            updatedAt: '2026-06-02T07:58:00.000Z',
+          },
+        ]),
+      ),
     };
     const service = new TransfersService(repository as never);
 
-    await service.listTransfers(
+    const listed = await service.listTransfers(
       {
         workspaceId: 'workspace-default',
         limit: 50,
@@ -22,15 +45,35 @@ describe('TransfersService', () => {
       { actorRole: 'member', actorUserId: 'user-a' },
     );
 
-    expect(repository.failStaleRunning).toHaveBeenCalledWith(
-      new Date('2026-06-02T07:55:00.000Z'),
-      'workspace-default',
-      'user-a',
-    );
+    expect(repository.failStaleRunning).not.toHaveBeenCalled();
     expect(repository.list).toHaveBeenCalledWith(
       'workspace-default',
       50,
       'user-a',
+      'user-a',
+    );
+    expect(listed).toEqual([
+      expect.objectContaining({ id: 'transfer-stale', status: 'failed' }),
+      expect.objectContaining({ id: 'transfer-fresh', status: 'running' }),
+    ]);
+  });
+
+  it('sweeps stale running transfers explicitly when invoked by maintenance', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-06-02T08:00:00.000Z'));
+    const repository = {
+      failStaleRunning: jest.fn(() => Promise.resolve([{ id: 'transfer-1' }])),
+    };
+    const service = new TransfersService(repository as never);
+
+    await service.sweepStaleRunningTransfers(
+      new Date('2026-06-02T08:00:00.000Z'),
+      'workspace-default',
+      'user-a',
+    );
+
+    expect(repository.failStaleRunning).toHaveBeenCalledWith(
+      new Date('2026-06-02T07:55:00.000Z'),
+      'workspace-default',
       'user-a',
     );
   });
@@ -47,11 +90,7 @@ describe('TransfersService', () => {
       { actorRole: 'admin', actorUserId: 'admin-a' },
     );
 
-    expect(repository.failStaleRunning).toHaveBeenCalledWith(
-      expect.any(Date),
-      'workspace-default',
-      undefined,
-    );
+    expect(repository.failStaleRunning).not.toHaveBeenCalled();
     expect(repository.list).toHaveBeenCalledWith(
       'workspace-default',
       undefined,

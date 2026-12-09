@@ -105,7 +105,7 @@ describe('AuditController', () => {
     );
     expect(setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      'attachment; filename="icedr-audit-2026-08-12.csv"',
+      'attachment; filename="icedr-audit-2026-08-12.csv"; filename*=UTF-8\'\'icedr-audit-2026-08-12.csv',
     );
     expect(status).toHaveBeenCalledWith(200);
     expect(send).toHaveBeenCalledWith('\uFEFFid,createdAt\r\n');

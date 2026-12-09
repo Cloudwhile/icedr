@@ -8,12 +8,16 @@ import {
 import { BaseExceptionFilter } from '@nestjs/core';
 import type { Response } from 'express';
 
+import { AUTH_UNAUTHORIZED_CODES } from '../security/auth-unauthorized-error';
+
 @Catch()
 export class HttpStandardsExceptionFilter extends BaseExceptionFilter {
   override catch(exception: unknown, host: ArgumentsHost) {
     const normalized = isPrismaNotFoundError(exception)
       ? new NotFoundException('Requested resource was not found')
-      : exception;
+      : isPrismaForeignKeyError(exception)
+        ? new NotFoundException('Referenced resource was not found')
+        : exception;
 
     if (host.getType() === 'http' && normalized instanceof HttpException) {
       const response = host.switchToHttp().getResponse<Response>();
@@ -28,12 +32,7 @@ export class HttpStandardsExceptionFilter extends BaseExceptionFilter {
           payload && typeof payload === 'object' && 'code' in payload
             ? (payload as { code?: unknown }).code
             : undefined;
-        response.setHeader(
-          'WWW-Authenticate',
-          typeof code === 'string' && code.startsWith('SETUP_BOOTSTRAP_')
-            ? 'Setup realm="icedr-setup"'
-            : 'Bearer realm="ICEDR"',
-        );
+        response.setHeader('WWW-Authenticate', formatWwwAuthenticate(code));
       }
 
       if (
@@ -64,12 +63,34 @@ export class HttpStandardsExceptionFilter extends BaseExceptionFilter {
   }
 }
 
+function formatWwwAuthenticate(code: unknown): string {
+  if (typeof code === 'string' && code.startsWith('SETUP_BOOTSTRAP_')) {
+    return 'Setup realm="icedr-setup"';
+  }
+  if (
+    code === AUTH_UNAUTHORIZED_CODES.SESSION_INVALID ||
+    code === AUTH_UNAUTHORIZED_CODES.SESSION_EXPIRED
+  ) {
+    return 'Bearer realm="ICEDR", error="invalid_token"';
+  }
+  return 'Bearer realm="ICEDR"';
+}
+
 function isPrismaNotFoundError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
     (error as { code?: unknown }).code === 'P2025'
+  );
+}
+
+function isPrismaForeignKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2003'
   );
 }
 

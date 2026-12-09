@@ -9,6 +9,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AdminGuardService } from '../../common/security/admin-guard.service';
+import { createAttachmentContentDisposition } from '../../common/security/file-name-policy';
 import type {
   AuditActor,
   AuditExportFormat,
@@ -77,7 +78,7 @@ export class AuditController {
     response.setHeader('Content-Type', exported.contentType);
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="${exported.filename}"`,
+      createAttachmentContentDisposition(exported.filename),
     );
     response.setHeader('Cache-Control', 'no-store');
     response.status(200).send(exported.body);

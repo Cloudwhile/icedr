@@ -9,6 +9,7 @@ import { PrismaService } from '../../database/prisma.service';
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const INITIAL_SWEEP_DELAY_MS = 2 * 60 * 1000;
 const RATE_LIMIT_RETENTION_MS = 24 * 60 * 60 * 1000;
+const STALE_RUNNING_TRANSFER_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class EphemeralRecordsSweeperService
@@ -141,6 +142,42 @@ export class EphemeralRecordsSweeperService
           this.prisma.shareDownloadIntent.deleteMany({
             where: { expiresAt: { lt: now } },
           }),
+      ],
+      [
+        'staleRunningTransferTask',
+        () =>
+          typeof this.prisma.transferTask?.updateMany === 'function'
+            ? this.prisma.transferTask.updateMany({
+                where: {
+                  status: 'running',
+                  updatedAt: {
+                    lt: new Date(now.getTime() - STALE_RUNNING_TRANSFER_MS),
+                  },
+                },
+                data: {
+                  status: 'failed',
+                  failureCode: 'UPLOAD_FAILED',
+                  updatedAt: now,
+                },
+              })
+            : Promise.resolve({ count: 0 }),
+      ],
+      [
+        'expiredUploadSession',
+        () =>
+          typeof this.prisma.uploadSession?.updateMany === 'function'
+            ? this.prisma.uploadSession.updateMany({
+                where: {
+                  status: { in: ['running', 'paused', 'failed'] },
+                  expiresAt: { lt: now },
+                },
+                data: {
+                  status: 'expired',
+                  failureCode: 'UPLOAD_EXPIRED',
+                  updatedAt: now,
+                },
+              })
+            : Promise.resolve({ count: 0 }),
       ],
     ];
 

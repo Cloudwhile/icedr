@@ -1,24 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
 
-const sensitiveApiPrefixes = [
-  '/api/auth',
-  '/api/setup',
-  '/api/shares',
-  '/api/admin',
-  '/api/audit',
-  '/api/mail',
-  '/api/identity',
-  '/api/site/settings',
-  '/api/file-nodes',
-  '/api/transfers',
-  '/api/storage',
-  '/api/workspaces',
-  '/api/system',
-  '/api/health',
-  '/api/queue',
-  '/api/worker',
-];
-
 const publicCacheableApiPaths = new Set([
   '/api/site/settings/public',
   '/api/site/settings/public/translations',
@@ -27,9 +8,7 @@ const publicCacheableApiPaths = new Set([
 function isSensitiveApiPath(path: string) {
   const normalized = path.toLowerCase();
   if (publicCacheableApiPaths.has(normalized)) return false;
-  return sensitiveApiPrefixes.some(
-    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
-  );
+  return normalized === '/api' || normalized.startsWith('/api/');
 }
 
 function isExternalSharePath(normalizedPath: string) {

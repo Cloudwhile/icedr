@@ -68,4 +68,20 @@ describe('createSecurityHeadersMiddleware', () => {
       ],
     ).toBe('no-store');
   });
+
+  it('defaults all authenticated /api/* endpoints to Cache-Control: no-store while exempting public cacheable paths', () => {
+    expect(
+      runMiddleware(true, { path: '/api/file-tags' })['Cache-Control'],
+    ).toBe('no-store');
+    expect(
+      runMiddleware(true, {
+        path: '/api/workspaces/workspace-default/members',
+      })['Cache-Control'],
+    ).toBe('no-store');
+    expect(
+      runMiddleware(true, { path: '/api/site/settings/public' })[
+        'Cache-Control'
+      ],
+    ).toBe('public, max-age=60');
+  });
 });

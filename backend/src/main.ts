@@ -157,6 +157,7 @@ const unprefixedApiRouteRoots = [
   '/audit',
   '/auth',
   '/file-nodes',
+  '/file-tags',
   '/health',
   '/identity',
   '/mail',

@@ -7,7 +7,10 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { TransferTaskFailureCode } from '../../../common/transfers/transfer-task-state';
+import {
+  createTransferTaskLifecycle,
+  type TransferTaskFailureCode,
+} from '../../../common/transfers/transfer-task-state';
 import { StorageService } from '../../storage/storage.service';
 import { TransferStatus } from './transfers.dto';
 import {
@@ -36,10 +39,49 @@ export class TransfersService {
     access: TransferAccess,
   ) {
     const ownerUserId = this.getOwnerFilter(access);
+    const now = Date.now();
+    const staleCutoffMs = now - this.staleRunningTransferMs;
+    const rows = await this.transfersRepository.list(
+      filters.workspaceId,
+      filters.limit,
+      ownerUserId,
+      access.actorUserId,
+    );
+    // RFC 9110 §9.2.1: GET must stay side-effect free; project stale running transfers in memory.
+    return rows.map((item) => {
+      if (item.status !== 'running') return item;
+      const updatedMs = Date.parse(item.updatedAt);
+      const expiresMs = item.expiresAt ? Date.parse(item.expiresAt) : NaN;
+      const isExpired = Number.isFinite(expiresMs) && expiresMs <= now;
+      const isStale = Number.isFinite(updatedMs) && updatedMs < staleCutoffMs;
+      if (!isExpired && !isStale) return item;
+      const failureCode: TransferTaskFailureCode = isExpired
+        ? 'TRANSFER_EXPIRED'
+        : 'UPLOAD_FAILED';
+      return {
+        ...item,
+        failureCode: item.failureCode ?? failureCode,
+        lifecycle: createTransferTaskLifecycle({
+          createdAt: item.createdAt,
+          expiresAt: item.expiresAt,
+          failureCode: item.failureCode ?? failureCode,
+          status: 'failed',
+          updatedAt: item.updatedAt,
+        }),
+        status: 'failed' as const,
+      };
+    });
+  }
+
+  async sweepStaleRunningTransfers(
+    now = new Date(),
+    workspaceId?: string,
+    ownerUserId?: string,
+  ) {
     try {
-      await this.transfersRepository.failStaleRunning(
-        new Date(Date.now() - this.staleRunningTransferMs),
-        filters.workspaceId,
+      return await this.transfersRepository.failStaleRunning(
+        new Date(now.getTime() - this.staleRunningTransferMs),
+        workspaceId,
         ownerUserId,
       );
     } catch (error) {
@@ -47,16 +89,10 @@ export class TransfersService {
         this.logger.warn(
           'Skipped stale transfer recovery due to concurrent upload session transition',
         );
-      } else {
-        throw error;
+        return [];
       }
+      throw error;
     }
-    return this.transfersRepository.list(
-      filters.workspaceId,
-      filters.limit,
-      ownerUserId,
-      access.actorUserId,
-    );
   }
 
   createUploadTransfer(input: {

@@ -4,6 +4,7 @@ import { Readable } from 'stream';
 import { RangeNotSatisfiableException } from '../../modules/storage/object-byte-range';
 import {
   applyDownloadErrorHeaders,
+  writeDownloadHeadResponse,
   writeDownloadResponse,
 } from './download-response';
 
@@ -56,7 +57,7 @@ describe('writeDownloadResponse', () => {
     );
     expect(response.setHeader).toHaveBeenCalledWith(
       'Cache-Control',
-      'private, no-store',
+      'private, no-cache',
     );
     expect(response.setHeader).toHaveBeenCalledWith(
       'Referrer-Policy',
@@ -109,6 +110,110 @@ describe('writeDownloadResponse', () => {
     expect(response.setHeader).toHaveBeenCalledWith(
       'Content-Range',
       'bytes */10',
+    );
+  });
+
+  it('uses private, no-store when neither ETag nor Last-Modified validators are present', () => {
+    const { request, response } = createHttpDoubles();
+    const stream = Readable.from(['hello']);
+
+    writeDownloadResponse(
+      {
+        acceptRanges: 'bytes',
+        contentLength: 5,
+        contentRange: null,
+        contentType: 'text/plain',
+        etag: null,
+        filename: 'plain.txt',
+        lastModified: null,
+        method: 'stream',
+        purpose: 'download',
+        statusCode: 200,
+        stream,
+      },
+      request as never,
+      response as never,
+    );
+
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    );
+  });
+
+  it('evaluates If-None-Match before Range/206 and returns 304 without body representation headers', () => {
+    const { request, response } = createHttpDoubles();
+    (request as unknown as { headers: Record<string, string> }).headers = {
+      'if-none-match': '"etag-v1"',
+      range: 'bytes=0-3',
+    };
+    const stream = new Readable({ read() {} });
+    const destroy = jest.spyOn(stream, 'destroy');
+
+    const result = writeDownloadResponse(
+      {
+        acceptRanges: 'bytes',
+        contentLength: 4,
+        contentRange: 'bytes 0-3/10',
+        contentType: 'text/plain',
+        etag: '"etag-v1"',
+        filename: 'range.txt',
+        lastModified: new Date('2026-07-11T00:00:00.000Z'),
+        method: 'stream',
+        purpose: 'download',
+        statusCode: 206,
+        stream,
+      },
+      request as never,
+      response as never,
+    );
+
+    expect(result).toBeUndefined();
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(response.status).toHaveBeenCalledWith(304);
+    expect(response.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-cache',
+    );
+    expect(response.setHeader).toHaveBeenCalledWith('ETag', '"etag-v1"');
+    expect(response.setHeader).not.toHaveBeenCalledWith(
+      'Content-Length',
+      expect.anything(),
+    );
+    expect(response.setHeader).not.toHaveBeenCalledWith(
+      'Content-Range',
+      expect.anything(),
+    );
+  });
+
+  it('returns 304 on HEAD when request If-None-Match matches', () => {
+    const { request, response } = createHttpDoubles();
+    (request as unknown as { headers: Record<string, string> }).headers = {
+      'if-none-match': 'W/"etag-head"',
+    };
+
+    writeDownloadHeadResponse(
+      {
+        acceptRanges: 'bytes',
+        contentLength: 100,
+        contentRange: null,
+        contentType: 'application/pdf',
+        etag: '"etag-head"',
+        filename: 'doc.pdf',
+        lastModified: new Date('2026-07-11T00:00:00.000Z'),
+        method: 'stream',
+        purpose: 'download',
+        statusCode: 200,
+      },
+      response as never,
+      request as never,
+    );
+
+    expect(response.status).toHaveBeenCalledWith(304);
+    expect(response.setHeader).toHaveBeenCalledWith('ETag', '"etag-head"');
+    expect(response.setHeader).not.toHaveBeenCalledWith(
+      'Content-Length',
+      expect.anything(),
     );
   });
 });
