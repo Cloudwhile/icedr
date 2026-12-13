@@ -7,15 +7,34 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import nodemailer from 'nodemailer';
 import {
   isBlockedOutboundAddress,
-  isBlockedOutboundHostname,
   resolveValidatedOutboundAddresses,
 } from '../../../common/security/outbound-http-policy';
-import type { MailSettings } from '../settings/settings.dto';
+import type {
+  MailSettings,
+  MailSettingsResponse,
+  UpdateMailSettingsDto,
+} from '../settings/settings.dto';
 import { SettingsService } from '../settings/settings.service';
+import { toSanitizedMailHttpException } from './mail-error-classifier';
+import {
+  normalizeMailAuthMethod,
+  normalizeMailProviderPreset,
+  type MailSecurityMode,
+} from './mail-provider-presets';
+import {
+  assertSmtpHostNotBlocked,
+  deriveEhloDomain,
+  extractEmailDomain,
+  isPrivateOrLoopbackAddress,
+  normalizeRfcEmailAddress,
+  normalizeSmtpHost,
+  resolveMailSecurityMode,
+} from './mail-rfc-validation';
 import {
   buildMailFooterContent,
   renderEmailVerificationMail,
@@ -41,6 +60,32 @@ export const MAIL_HOST_RESOLVER = 'MAIL_HOST_RESOLVER';
 
 type MailHostResolver = typeof resolveValidatedOutboundAddresses;
 
+export type MailVerifyResult = {
+  ok: true;
+  isDraft: boolean;
+  host: string;
+  port: number;
+  securityMode: MailSecurityMode;
+  ehloDomain: string;
+  authenticated: boolean;
+  latencyMs: number;
+  verifiedAt: string | null;
+};
+
+export type MailTestDeliveryResult = MailSettingsResponse & {
+  testResult: {
+    isDraft: boolean;
+    testedAt: string;
+    latencyMs: number;
+    messageId: string;
+  };
+};
+
+type SendTestMessageOptions = {
+  locale?: MailLocale;
+  draft?: UpdateMailSettingsDto;
+};
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -57,31 +102,192 @@ export class MailService {
       hostResolver ?? resolveValidatedOutboundAddresses;
   }
 
-  async sendTestMessage(recipientEmail: string, locale: MailLocale = 'en') {
-    const [settings, siteName] = await Promise.all([
-      this.settingsService.getMailSettings(),
+  async resolveEffectiveMailSettings(draft?: UpdateMailSettingsDto): Promise<{
+    saved: MailSettings;
+    effective: MailSettings;
+    isDraft: boolean;
+  }> {
+    const saved = await this.settingsService.getMailSettings();
+    if (!draft || Object.keys(draft).length === 0) {
+      return { saved, effective: saved, isDraft: false };
+    }
+    const effective = await this.settingsService.previewMailSettings(
+      draft,
+      saved,
+    );
+    const transportChanged =
+      typeof this.settingsService.mailTransportChanged === 'function'
+        ? this.settingsService.mailTransportChanged(saved, effective)
+        : true;
+    const isDraft = transportChanged || saved.enabled !== effective.enabled;
+    return { saved, effective, isDraft };
+  }
+
+  async resolveSettingsForDiagnostics(
+    draft?: UpdateMailSettingsDto,
+  ): Promise<MailSettings> {
+    const saved = await this.settingsService.getMailSettings();
+    if (!draft || Object.keys(draft).length === 0) {
+      return saved;
+    }
+    try {
+      return await this.settingsService.previewMailSettings(draft, saved);
+    } catch {
+      const resolvedSecurity = resolveMailSecurityMode({
+        securityMode: draft.securityMode,
+        secure: draft.secure,
+        fallbackMode: this.effectiveSecurityMode(saved),
+      });
+      const host = (draft.host ?? saved.host).trim();
+      return {
+        ...saved,
+        enabled: draft.enabled ?? saved.enabled,
+        providerPreset:
+          draft.providerPreset !== undefined
+            ? normalizeMailProviderPreset(draft.providerPreset, host)
+            : saved.providerPreset,
+        host,
+        port: draft.port ?? saved.port,
+        securityMode: resolvedSecurity.securityMode,
+        secure: resolvedSecurity.secure,
+        username: (draft.username ?? saved.username).trim(),
+        password: draft.clearPassword
+          ? ''
+          : draft.password === undefined || draft.password === ''
+            ? (saved.password ?? '')
+            : draft.password,
+        authMethod:
+          draft.authMethod !== undefined
+            ? normalizeMailAuthMethod(draft.authMethod)
+            : saved.authMethod,
+        ehloDomain: (draft.ehloDomain ?? saved.ehloDomain).trim(),
+        fromName: (draft.fromName ?? saved.fromName).trim() || 'ICEDR',
+        fromEmail: (draft.fromEmail ?? saved.fromEmail).trim().toLowerCase(),
+        envelopeFrom:
+          draft.envelopeFrom === undefined
+            ? saved.envelopeFrom
+            : draft.envelopeFrom === null
+              ? ''
+              : draft.envelopeFrom.trim().toLowerCase(),
+        replyTo:
+          draft.replyTo === undefined
+            ? saved.replyTo
+            : draft.replyTo === null
+              ? ''
+              : draft.replyTo.trim().toLowerCase(),
+      };
+    }
+  }
+
+  async verifyTransportSettings(
+    draft?: UpdateMailSettingsDto,
+  ): Promise<MailVerifyResult> {
+    const { saved, effective, isDraft } =
+      await this.resolveEffectiveMailSettings(draft);
+    if (!this.settingsService.mailConfigured(effective)) {
+      throw new ServiceUnavailableException({
+        code: 'MAIL_NOT_CONFIGURED',
+        message: 'Mail delivery is not configured',
+      });
+    }
+    const securityMode = this.effectiveSecurityMode(effective);
+    const target = await this.resolveAllowedMailTarget(
+      effective.host,
+      securityMode,
+    );
+    const ehloDomain = deriveEhloDomain({
+      ehloDomain: effective.ehloDomain,
+      envelopeFrom: effective.envelopeFrom,
+      fromEmail: effective.fromEmail,
+      fallbackOrigin: this.mailWebBaseUrl(),
+    });
+    const startedAt = Date.now();
+    const transporter = this.createSmtpTransport(effective, target, {
+      connectionTimeout: 4_000,
+      greetingTimeout: 4_000,
+      socketTimeout: 6_000,
+    });
+    try {
+      await transporter.verify();
+      return {
+        ok: true,
+        isDraft,
+        host: target.servername ?? target.connectHost,
+        port: effective.port,
+        securityMode,
+        ehloDomain,
+        authenticated:
+          securityMode !== 'none' &&
+          Boolean(effective.username && effective.password),
+        latencyMs: Math.max(0, Date.now() - startedAt),
+        verifiedAt: saved.verifiedAt,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Mail transport verification failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      throw toSanitizedMailHttpException(error, 'verify');
+    } finally {
+      this.closeTransportSafely(transporter);
+    }
+  }
+
+  async sendTestMessage(
+    recipientEmail: string,
+    localeOrOptions: MailLocale | SendTestMessageOptions = 'en',
+  ): Promise<MailTestDeliveryResult> {
+    const options: SendTestMessageOptions =
+      typeof localeOrOptions === 'string'
+        ? { locale: localeOrOptions }
+        : localeOrOptions;
+    const locale = options.locale ?? 'en';
+    const normalizedRecipient = normalizeRfcEmailAddress(
+      recipientEmail,
+      'Recipient email',
+    );
+    const [{ saved, effective, isDraft }, siteName] = await Promise.all([
+      this.resolveEffectiveMailSettings(options.draft),
       this.resolveSiteName(),
     ]);
+    const securityMode = this.effectiveSecurityMode(effective);
+    const testedAt = new Date().toISOString();
     const content = renderSmtpTestMail({
       siteName,
-      recipientEmail,
-      smtpHost: settings.host,
-      fromEmail: settings.fromEmail,
-      testedAt: new Date().toISOString(),
+      recipientEmail: normalizedRecipient,
+      smtpHost: effective.host,
+      smtpPort: effective.port,
+      securityMode,
+      fromEmail: effective.fromEmail,
+      testedAt,
+      isDraft,
       locale,
       footer: this.buildMailFooter(
         siteName,
         locale,
-        Boolean(settings.replyTo?.trim()),
+        Boolean(effective.replyTo?.trim()),
       ),
     });
-    await this.sendWithSettings(settings, {
-      to: recipientEmail,
+    const startedAt = Date.now();
+    const { messageId } = await this.sendWithSettings(effective, {
+      to: normalizedRecipient,
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale,
     });
-    return this.settingsService.markMailVerified(settings);
+    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const responseSettings = isDraft
+      ? this.settingsService.toMailResponse(saved)
+      : await this.settingsService.markMailVerified(saved);
+    return {
+      ...responseSettings,
+      testResult: {
+        isDraft,
+        testedAt,
+        latencyMs,
+        messageId,
+      },
+    };
   }
 
   async assertReady(settings?: MailSettings) {
@@ -100,43 +306,30 @@ export class MailService {
   async verifyCurrentTransport() {
     const settings = await this.settingsService.getMailSettings();
     if (!this.settingsService.mailConfigured(settings)) {
-      throw new ServiceUnavailableException('Mail delivery is not configured');
+      throw new ServiceUnavailableException({
+        code: 'MAIL_NOT_CONFIGURED',
+        message: 'Mail delivery is not configured',
+      });
     }
-    const target = await this.resolveAllowedMailTarget(settings.host);
+    const securityMode = this.effectiveSecurityMode(settings);
+    const target = await this.resolveAllowedMailTarget(
+      settings.host,
+      securityMode,
+    );
+    const transporter = this.createSmtpTransport(settings, target, {
+      connectionTimeout: 2_000,
+      greetingTimeout: 2_000,
+      socketTimeout: 3_000,
+    });
     try {
-      const production = Boolean(this.config.get<boolean>('app.production'));
-      const requireStartTls =
-        !settings.secure && (production || settings.port === 587);
-      const hasAuth = Boolean(settings.username || settings.password);
-      const transporter = nodemailer.createTransport({
-        host: target.connectHost,
-        port: settings.port,
-        secure: settings.secure,
-        ...(target.servername
-          ? {
-              servername: target.servername,
-              tls: { servername: target.servername },
-            }
-          : {}),
-        ...(requireStartTls ? { requireTLS: true } : {}),
-        ...(hasAuth
-          ? {
-              auth: {
-                user: settings.username,
-                pass: settings.password,
-              },
-            }
-          : {}),
-        connectionTimeout: 2_000,
-        greetingTimeout: 2_000,
-        socketTimeout: 3_000,
-      } as nodemailer.TransportOptions);
       await transporter.verify();
     } catch (error) {
       this.logger.warn(
         `Mail transport check failed: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
-      throw new ServiceUnavailableException('Mail transport check failed');
+      throw toSanitizedMailHttpException(error, 'verify');
+    } finally {
+      this.closeTransportSafely(transporter);
     }
   }
 
@@ -169,6 +362,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale,
     });
   }
 
@@ -204,6 +398,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -238,6 +433,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -278,6 +474,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -315,6 +512,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -350,6 +548,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -399,6 +598,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -444,6 +644,7 @@ export class MailService {
       subject: content.subject,
       text: content.text,
       html: content.html,
+      locale: input.locale,
     });
   }
 
@@ -452,6 +653,8 @@ export class MailService {
     subject: string;
     text: string;
     html?: string;
+    locale?: MailLocale;
+    autoSubmitted?: 'auto-generated' | 'auto-replied' | 'no';
   }) {
     const settings = await this.settingsService.getMailSettings();
     await this.sendWithSettings(settings, message);
@@ -464,91 +667,206 @@ export class MailService {
       subject: string;
       text: string;
       html?: string;
+      locale?: MailLocale;
+      autoSubmitted?: 'auto-generated' | 'auto-replied' | 'no';
     },
-  ) {
+  ): Promise<{ messageId: string }> {
     if (!this.settingsService.mailConfigured(settings)) {
-      throw new ServiceUnavailableException('Mail delivery is not configured');
+      throw new ServiceUnavailableException({
+        code: 'MAIL_NOT_CONFIGURED',
+        message: 'Mail delivery is not configured',
+      });
     }
-    const target = await this.resolveAllowedMailTarget(settings.host);
+    const securityMode = this.effectiveSecurityMode(settings);
+    const recipientAddress = normalizeRfcEmailAddress(
+      message.to,
+      'Recipient email',
+    );
+    const target = await this.resolveAllowedMailTarget(
+      settings.host,
+      securityMode,
+    );
+    const fromDomain =
+      extractEmailDomain(settings.fromEmail) || 'localhost.localdomain';
+    const messageId = `<${randomUUID()}@${fromDomain}>`;
+    const envelopeFrom = settings.envelopeFrom?.trim() || settings.fromEmail;
+    const locale = message.locale ?? 'en';
+    const transporter = this.createSmtpTransport(settings, target, {
+      connectionTimeout: 5_000,
+      greetingTimeout: 5_000,
+      socketTimeout: 10_000,
+    });
 
     try {
-      const production = Boolean(this.config.get<boolean>('app.production'));
-      const requireStartTls =
-        !settings.secure && (production || settings.port === 587);
-      const hasAuth = Boolean(settings.username || settings.password);
-      const transporter = nodemailer.createTransport({
-        host: target.connectHost,
-        port: settings.port,
-        secure: settings.secure,
-        ...(target.servername
-          ? {
-              servername: target.servername,
-              tls: { servername: target.servername },
-            }
-          : {}),
-        ...(requireStartTls ? { requireTLS: true } : {}),
-        ...(hasAuth
-          ? {
-              auth: {
-                user: settings.username,
-                pass: settings.password,
-              },
-            }
-          : {}),
-        connectionTimeout: 5_000,
-        greetingTimeout: 5_000,
-        socketTimeout: 10_000,
-      } as nodemailer.TransportOptions);
       await transporter.sendMail({
-        to: message.to,
+        to: recipientAddress,
         from: {
           name: sanitizeMailHeader(settings.fromName) || 'ICEDR',
           address: settings.fromEmail,
+        },
+        envelope: {
+          from: envelopeFrom,
+          to: recipientAddress,
         },
         replyTo: settings.replyTo || undefined,
         subject: sanitizeMailHeader(message.subject),
         text: message.text,
         html: message.html,
+        date: new Date(),
+        messageId,
+        headers: {
+          'Auto-Submitted': message.autoSubmitted ?? 'auto-generated',
+          'X-Auto-Response-Suppress': 'OOF, AutoReply',
+          'Content-Language': locale === 'zh' ? 'zh-CN' : 'en',
+        },
       });
+      return { messageId };
     } catch (error) {
       this.logger.warn(
         `Mail delivery failed: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
-      throw new ServiceUnavailableException(
-        'Mail delivery failed. Check SMTP settings and try again.',
-      );
+      throw toSanitizedMailHttpException(error, 'send');
+    } finally {
+      this.closeTransportSafely(transporter);
     }
   }
 
-  private async resolveAllowedMailTarget(host: string): Promise<{
+  private createSmtpTransport(
+    settings: MailSettings,
+    target: { connectHost: string; servername?: string },
+    timeouts: {
+      connectionTimeout: number;
+      greetingTimeout: number;
+      socketTimeout: number;
+    },
+  ) {
+    const securityMode = this.effectiveSecurityMode(settings);
+    const hasAuth =
+      securityMode !== 'none' &&
+      Boolean(settings.username && settings.password);
+    const ehloDomain = deriveEhloDomain({
+      ehloDomain: settings.ehloDomain,
+      envelopeFrom: settings.envelopeFrom,
+      fromEmail: settings.fromEmail,
+      fallbackOrigin: this.mailWebBaseUrl(),
+    });
+    const authMethod =
+      settings.authMethod && settings.authMethod !== 'auto'
+        ? settings.authMethod
+        : undefined;
+
+    return nodemailer.createTransport({
+      host: target.connectHost,
+      port: settings.port,
+      name: ehloDomain,
+      secure: securityMode === 'tls',
+      ...(securityMode === 'starttls' ? { requireTLS: true } : {}),
+      ...(securityMode === 'none' ? { ignoreTLS: true } : {}),
+      ...(target.servername ? { servername: target.servername } : {}),
+      ...(securityMode !== 'none'
+        ? {
+            tls: {
+              minVersion: 'TLSv1.2',
+              rejectUnauthorized: true,
+              ...(target.servername ? { servername: target.servername } : {}),
+            },
+          }
+        : {}),
+      ...(hasAuth
+        ? {
+            auth: {
+              user: settings.username,
+              pass: settings.password,
+            },
+            ...(authMethod ? { authMethod } : {}),
+          }
+        : {}),
+      connectionTimeout: timeouts.connectionTimeout,
+      greetingTimeout: timeouts.greetingTimeout,
+      socketTimeout: timeouts.socketTimeout,
+    } as nodemailer.TransportOptions);
+  }
+
+  private closeTransportSafely(
+    transporter: ReturnType<typeof nodemailer.createTransport>,
+  ) {
+    try {
+      if (typeof transporter.close === 'function') {
+        transporter.close();
+      }
+    } catch {
+      // Ignore cleanup errors on already-closed sockets
+    }
+  }
+
+  private effectiveSecurityMode(settings: MailSettings): MailSecurityMode {
+    if (
+      settings.securityMode === 'tls' ||
+      settings.securityMode === 'starttls' ||
+      settings.securityMode === 'none'
+    ) {
+      return settings.securityMode;
+    }
+    return settings.secure ? 'tls' : 'starttls';
+  }
+
+  private async resolveAllowedMailTarget(
+    host: string,
+    securityMode: MailSecurityMode,
+  ): Promise<{
     connectHost: string;
     servername?: string;
   }> {
-    const trimmed = host.trim();
-    if (
-      !trimmed ||
-      isBlockedOutboundHostname(trimmed) ||
-      isBlockedOutboundAddress(trimmed)
-    ) {
-      throw new BadRequestException(
-        'SMTP host points to a blocked internal or metadata address',
-      );
+    const normalized = normalizeSmtpHost(host);
+    if (!normalized) {
+      throw new BadRequestException({
+        code: 'MAIL_HOST_REQUIRED',
+        message: 'SMTP host is required',
+      });
     }
-    const bare = trimmed.replace(/^\[|\]$/g, '');
-    if (isIP(bare) !== 0) {
-      return { connectHost: bare };
+    assertSmtpHostNotBlocked(normalized);
+    const production = Boolean(this.config.get<boolean>('app.production'));
+
+    if (isIP(normalized) !== 0) {
+      if (
+        production &&
+        securityMode === 'none' &&
+        !isPrivateOrLoopbackAddress(normalized)
+      ) {
+        throw new BadRequestException({
+          code: 'MAIL_PLAINTEXT_PUBLIC_FORBIDDEN',
+          message:
+            'Unencrypted SMTP (securityMode: none) in production is only permitted for private or loopback relays (RFC 8314)',
+        });
+      }
+      return { connectHost: normalized };
     }
     try {
-      const addresses = await this.resolveOutboundHost(bare);
+      const addresses = await this.resolveOutboundHost(normalized);
       const selected = addresses[0];
-      if (!selected?.address || isBlockedOutboundAddress(selected.address)) {
-        throw new BadRequestException(
-          'SMTP host points to a blocked internal or metadata address',
-        );
+      if (
+        !selected?.address ||
+        addresses.some((entry) => isBlockedOutboundAddress(entry.address))
+      ) {
+        throw new BadRequestException({
+          code: 'MAIL_HOST_BLOCKED',
+          message: 'SMTP host points to a blocked internal or metadata address',
+        });
+      }
+      if (
+        production &&
+        securityMode === 'none' &&
+        !addresses.every((entry) => isPrivateOrLoopbackAddress(entry.address))
+      ) {
+        throw new BadRequestException({
+          code: 'MAIL_PLAINTEXT_PUBLIC_FORBIDDEN',
+          message:
+            'Unencrypted SMTP (securityMode: none) in production is only permitted for private or loopback relays (RFC 8314)',
+        });
       }
       return {
         connectHost: selected.address,
-        servername: bare,
+        servername: normalized,
       };
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
@@ -558,13 +876,12 @@ export class MailService {
         'code' in error &&
         (error as { code?: unknown }).code === 'EHOSTUNREACH'
       ) {
-        throw new BadRequestException(
-          'SMTP host points to a blocked internal or metadata address',
-        );
+        throw new BadRequestException({
+          code: 'MAIL_HOST_BLOCKED',
+          message: 'SMTP host points to a blocked internal or metadata address',
+        });
       }
-      throw new ServiceUnavailableException(
-        'Mail delivery failed. Check SMTP settings and try again.',
-      );
+      throw toSanitizedMailHttpException(error, 'send');
     }
   }
 

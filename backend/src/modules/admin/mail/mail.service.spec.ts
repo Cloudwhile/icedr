@@ -20,13 +20,18 @@ jest.mock('nodemailer', () => ({
 describe('MailService', () => {
   const settings = {
     enabled: true,
+    providerPreset: 'custom' as const,
     host: 'smtp.example.com',
     port: 587,
+    securityMode: 'starttls' as const,
     secure: false,
     username: 'mailer',
     password: 'secret',
+    authMethod: 'auto' as const,
+    ehloDomain: '',
     fromName: 'Mail Sender',
     fromEmail: 'noreply@example.com',
+    envelopeFrom: '',
     replyTo: '',
     verifiedAt: null,
   };
@@ -37,28 +42,65 @@ describe('MailService', () => {
       hostname: string,
     ) => Promise<Array<{ address: string; family: number }>> = () =>
       Promise.resolve([{ address: '203.0.113.10', family: 4 }]),
+    options?: {
+      production?: boolean;
+      overrideSettings?: Partial<typeof settings>;
+    },
   ) {
+    const activeSettings = {
+      ...settings,
+      ...(options?.overrideSettings ?? {}),
+    };
     const sendMail = jest.fn(() => Promise.resolve());
     const verify = jest.fn(() => Promise.resolve(true));
+    const close = jest.fn();
     jest.mocked(nodemailer.createTransport).mockReturnValue({
       sendMail,
       verify,
+      close,
     } as never);
     const settingsService = {
-      getMailSettings: jest.fn(() => Promise.resolve(settings)),
+      getMailSettings: jest.fn(() => Promise.resolve(activeSettings)),
+      previewMailSettings: jest.fn(
+        (
+          draft: Partial<typeof settings>,
+          base?: typeof settings,
+        ): Promise<typeof settings> =>
+          Promise.resolve({ ...(base ?? activeSettings), ...draft }),
+      ),
+      mailTransportChanged: jest.fn(
+        (left: typeof settings, right: typeof settings) =>
+          left.host !== right.host ||
+          left.port !== right.port ||
+          left.securityMode !== right.securityMode ||
+          left.fromEmail !== right.fromEmail,
+      ),
+      toMailResponse: jest.fn((value: typeof settings) => {
+        const { password, ...rest } = value;
+        return {
+          ...rest,
+          configured,
+          passwordConfigured: Boolean(password),
+        };
+      }),
       mailConfigured: jest.fn(() => configured),
       markMailVerified: jest.fn(() =>
         Promise.resolve({
-          enabled: settings.enabled,
-          host: settings.host,
-          port: settings.port,
-          secure: settings.secure,
-          username: settings.username,
-          fromName: settings.fromName,
-          fromEmail: settings.fromEmail,
-          replyTo: settings.replyTo,
+          enabled: activeSettings.enabled,
+          providerPreset: activeSettings.providerPreset,
+          host: activeSettings.host,
+          port: activeSettings.port,
+          securityMode: activeSettings.securityMode,
+          secure: activeSettings.secure,
+          username: activeSettings.username,
+          authMethod: activeSettings.authMethod,
+          ehloDomain: activeSettings.ehloDomain,
+          fromName: activeSettings.fromName,
+          fromEmail: activeSettings.fromEmail,
+          envelopeFrom: activeSettings.envelopeFrom,
+          replyTo: activeSettings.replyTo,
           configured: true,
-          passwordConfigured: true,
+          passwordConfigured: Boolean(activeSettings.password),
           verifiedAt: new Date(0).toISOString(),
         }),
       ),
@@ -70,9 +112,11 @@ describe('MailService', () => {
       ),
     };
     const config = {
-      get: jest.fn((key: string) =>
-        key === 'api.corsOrigin' ? 'https://drive.example.com' : undefined,
-      ),
+      get: jest.fn((key: string) => {
+        if (key === 'api.corsOrigin') return 'https://drive.example.com';
+        if (key === 'app.production') return Boolean(options?.production);
+        return undefined;
+      }),
     };
     return {
       service: new MailService(
@@ -82,6 +126,7 @@ describe('MailService', () => {
       ),
       sendMail,
       verify,
+      close,
       settingsService,
     };
   }
@@ -90,21 +135,131 @@ describe('MailService', () => {
     jest.clearAllMocks();
   });
 
-  it('verifies the current SMTP transport without sending a message', async () => {
-    const { service, sendMail, verify } = createService();
+  it('verifies the current SMTP transport without sending a message and closes the transporter', async () => {
+    const { service, sendMail, verify, close } = createService();
 
     await expect(service.verifyCurrentTransport()).resolves.toBeUndefined();
 
     expect(verify).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
     expect(sendMail).not.toHaveBeenCalled();
     expect(nodemailer.createTransport).toHaveBeenCalledWith(
       expect.objectContaining({
         connectionTimeout: 2_000,
         greetingTimeout: 2_000,
         host: '203.0.113.10',
+        name: 'example.com',
+        requireTLS: true,
         servername: settings.host,
-        tls: { servername: settings.host },
+        tls: {
+          minVersion: 'TLSv1.2',
+          rejectUnauthorized: true,
+          servername: settings.host,
+        },
         socketTimeout: 3_000,
+      }),
+    );
+  });
+
+  it('supports draft transport verification and draft test emails without marking saved settings verified', async () => {
+    const { service, verify, sendMail, close, settingsService } =
+      createService();
+
+    const verifyResult = await service.verifyTransportSettings({
+      host: 'smtp.mx.cloudflare.net',
+      port: 465,
+      securityMode: 'tls',
+      secure: true,
+      username: 'api_token',
+      password: 'cf-token',
+    });
+    expect(verifyResult).toMatchObject({
+      ok: true,
+      isDraft: true,
+      host: 'smtp.mx.cloudflare.net',
+      port: 465,
+      securityMode: 'tls',
+      authenticated: true,
+    });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    const testResult = await service.sendTestMessage('admin@example.com', {
+      locale: 'zh',
+      draft: {
+        host: 'smtp.mx.cloudflare.net',
+        port: 465,
+        securityMode: 'tls',
+        secure: true,
+      },
+    });
+    expect(settingsService.markMailVerified).not.toHaveBeenCalled();
+    expect(testResult.testResult.isDraft).toBe(true);
+    const sent = sendMail.mock.calls[0][0];
+    expect(sent.subject).toBe('Northstar SMTP 连通性测试');
+    expect(sent.headers).toEqual({
+      'Auto-Submitted': 'auto-generated',
+      'X-Auto-Response-Suppress': 'OOF, AutoReply',
+      'Content-Language': 'zh-CN',
+    });
+    expect(sent.messageId).toMatch(/^<[^@]+@example\.com>$/);
+    expect(sent.envelope).toEqual({
+      from: 'noreply@example.com',
+      to: 'admin@example.com',
+    });
+  });
+
+  it('blocks unencrypted securityMode none to public hosts in production while permitting private relays', async () => {
+    const publicSvc = createService(
+      true,
+      () => Promise.resolve([{ address: '203.0.113.10', family: 4 }]),
+      {
+        production: true,
+        overrideSettings: {
+          host: 'relay.public.example',
+          port: 25,
+          securityMode: 'none',
+          secure: false,
+          username: '',
+          password: '',
+        },
+      },
+    );
+    let blockedError: unknown;
+    try {
+      await publicSvc.service.verifyCurrentTransport();
+    } catch (error) {
+      blockedError = error;
+    }
+    expect(blockedError).toBeInstanceOf(BadRequestException);
+    expect((blockedError as BadRequestException).getResponse()).toMatchObject({
+      code: 'MAIL_PLAINTEXT_PUBLIC_FORBIDDEN',
+    });
+    expect(nodemailer.createTransport).not.toHaveBeenCalled();
+
+    const privateSvc = createService(
+      true,
+      () => Promise.resolve([{ address: '10.0.0.25', family: 4 }]),
+      {
+        production: true,
+        overrideSettings: {
+          host: 'postfix.internal',
+          port: 25,
+          securityMode: 'none',
+          secure: false,
+          username: '',
+          password: '',
+        },
+      },
+    );
+    await expect(
+      privateSvc.service.verifyCurrentTransport(),
+    ).resolves.toBeUndefined();
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: '10.0.0.25',
+        ignoreTLS: true,
+        secure: false,
       }),
     );
   });

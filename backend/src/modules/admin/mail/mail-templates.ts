@@ -1,3 +1,6 @@
+import type { MailSecurityMode } from './mail-provider-presets';
+import { stripAsciiControlChars } from './mail-rfc-validation';
+
 export type MailLocale = 'en' | 'zh';
 export type MailTone = 'accent' | 'success' | 'warning' | 'danger';
 export type MailAuthMethod = 'local' | 'oauth' | 'passkey' | 'recovery';
@@ -152,10 +155,7 @@ export function escapeMailHtml(value: string): string {
 }
 
 export function sanitizeMailHeader(value: string): string {
-  return value
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return stripAsciiControlChars(value).replace(/\s+/g, ' ').trim();
 }
 
 export function formatMailTimestamp(iso: string, locale: MailLocale): string {
@@ -254,19 +254,40 @@ export function renderSmtpTestMail(input: {
   siteName: string;
   recipientEmail: string;
   smtpHost: string;
+  smtpPort?: number;
+  securityMode?: MailSecurityMode;
   fromEmail: string;
   testedAt: string;
+  isDraft?: boolean;
   locale: MailLocale;
   footer: MailFooterContent;
 }): RenderedMailMessage {
   const formattedTime = formatMailTimestamp(input.testedAt, input.locale);
+  const endpointLabel = input.smtpPort
+    ? `${input.smtpHost}:${input.smtpPort}`
+    : input.smtpHost;
+  const securityLabel =
+    input.securityMode === 'tls'
+      ? input.locale === 'zh'
+        ? '隐式 TLS (SMTPS)'
+        : 'Implicit TLS (SMTPS)'
+      : input.securityMode === 'none'
+        ? input.locale === 'zh'
+          ? '无加密（内网中继）'
+          : 'None (internal relay)'
+        : 'STARTTLS (TLSv1.2+)';
   if (input.locale === 'zh') {
-    const title = '邮件服务已就绪';
-    const intro = `${input.siteName} 邮件发送配置已通过连通性测试，可正常投递验证码与账号安全通知。`;
+    const title = input.isDraft ? '草稿邮件配置测试成功' : '邮件服务已就绪';
+    const intro = input.isDraft
+      ? `${input.siteName} 尚未保存的邮件草稿配置已通过连通性测试；保存后将应用于验证码与账号安全通知。`
+      : `${input.siteName} 邮件发送配置已通过连通性测试，可正常投递验证码与账号安全通知。`;
     const details: MailDetailRow[] = [
       { label: '收件地址', value: input.recipientEmail },
       { label: '发件地址', value: input.fromEmail },
-      { label: 'SMTP 服务器', value: input.smtpHost },
+      { label: 'SMTP 服务器', value: endpointLabel },
+      ...(input.securityMode
+        ? [{ label: '传输加密', value: securityLabel }]
+        : []),
       { label: '测试时间', value: formattedTime },
     ];
     return {
@@ -289,20 +310,29 @@ export function renderSmtpTestMail(input: {
         details,
         callout: {
           tone: 'success',
-          title: '配置已验证',
-          body: '如果你在管理后台触发了此次测试，说明发信链路与认证凭据均正常工作，无需进一步操作。',
+          title: input.isDraft ? '草稿配置已通过测试' : '配置已验证',
+          body: input.isDraft
+            ? '本次测试基于未保存的草稿配置，如需生效请返回管理后台点击保存。'
+            : '如果你在管理后台触发了此次测试，说明发信链路与认证凭据均正常工作，无需进一步操作。',
         },
         footer: input.footer,
       }),
     };
   }
 
-  const title = 'Mail delivery is ready';
-  const intro = `${input.siteName} mail delivery is configured and ready.`;
+  const title = input.isDraft
+    ? 'Draft mail settings test succeeded'
+    : 'Mail delivery is ready';
+  const intro = input.isDraft
+    ? `${input.siteName} draft SMTP settings delivered this test message. Save the settings in the admin console to apply them.`
+    : `${input.siteName} mail delivery is configured and ready.`;
   const details: MailDetailRow[] = [
     { label: 'Recipient', value: input.recipientEmail },
     { label: 'Sender', value: input.fromEmail },
-    { label: 'SMTP host', value: input.smtpHost },
+    { label: 'SMTP host', value: endpointLabel },
+    ...(input.securityMode
+      ? [{ label: 'Transport', value: securityLabel }]
+      : []),
     { label: 'Tested at', value: formattedTime },
   ];
   return {
@@ -325,8 +355,10 @@ export function renderSmtpTestMail(input: {
       details,
       callout: {
         tone: 'success',
-        title: 'SMTP verified',
-        body: 'Transactional codes, sign-in alerts, and account notifications can now be delivered from this server.',
+        title: input.isDraft ? 'Draft SMTP verified' : 'SMTP verified',
+        body: input.isDraft
+          ? 'This test used unsaved draft settings. Save your changes in the admin console to activate them.'
+          : 'Transactional codes, sign-in alerts, and account notifications can now be delivered from this server.',
       },
       footer: input.footer,
     }),

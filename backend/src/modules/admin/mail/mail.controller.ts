@@ -10,14 +10,17 @@ import {
   Patch,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AdminGuardService } from '../../../common/security/admin-guard.service';
 import { createRequestAuditMetadata } from '../../../common/security/audit-metadata';
 import {
+  DiagnoseMailSettingsDto,
   TestMailSettingsDto,
   UpdateMailSettingsDto,
+  VerifyMailSettingsDto,
 } from '../settings/settings.dto';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -26,20 +29,42 @@ import {
 } from '../setup/setup-authorization.service';
 import { SetupOperationService } from '../setup/setup-operation.service';
 import { SetupRateLimitService } from '../setup/setup-rate-limit.service';
+import { MailDiagnosticsService } from './mail-diagnostics.service';
+import type { MailLocale } from './mail-templates';
 import { MailService } from './mail.service';
 
 const mailTestWindowMs = 5 * 60 * 1000;
 const mailTestMaxAttempts = 5;
+const mailVerifyMaxAttempts = 15;
+const mailDiagnosticsMaxAttempts = 20;
+
+function resolveMailLocale(
+  explicit?: MailLocale,
+  acceptLanguage?: string,
+): MailLocale {
+  if (explicit === 'zh' || explicit === 'en') {
+    return explicit;
+  }
+  const normalized = (acceptLanguage ?? '').toLowerCase();
+  if (!normalized) return 'en';
+  const zhIndex = normalized.indexOf('zh');
+  const enIndex = normalized.indexOf('en');
+  if (zhIndex >= 0 && (enIndex < 0 || zhIndex < enIndex)) {
+    return 'zh';
+  }
+  return 'en';
+}
 
 @ApiTags('mail')
 @Controller('mail/settings')
 export class MailSettingsController {
-  private readonly testAttempts = new Map<string, number[]>();
+  private readonly rateLimitAttempts = new Map<string, number[]>();
 
   constructor(
     private readonly settingsService: SettingsService,
     private readonly mailService: MailService,
     private readonly adminGuard: AdminGuardService,
+    @Optional() private readonly diagnosticsService?: MailDiagnosticsService,
   ) {}
 
   @Get()
@@ -67,40 +92,115 @@ export class MailSettingsController {
     );
   }
 
+  @Post('verify')
+  @HttpCode(HttpStatus.OK)
+  async verifySettings(
+    @Body() dto: VerifyMailSettingsDto = {},
+    @Headers('authorization') authorization?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    this.assertMailRateLimit(
+      `verify:${actor?.user?.id ?? 'admin'}`,
+      mailVerifyMaxAttempts,
+      response,
+    );
+    return this.mailService.verifyTransportSettings(dto?.draft);
+  }
+
   @Post('test')
   @HttpCode(HttpStatus.OK)
   async testSettings(
     @Body() dto: TestMailSettingsDto,
     @Headers('authorization') authorization?: string,
+    @Headers('accept-language') acceptLanguage?: string,
+    @Res({ passthrough: true }) response?: Response,
   ) {
     const actor = await this.adminGuard.requireAdminSession(authorization);
-    this.assertMailTestRateLimit(actor?.user?.id ?? 'admin');
-    return this.mailService.sendTestMessage(dto.recipientEmail);
+    this.assertMailRateLimit(
+      `test:${actor?.user?.id ?? 'admin'}`,
+      mailTestMaxAttempts,
+      response,
+    );
+    const locale = resolveMailLocale(dto.locale, acceptLanguage);
+    return this.mailService.sendTestMessage(dto.recipientEmail, {
+      locale,
+      draft: dto.draft,
+    });
   }
 
-  private assertMailTestRateLimit(actorKey: string) {
+  @Post('diagnostics')
+  @HttpCode(HttpStatus.OK)
+  async diagnoseSettings(
+    @Body() dto: DiagnoseMailSettingsDto = {},
+    @Headers('authorization') authorization?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    const actor = await this.adminGuard.requireAdminSession(authorization);
+    this.assertMailRateLimit(
+      `diagnostics:${actor?.user?.id ?? 'admin'}`,
+      mailDiagnosticsMaxAttempts,
+      response,
+    );
+    const settings = await this.mailService.resolveSettingsForDiagnostics(
+      dto?.draft,
+    );
+    if (!this.diagnosticsService) {
+      throw new HttpException(
+        {
+          code: 'MAIL_DIAGNOSTICS_UNAVAILABLE',
+          message: 'Mail diagnostics service is unavailable',
+        },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    return this.diagnosticsService.diagnose(settings);
+  }
+
+  private assertMailRateLimit(
+    bucketKey: string,
+    maxAttempts: number,
+    response?: Response,
+  ) {
     const now = Date.now();
-    const recent = (this.testAttempts.get(actorKey) ?? []).filter(
+    this.pruneExpiredAttempts(now);
+    const recent = (this.rateLimitAttempts.get(bucketKey) ?? []).filter(
       (timestamp) => now - timestamp < mailTestWindowMs,
     );
-    if (recent.length >= mailTestMaxAttempts) {
+    if (recent.length >= maxAttempts) {
       const oldest = recent[0] ?? now;
       const retryAfter = Math.max(
         1,
         Math.ceil((oldest + mailTestWindowMs - now) / 1000),
       );
+      if (response && typeof response.setHeader === 'function') {
+        response.setHeader('Retry-After', String(retryAfter));
+      }
       throw new HttpException(
         {
           code: 'MAIL_TEST_RATE_LIMITED',
           message:
-            'Too many SMTP test emails requested; please wait before trying again',
+            'Too many SMTP verification requests; please wait before trying again',
           retryAfter,
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
     recent.push(now);
-    this.testAttempts.set(actorKey, recent);
+    this.rateLimitAttempts.set(bucketKey, recent);
+  }
+
+  private pruneExpiredAttempts(now: number) {
+    for (const [key, timestamps] of this.rateLimitAttempts.entries()) {
+      const active = timestamps.filter(
+        (timestamp) => now - timestamp < mailTestWindowMs,
+      );
+      if (active.length === 0) {
+        this.rateLimitAttempts.delete(key);
+      } else if (active.length !== timestamps.length) {
+        this.rateLimitAttempts.set(key, active);
+      }
+    }
   }
 }
 
@@ -154,11 +254,33 @@ export class SetupMailController {
     });
   }
 
+  @Post('verify')
+  @HttpCode(HttpStatus.OK)
+  async verifySettings(
+    @Body() dto: VerifyMailSettingsDto = {},
+    @Headers(setupTokenHeader) setupToken?: string,
+    @Req() request?: Request,
+  ) {
+    if (this.setupRateLimit) {
+      await this.setupRateLimit.assertAllowed(request, {
+        action: 'setup:mail-verify:source',
+        limit: 20,
+        windowSeconds: 900,
+      });
+    }
+    this.setupAuthorization.requireToken(setupToken);
+    return this.setupOperation.runExclusive('mail-verify', dto, async () => {
+      await this.settingsService.assertSetupOpen();
+      return this.mailService.verifyTransportSettings(dto?.draft);
+    });
+  }
+
   @Post('test')
   @HttpCode(HttpStatus.OK)
   async testSettings(
     @Body() dto: TestMailSettingsDto,
     @Headers(setupTokenHeader) setupToken?: string,
+    @Headers('accept-language') acceptLanguage?: string,
     @Req() request?: Request,
   ) {
     if (this.setupRateLimit) {
@@ -169,9 +291,13 @@ export class SetupMailController {
       });
     }
     this.setupAuthorization.requireToken(setupToken);
+    const locale = resolveMailLocale(dto.locale, acceptLanguage);
     return this.setupOperation.runExclusive('mail-test', dto, async () => {
       await this.settingsService.assertSetupOpen();
-      return this.mailService.sendTestMessage(dto.recipientEmail);
+      return this.mailService.sendTestMessage(dto.recipientEmail, {
+        locale,
+        draft: dto.draft,
+      });
     });
   }
 }
