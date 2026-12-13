@@ -645,14 +645,35 @@ export type PasskeySettings = {
   origin: string;
 };
 
+export type MailSecurityMode = "starttls" | "tls" | "none";
+
+export type MailAuthMethodOption = "auto" | "PLAIN" | "LOGIN" | "CRAM-MD5";
+
+export type MailProviderPreset =
+  | "custom"
+  | "cloudflare-email"
+  | "resend"
+  | "aws-ses"
+  | "aliyun-dm"
+  | "tencent-exmail"
+  | "qq-mail"
+  | "netease-163"
+  | "gmail"
+  | "outlook";
+
 export type MailSettings = {
   enabled: boolean;
+  providerPreset?: MailProviderPreset;
   host: string;
   port: number;
+  securityMode?: MailSecurityMode;
   secure: boolean;
   username: string;
+  authMethod?: MailAuthMethodOption;
+  ehloDomain?: string;
   fromName: string;
   fromEmail: string;
+  envelopeFrom?: string;
   replyTo: string;
   configured: boolean;
   passwordConfigured: boolean;
@@ -664,6 +685,61 @@ export type MailSettingsInput = Partial<
 > & {
   clearPassword?: boolean;
   password?: string;
+};
+
+export type MailVerifyResult = {
+  ok: true;
+  isDraft: boolean;
+  host: string;
+  port: number;
+  securityMode: MailSecurityMode;
+  ehloDomain: string;
+  authenticated: boolean;
+  latencyMs: number;
+  verifiedAt: string | null;
+};
+
+export type MailTestDeliveryResult = MailSettings & {
+  testResult?: {
+    isDraft: boolean;
+    testedAt: string;
+    latencyMs: number;
+    messageId: string;
+  };
+};
+
+export type MailDiagnosticStatus =
+  | "pass"
+  | "warn"
+  | "fail"
+  | "info"
+  | "unavailable";
+
+export type MailDiagnosticCheckId =
+  | "transport-security"
+  | "provider-alignment"
+  | "envelope-alignment"
+  | "ehlo-fqdn"
+  | "dns-mx"
+  | "dns-spf"
+  | "dns-dmarc"
+  | "dkim-advisory";
+
+export type MailDiagnosticCheck = {
+  id: MailDiagnosticCheckId;
+  status: MailDiagnosticStatus;
+  code: string;
+  summary: string;
+  target?: string;
+  record?: string;
+};
+
+export type MailDiagnosticsReport = {
+  checkedAt: string;
+  fromDomain: string | null;
+  envelopeDomain: string | null;
+  effectiveEhloDomain: string;
+  checks: MailDiagnosticCheck[];
 };
 
 type SetupStatusBase = {

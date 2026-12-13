@@ -8,6 +8,7 @@ import {
   testSetupMailSettings,
   updateSetupMailSettings,
   verifySetupDatabase,
+  verifySetupMailSettings,
   type CompleteSetupInput,
 } from "./drive-api";
 
@@ -80,9 +81,10 @@ describe("setup api", () => {
     await verifySetupDatabase(setupToken);
     await completeSetup(setupToken, completeSetupInput());
     await updateSetupMailSettings(setupToken, { enabled: false });
+    await verifySetupMailSettings(setupToken, { host: "smtp.mx.cloudflare.net", port: 465, securityMode: "tls" });
     await testSetupMailSettings(setupToken, "admin@example.com");
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     for (const [url, init] of fetchMock.mock.calls as [string, RequestInit][]) {
       expect(new Headers(init.headers).get("x-setup-token")).toBe(setupToken);
       expect(url).not.toContain(setupToken);

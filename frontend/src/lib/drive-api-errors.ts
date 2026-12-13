@@ -356,6 +356,39 @@ function getCommonErrorCodeMessageKey(
       return "errors.emailVerificationCodeInvalid";
     case "MAIL_NOT_CONFIGURED":
       return "errors.mailNotConfigured";
+    case "MAIL_HOST_BLOCKED":
+      return "errors.mailHostBlocked";
+    case "MAIL_HOST_INVALID":
+      return "errors.mailHostInvalid";
+    case "MAIL_SECURITY_MODE_CONFLICT":
+    case "MAIL_TLS_PORT_MISMATCH":
+      return "errors.mailTlsPortMismatch";
+    case "MAIL_PLAINTEXT_AUTH_FORBIDDEN":
+      return "errors.mailPlaintextAuthForbidden";
+    case "MAIL_PLAINTEXT_PUBLIC_FORBIDDEN":
+      return "errors.mailPlaintextPublicForbidden";
+    case "MAIL_EHLO_DOMAIN_INVALID":
+      return "errors.mailEhloDomainInvalid";
+    case "MAIL_DNS_FAILED":
+      return "errors.mailDnsFailed";
+    case "MAIL_CONNECTION_TIMEOUT":
+      return "errors.mailConnectionTimeout";
+    case "MAIL_CONNECTION_REFUSED":
+      return "errors.mailConnectionRefused";
+    case "MAIL_TLS_HANDSHAKE_FAILED":
+      return "errors.mailTlsHandshakeFailed";
+    case "MAIL_TLS_CERT_INVALID":
+      return "errors.mailTlsCertInvalid";
+    case "MAIL_AUTH_FAILED":
+      return "errors.mailAuthFailed";
+    case "MAIL_SENDER_REJECTED":
+      return "errors.mailSenderRejected";
+    case "MAIL_RECIPIENT_REJECTED":
+      return "errors.mailRecipientRejected";
+    case "MAIL_POLICY_REJECTED":
+      return "errors.mailPolicyRejected";
+    case "MAIL_TEST_RATE_LIMITED":
+      return "errors.rateLimited";
     case "FILE_CONTENT_TOO_LARGE":
       return "errors.fileContentTooLarge";
     case "FILE_CONTENT_CONFLICT":

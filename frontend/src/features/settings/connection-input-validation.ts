@@ -1,26 +1,172 @@
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
 import {
+  MAIL_PROVIDER_PRESET_MAP,
+  resolveMailPreset,
+  resolveMailSecurityMode,
+} from "@/extensions/mail/mail-provider-catalog";
+import {
   resolveStorageMode,
   resolveStoragePreset,
   STORAGE_PROVIDER_PRESET_MAP,
 } from "@/extensions/storage/provider-catalog";
-import type { StorageMode, StorageProviderPreset } from "@/lib/drive-api-types";
+import type {
+  MailProviderPreset,
+  MailSecurityMode,
+  StorageMode,
+  StorageProviderPreset,
+} from "@/lib/drive-api-types";
 
 export type ConnectionValidation = {
   errorKey: string | null;
   valid: boolean;
 };
 
+const rfc1123LabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function hasAsciiControlChars(value: string) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function hasNonAscii(value: string) {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0x7f) return true;
+  }
+  return false;
+}
+
+export function isValidSmtpHost(rawHost: string) {
+  const trimmed = rawHost.trim();
+  if (!trimmed || hasAsciiControlChars(trimmed) || /\s/.test(trimmed)) {
+    return false;
+  }
+  if (
+    trimmed.includes("://") ||
+    trimmed.includes("/") ||
+    trimmed.includes("?") ||
+    trimmed.includes("#") ||
+    trimmed.includes("@") ||
+    trimmed.includes("%")
+  ) {
+    return false;
+  }
+  const bare =
+    trimmed.startsWith("[") && trimmed.endsWith("]")
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(bare)) {
+    return bare
+      .split(".")
+      .every((part) => Number(part) >= 0 && Number(part) <= 255);
+  }
+  if (bare.includes(":")) {
+    return /^[0-9a-f:.]+$/i.test(bare) && bare.includes(":");
+  }
+  const withoutTrailingDot = bare.replace(/\.$/, "");
+  if (
+    !withoutTrailingDot ||
+    withoutTrailingDot.includes("..") ||
+    withoutTrailingDot.length > 253
+  ) {
+    return false;
+  }
+  return withoutTrailingDot
+    .split(".")
+    .every((label) => rfc1123LabelPattern.test(label) || hasNonAscii(label));
+}
+
+export function isValidEhloDomain(rawDomain: string) {
+  const trimmed = rawDomain.trim().replace(/\.$/, "");
+  if (!trimmed) return true;
+  if (
+    hasAsciiControlChars(trimmed) ||
+    /\s/.test(trimmed) ||
+    trimmed.includes("://") ||
+    trimmed.includes("/") ||
+    trimmed.includes("@") ||
+    trimmed.includes(":") ||
+    trimmed.includes("..") ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(trimmed)
+  ) {
+    return false;
+  }
+  const labels = trimmed.split(".");
+  if (labels.length < 2 || trimmed.length > 253) return false;
+  return (
+    labels.every(
+      (label) => rfc1123LabelPattern.test(label) || hasNonAscii(label),
+    ) && labels[labels.length - 1].length >= 2
+  );
+}
+
+export type MailStaticWarningKey =
+  | "admin.mailWarnCloudflareTls465"
+  | "admin.mailWarnFixedUsername"
+  | "admin.mailWarnPlaintextInternalOnly"
+  | "admin.mailWarnSenderUsernameMismatch";
+
+export function getMailStaticWarnings(input: {
+  enabled: boolean;
+  fromEmail: string;
+  host: string;
+  port: number;
+  providerPreset?: MailProviderPreset;
+  secure?: boolean;
+  securityMode?: MailSecurityMode;
+  username: string;
+}): MailStaticWarningKey[] {
+  if (!input.enabled) return [];
+  const warnings: MailStaticWarningKey[] = [];
+  const securityMode = resolveMailSecurityMode({
+    securityMode: input.securityMode,
+    secure: input.secure,
+  });
+  const preset = resolveMailPreset({
+    providerPreset: input.providerPreset,
+    host: input.host,
+  });
+  const spec = MAIL_PROVIDER_PRESET_MAP[preset];
+
+  if (securityMode === "none") {
+    warnings.push("admin.mailWarnPlaintextInternalOnly");
+  }
+  if (spec.requiresImplicitTls465 && (securityMode !== "tls" || input.port !== 465)) {
+    warnings.push("admin.mailWarnCloudflareTls465");
+  }
+  const trimmedUsername = input.username.trim();
+  if (spec.fixedUsername && trimmedUsername && trimmedUsername !== spec.fixedUsername) {
+    warnings.push("admin.mailWarnFixedUsername");
+  }
+  const normalizedFrom = input.fromEmail.trim().toLowerCase();
+  const normalizedUser = trimmedUsername.toLowerCase();
+  if (
+    !spec.fixedUsername &&
+    normalizedFrom &&
+    normalizedUser.includes("@") &&
+    normalizedFrom !== normalizedUser &&
+    spec.strictSenderMatchesUsername
+  ) {
+    warnings.push("admin.mailWarnSenderUsernameMismatch");
+  }
+  return warnings;
+}
+
 export function validateMailSettingsDraft(
   input: {
     clearPassword?: boolean;
+    ehloDomain?: string;
     enabled: boolean;
+    envelopeFrom?: string;
     fromEmail: string;
     host: string;
     passwordConfigured: boolean;
     port: number;
     replyTo: string;
     secure?: boolean;
+    securityMode?: MailSecurityMode;
     username: string;
   },
   password: string,
@@ -30,27 +176,40 @@ export function validateMailSettingsDraft(
   }
   if (!input.enabled) return valid();
   if (!input.host.trim()) return invalid("admin.smtpHostRequired");
-  if (input.secure !== undefined) {
-    if (input.port === 465 && !input.secure) {
-      return invalid("admin.smtpTlsPortMismatch");
-    }
-    if (input.port === 587 && input.secure) {
-      return invalid("admin.smtpTlsPortMismatch");
-    }
+  if (!isValidSmtpHost(input.host)) return invalid("admin.smtpHostInvalid");
+
+  const securityMode = resolveMailSecurityMode({
+    securityMode: input.securityMode,
+    secure: input.secure,
+  });
+  if (input.port === 465 && securityMode !== "tls") {
+    return invalid("admin.smtpTlsPortMismatch");
+  }
+  if (input.port === 587 && securityMode !== "starttls") {
+    return invalid("admin.smtpTlsPortMismatch");
   }
   if (!isValidEmailAddress(input.fromEmail)) {
     return invalid("admin.smtpSenderInvalid");
   }
+  if (input.envelopeFrom?.trim() && !isValidEmailAddress(input.envelopeFrom)) {
+    return invalid("admin.smtpEnvelopeFromInvalid");
+  }
   if (input.replyTo.trim() && !isValidEmailAddress(input.replyTo)) {
     return invalid("admin.smtpReplyToInvalid");
+  }
+  if (input.ehloDomain?.trim() && !isValidEhloDomain(input.ehloDomain)) {
+    return invalid("admin.smtpEhloDomainInvalid");
   }
   const hasUsername = Boolean(input.username.trim());
   const hasEffectivePassword =
     password.length > 0 || (input.passwordConfigured && !input.clearPassword);
+  if (securityMode === "none" && (hasUsername || hasEffectivePassword)) {
+    return invalid("admin.smtpPlaintextAuthForbidden");
+  }
   if (hasUsername && !hasEffectivePassword) {
     return invalid("admin.smtpPasswordRequired");
   }
-  if (!hasUsername && password.length > 0) {
+  if (!hasUsername && hasEffectivePassword) {
     return invalid("admin.smtpUsernameRequired");
   }
   return valid();

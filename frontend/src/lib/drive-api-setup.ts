@@ -12,6 +12,8 @@ import type {
   DatabaseProfile,
   MailSettings,
   MailSettingsInput,
+  MailTestDeliveryResult,
+  MailVerifyResult,
   SetupAuthorizedStatus,
   SetupStatus,
   VerifyDatabaseInput,
@@ -129,12 +131,30 @@ export function updateSetupMailSettings(
   });
 }
 
+export function verifySetupMailSettings(
+  setupToken: string,
+  draft?: MailSettingsInput,
+) {
+  return requestSetupApi<MailVerifyResult>("/setup/mail/verify", setupToken, {
+    method: "POST",
+    body: JSON.stringify(draft ? { draft } : {}),
+  });
+}
+
 export function testSetupMailSettings(
   setupToken: string,
-  recipientEmail: string,
+  input:
+    | string
+    | {
+        recipientEmail: string;
+        locale?: "en" | "zh";
+        draft?: MailSettingsInput;
+      },
 ) {
-  return requestSetupApi<MailSettings>("/setup/mail/test", setupToken, {
+  const payload =
+    typeof input === "string" ? { recipientEmail: input } : input;
+  return requestSetupApi<MailTestDeliveryResult>("/setup/mail/test", setupToken, {
     method: "POST",
-    body: JSON.stringify({ recipientEmail }),
+    body: JSON.stringify(payload),
   });
 }

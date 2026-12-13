@@ -52,12 +52,17 @@ export const defaultSetupSharePolicy: Omit<
 
 export const defaultSetupMailSettings: MailSettings = {
   enabled: false,
+  providerPreset: "custom",
   host: "",
   port: 587,
+  securityMode: "starttls",
   secure: false,
   username: "",
+  authMethod: "auto",
+  ehloDomain: "",
   fromName: defaultPublicSiteSettings.siteName,
   fromEmail: "",
+  envelopeFrom: "",
   replyTo: "",
   configured: false,
   passwordConfigured: false,

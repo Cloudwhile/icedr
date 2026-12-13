@@ -22,8 +22,11 @@ import type {
   AuthUser,
   EmailVerificationRequestResponse,
   IdentityConfigResponse,
+  MailDiagnosticsReport,
   MailSettings,
   MailSettingsInput,
+  MailTestDeliveryResult,
+  MailVerifyResult,
   OAuthConnectionTestResult,
   OAuthFrontendCallbackResponse,
   OAuthProviderListResponse,
@@ -278,10 +281,34 @@ export function updateMailSettings(settings: MailSettingsInput) {
   });
 }
 
-export function testMailSettings(recipientEmail: string) {
-  return requestDriveApi<MailSettings>("/mail/settings/test", {
+export function verifyMailSettings(draft?: MailSettingsInput) {
+  return requestDriveApi<MailVerifyResult>("/mail/settings/verify", {
     method: "POST",
-    body: JSON.stringify({ recipientEmail }),
+    body: JSON.stringify(draft ? { draft } : {}),
+  });
+}
+
+export function testMailSettings(
+  input:
+    | string
+    | {
+        recipientEmail: string;
+        locale?: "en" | "zh";
+        draft?: MailSettingsInput;
+      },
+) {
+  const payload =
+    typeof input === "string" ? { recipientEmail: input } : input;
+  return requestDriveApi<MailTestDeliveryResult>("/mail/settings/test", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function diagnoseMailSettings(draft?: MailSettingsInput) {
+  return requestDriveApi<MailDiagnosticsReport>("/mail/settings/diagnostics", {
+    method: "POST",
+    body: JSON.stringify(draft ? { draft } : {}),
   });
 }
 

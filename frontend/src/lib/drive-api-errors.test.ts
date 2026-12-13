@@ -247,4 +247,23 @@ describe("drive api errors", () => {
       ),
     ).toBe("errors.platformLastOwnerProtected");
   });
+
+  it("maps structured SMTP RFC diagnostic error codes cleanly", () => {
+    for (const [code, expectedKey] of [
+      ["MAIL_DNS_FAILED", "errors.mailDnsFailed"],
+      ["MAIL_CONNECTION_TIMEOUT", "errors.mailConnectionTimeout"],
+      ["MAIL_TLS_HANDSHAKE_FAILED", "errors.mailTlsHandshakeFailed"],
+      ["MAIL_TLS_CERT_INVALID", "errors.mailTlsCertInvalid"],
+      ["MAIL_AUTH_FAILED", "errors.mailAuthFailed"],
+      ["MAIL_SENDER_REJECTED", "errors.mailSenderRejected"],
+      ["MAIL_PLAINTEXT_AUTH_FORBIDDEN", "errors.mailPlaintextAuthForbidden"],
+      ["MAIL_PLAINTEXT_PUBLIC_FORBIDDEN", "errors.mailPlaintextPublicForbidden"],
+    ] as const) {
+      expect(
+        getDriveApiErrorMessage(new DriveApiError("SMTP error", 503, code), t, {
+          scope: "form",
+        }),
+      ).toBe(expectedKey);
+    }
+  });
 });
