@@ -36,6 +36,7 @@ import { validateMailSettingsDraft } from "@/features/settings/connection-input-
 import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import {
   defaultPublicSiteSettings,
+  diagnoseMailSettings,
   fetchAuthSettings,
   fetchMailSettings,
   fetchSiteSettings,
@@ -46,7 +47,9 @@ import {
   updateMailSettings,
   updateSiteSettings,
   upsertTranslationBundle,
+  verifyMailSettings,
   type AuthSettings,
+  type MailDiagnosticsReport,
   type MailSettings,
   type MailSettingsInput,
   type PasskeySettings,
@@ -54,6 +57,10 @@ import {
   type StorageSettings,
   type TranslationBundle,
 } from "@/lib/drive-api";
+import {
+  resolveMailPreset,
+  resolveMailSecurityMode,
+} from "@/extensions/mail/mail-provider-catalog";
 import { AuthField, AuthInput } from "./auth-form-primitives";
 import { LocalIcon, ToolButton } from "./drive-primitives";
 import { PolicyCheck, SettingStatusLine } from "./external-share-admin-primitives";
@@ -71,15 +78,20 @@ const defaultAuthSettings: AuthSettings = {
 };
 
 const defaultMailSettings: MailSettings = {
+  authMethod: "auto",
   configured: false,
+  ehloDomain: "",
   enabled: true,
+  envelopeFrom: "",
   fromEmail: "",
   fromName: defaultPublicSiteSettings.siteName,
   host: "",
   passwordConfigured: false,
   port: 587,
-  secure: false,
+  providerPreset: "custom",
   replyTo: "",
+  secure: false,
+  securityMode: "starttls",
   username: "",
   verifiedAt: null,
 };
@@ -128,14 +140,28 @@ function mailInputFromSettings(
   password?: string,
   clearPassword?: boolean,
 ): MailSettingsInput {
+  const securityMode = resolveMailSecurityMode(settings);
+  const providerPreset = resolveMailPreset(settings);
+  const isPlaintext = securityMode === "none";
   return {
+    authMethod: settings.authMethod ?? "auto",
+    ehloDomain: (settings.ehloDomain ?? "").trim(),
     enabled: settings.enabled,
+    envelopeFrom: (settings.envelopeFrom ?? "").trim(),
     fromName: settings.fromName,
     host: settings.host,
     port: settings.port,
-    secure: settings.secure,
-    username: settings.username,
-    ...(password ? { password } : clearPassword ? { clearPassword: true } : {}),
+    providerPreset,
+    secure: securityMode === "tls",
+    securityMode,
+    username: isPlaintext ? "" : settings.username,
+    ...(isPlaintext
+      ? { clearPassword: true }
+      : password
+        ? { password }
+        : clearPassword
+          ? { clearPassword: true }
+          : {}),
     ...(settings.fromEmail.trim() ? { fromEmail: settings.fromEmail } : {}),
     replyTo: settings.replyTo.trim(),
   };
@@ -192,6 +218,12 @@ export function DriveSystemPlatformSettings({
   const [mailPassword, setMailPassword] = useState("");
   const [clearMailPassword, setClearMailPassword] = useState(false);
   const [mailTestEmail, setMailTestEmail] = useState("");
+  const [mailDiagnostics, setMailDiagnostics] =
+    useState<MailDiagnosticsReport | null>(null);
+  const [mailFeedback, setMailFeedback] = useState<{
+    message: string;
+    tone: "neutral" | "risk" | "secure";
+  } | null>(null);
   const [translations, setTranslations] = useState<TranslationBundle[]>([]);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<PlatformSettingsSection>(
@@ -481,6 +513,7 @@ export function DriveSystemPlatformSettings({
       setSavedMail(next);
       setMailPassword("");
       setClearMailPassword(false);
+      setMailFeedback(null);
       showToast(t("admin.saved"), "success");
     } catch (error) {
       showToast(getAdminSaveFailedMessage(error, t), "error");
@@ -490,36 +523,105 @@ export function DriveSystemPlatformSettings({
     }
   }, [clearMailPassword, mail, mailPassword, mailValidation, showToast, t]);
 
-  const runMailTest = () => {
-    const recipientEmail = (mailTestEmail || mail.fromEmail).trim();
-    if (mailDirty) {
-      showToast(t("admin.mailTestRequiresSavedSettings"), "error");
+  const currentMailDraftInput = () =>
+    mailInputFromSettings(
+      mail,
+      mailPassword.length > 0 ? mailPassword : undefined,
+      clearMailPassword,
+    );
+
+  const mailLocale: "en" | "zh" = locale === "zh" ? "zh" : "en";
+
+  const runMailVerify = () => {
+    if (!mailValidation.valid) {
+      const message = t(mailValidation.errorKey ?? "admin.saveFailed");
+      setMailFeedback({ message, tone: "risk" });
+      showToast(message, "error");
       return;
     }
+    setSavingKey("mail-verify");
+    setMailFeedback(null);
+    void verifyMailSettings(mailDirty ? currentMailDraftInput() : undefined)
+      .then((result) => {
+        const message = t(
+          result.isDraft
+            ? "admin.mailVerifyDraftPassed"
+            : "admin.mailVerifyPassed",
+          { latencyMs: String(result.latencyMs) },
+        );
+        setMailFeedback({ message, tone: "secure" });
+        showToast(message, "success");
+      })
+      .catch((error) => {
+        const message = getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.mailVerifyFailed",
+          scope: "form",
+        });
+        setMailFeedback({ message, tone: "risk" });
+        showToast(message, "error");
+      })
+      .finally(() => setSavingKey(null));
+  };
+
+  const runMailTest = () => {
+    const recipientEmail = (mailTestEmail || mail.fromEmail).trim();
     if (!mailValidation.valid) {
-      showToast(t(mailValidation.errorKey ?? "admin.saveFailed"), "error");
+      const message = t(mailValidation.errorKey ?? "admin.saveFailed");
+      setMailFeedback({ message, tone: "risk" });
+      showToast(message, "error");
       return;
     }
     if (!isValidEmailAddress(recipientEmail)) {
-      showToast(t("auth.emailInvalid"), "error");
+      const message = t("auth.emailInvalid");
+      setMailFeedback({ message, tone: "risk" });
+      showToast(message, "error");
       return;
     }
     setSavingKey("mail-test");
-    void testMailSettings(recipientEmail)
+    setMailFeedback(null);
+    void testMailSettings({
+      recipientEmail,
+      locale: mailLocale,
+      ...(mailDirty ? { draft: currentMailDraftInput() } : {}),
+    })
       .then((next) => {
-        setMail(next);
-        setSavedMail(next);
-        showToast(t("admin.mailTestSent"), "success");
+        const isDraft = Boolean(next.testResult?.isDraft ?? mailDirty);
+        if (!isDraft) {
+          setMail(next);
+          setSavedMail(next);
+        }
+        const message = isDraft
+          ? t("admin.mailTestDraftSent", {
+              latencyMs: String(next.testResult?.latencyMs ?? 0),
+            })
+          : t("admin.mailTestSent");
+        setMailFeedback({ message, tone: "secure" });
+        showToast(message, "success");
       })
-      .catch((error) =>
-        showToast(
-          getDriveApiErrorMessage(error, t, {
-            fallbackKey: "admin.mailTestFailed",
-            scope: "form",
-          }),
-          "error",
-        ),
-      )
+      .catch((error) => {
+        const message = getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.mailTestFailed",
+          scope: "form",
+        });
+        setMailFeedback({ message, tone: "risk" });
+        showToast(message, "error");
+      })
+      .finally(() => setSavingKey(null));
+  };
+
+  const runMailDiagnostics = () => {
+    setSavingKey("mail-diagnose");
+    void diagnoseMailSettings(mailDirty ? currentMailDraftInput() : undefined)
+      .then((report) => {
+        setMailDiagnostics(report);
+      })
+      .catch((error) => {
+        const message = getDriveApiErrorMessage(error, t, {
+          fallbackKey: "admin.mailDiagnosticsFailed",
+          scope: "form",
+        });
+        showToast(message, "error");
+      })
       .finally(() => setSavingKey(null));
   };
 
@@ -546,6 +648,8 @@ export function DriveSystemPlatformSettings({
     setMail(savedMail);
     setMailPassword("");
     setClearMailPassword(false);
+    setMailFeedback(null);
+    setMailDiagnostics(null);
   }, [savedAuth, savedMail, savedPasskey, savedSite]);
 
   useUnsavedChangesSection({
@@ -1012,25 +1116,32 @@ export function DriveSystemPlatformSettings({
         <PlatformDeliverySection
           clearPassword={clearMailPassword}
           mail={mail}
+          mailDiagnostics={mailDiagnostics}
           mailDirty={mailDirty}
+          mailFeedback={mailFeedback}
           mailPassword={mailPassword}
           mailTestEmail={mailTestEmail}
           onClearPasswordChange={(value) => {
             setClearMailPassword(value);
             if (value) setMailPassword("");
             setMail((current) => ({ ...current, verifiedAt: null }));
+            setMailFeedback(null);
           }}
-          onMailChange={(patch) =>
-            setMail((current) => ({ ...current, ...patch, verifiedAt: null }))
-          }
+          onDiagnose={runMailDiagnostics}
+          onMailChange={(patch) => {
+            setMail((current) => ({ ...current, ...patch, verifiedAt: null }));
+            setMailFeedback(null);
+          }}
           onPasswordChange={(value) => {
             setMailPassword(value);
             if (value.length > 0) setClearMailPassword(false);
             setMail((current) => ({ ...current, verifiedAt: null }));
+            setMailFeedback(null);
           }}
           onSave={() => void saveMail().catch(() => undefined)}
           onTest={runMailTest}
           onTestEmailChange={setMailTestEmail}
+          onVerify={runMailVerify}
           palette={palette}
           savingKey={savingKey}
         />

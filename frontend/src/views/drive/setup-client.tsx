@@ -13,6 +13,13 @@ import { resolveAuthNextTarget } from "@/features/auth/auth-navigation";
 import { validatePasskeySettingsInput } from "@/features/auth/passkey-settings-validation";
 import { validateOAuthDraft } from "@/extensions/oauth/provider-catalog";
 import {
+  applyMailPresetSelection,
+  MAIL_PROVIDER_PRESET_MAP,
+  resolveMailPreset,
+  resolveMailSecurityMode,
+  syncPortForSecurityModeChange,
+} from "@/extensions/mail/mail-provider-catalog";
+import {
   applyStoragePresetSelection,
   DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
   parseHybridThresholdBytes,
@@ -24,12 +31,14 @@ import {
   type HybridThresholdUnit,
 } from "@/extensions/storage/provider-catalog";
 import {
+  getMailStaticWarnings,
   validateMailSettingsDraft,
   validateObjectStorageDraft,
 } from "@/features/settings/connection-input-validation";
-import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, getDriveApiErrorMessage, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, type CompleteSetupInput, type DatabaseProfile, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageMode, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
+import { completeSetup, defaultPublicSiteSettings, getApiBaseUrl, getDriveApiErrorMessage, resolvePublicSiteName, setStoredAuthToken, testSetupMailSettings, toOAuthSettingsInput, updateSetupMailSettings, verifySetupDatabase, verifySetupMailSettings, type CompleteSetupInput, type DatabaseProfile, type MailSecurityMode, type MailSettings, type MailSettingsInput, type OAuthSettings, type PasskeySettings, type PublicSiteSettings, type StorageMode, type StorageSettingsInput, type VerifyDatabaseInput } from "@/lib/drive-api";
 import { formatFileSize, type Palette, type ThemeMode } from "@/features/file/model";
 import { AppSelect } from "@/components/ui/app-select";
+import { MailPresetSelector } from "@/components/ui/mail-preset-selector";
 import { StoragePresetSelector } from "@/components/ui/storage-preset-selector";
 import { SetupAccessGate } from "@/components/setup/setup-access-gate";
 import {
@@ -404,17 +413,27 @@ function SetupPage({
     if (!mail.enabled) return {
       enabled: false
     };
+    const securityMode = resolveMailSecurityMode(mail);
+    const providerPreset = resolveMailPreset(mail);
+    const isPlaintext = securityMode === "none";
     return {
       enabled: true,
+      providerPreset,
       host: mail.host,
       port: mail.port,
-      secure: mail.secure,
-      username: mail.username,
-      ...(mailPassword ? {
-        password: mailPassword
-      } : {}),
+      securityMode,
+      secure: securityMode === "tls",
+      username: isPlaintext ? "" : mail.username,
+      ...(isPlaintext
+        ? { clearPassword: true }
+        : mailPassword
+          ? { password: mailPassword }
+          : {}),
+      authMethod: mail.authMethod ?? "auto",
+      ehloDomain: mail.ehloDomain?.trim() || undefined,
       fromName: mail.fromName,
       fromEmail: mail.fromEmail,
+      envelopeFrom: mail.envelopeFrom?.trim() || undefined,
       replyTo: mail.replyTo || undefined
     };
   };
@@ -438,6 +457,35 @@ function SetupPage({
       } : {})
     };
   };
+  const verifyMail = () => {
+    if (!mail.enabled || busy) return;
+    const setupToken = setupAccess.token;
+    if (!setupToken) {
+      setupAccess.clearAccess("expired");
+      return;
+    }
+    if (!mailValidation.valid) {
+      setStatus({
+        tone: "error",
+        message: t(mailValidation.errorKey ?? "admin.saveFailed"),
+      });
+      return;
+    }
+    setBusy(true);
+    setStatus(null);
+    void verifySetupMailSettings(setupToken, currentMailInput()).then(() => {
+      setStatus({
+        tone: "success",
+        message: t("setup.mailConnectionVerified")
+      });
+    }).catch(error => {
+      if (setupAccess.handleOperationError(error)) return;
+      setStatus({
+        tone: "error",
+        message: getDriveApiErrorMessage(error, t, { fallbackKey: "setup.mailFailed", scope: "form" })
+      });
+    }).finally(() => setBusy(false));
+  };
   const testMail = () => {
     const recipientEmail = (mailTestEmail || admin.email).trim();
     if (!mail.enabled || busy) return;
@@ -459,9 +507,13 @@ function SetupPage({
     }
     setBusy(true);
     setStatus(null);
+    const mailLocale: "en" | "zh" = locale === "zh" ? "zh" : "en";
     void updateSetupMailSettings(setupToken, currentMailInput()).then(settings => {
       setMail(settings);
-      return testSetupMailSettings(setupToken, recipientEmail);
+      return testSetupMailSettings(setupToken, {
+        recipientEmail,
+        locale: mailLocale,
+      });
     }).then(settings => {
       setMail(settings);
       setStatus({
@@ -864,20 +916,47 @@ function SetupPage({
                   </div> : null}
               </SetupSection> : null}
 
-            {currentStep.id === "mail" ? <SetupSection icon="mail" palette={palette} title={t("setup.mail")}>
+            {currentStep.id === "mail" ? (() => {
+              const setupMailSecurityMode = resolveMailSecurityMode(mail);
+              const setupMailPreset = resolveMailPreset(mail);
+              const setupMailPresetSpec = MAIL_PROVIDER_PRESET_MAP[setupMailPreset];
+              const setupMailPlaintext = setupMailSecurityMode === "none";
+              const setupMailWarnings = getMailStaticWarnings({
+                enabled: mail.enabled,
+                fromEmail: mail.fromEmail,
+                host: mail.host,
+                port: mail.port,
+                providerPreset: setupMailPreset,
+                secure: mail.secure,
+                securityMode: setupMailSecurityMode,
+                username: mail.username,
+              });
+              return <SetupSection icon="mail" palette={palette} title={t("setup.mail")}>
                 <ToggleRow checked={mail.enabled} label={t("setup.smtpEnabled")} onToggle={() => setMail(value => ({
-              ...value,
-              enabled: !value.enabled,
-              verifiedAt: null
-            }))} palette={palette} />
+                  ...value,
+                  enabled: !value.enabled,
+                  verifiedAt: null
+                }))} palette={palette} />
                 {mail.enabled ? <>
+                  <MailPresetSelector
+                    onSelect={(preset) => {
+                      setMailPortDraft(null);
+                      setMail((value) => ({
+                        ...value,
+                        ...applyMailPresetSelection(value, preset),
+                        verifiedAt: null,
+                      }));
+                    }}
+                    palette={palette}
+                    value={setupMailPreset}
+                  />
                   <div className="icedr-setup-form-grid">
                     <AuthField label={t("setup.smtpHost")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} value={mail.host} onChange={event => setMail(value => ({
-                  ...value,
-                  host: event.target.value,
-                  verifiedAt: null
-                }))} />
+                      <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} placeholder={setupMailPresetSpec.defaultHost || "smtp.example.com"} value={mail.host} onChange={event => setMail(value => ({
+                        ...value,
+                        host: event.target.value,
+                        verifiedAt: null
+                      }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpPort")} palette={palette} required>
                       <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} inputMode="numeric" value={mailPortDraft ?? String(mail.port)} onBlur={() => {
@@ -896,62 +975,98 @@ function SetupPage({
                         }
                       }} />
                     </AuthField>
-                    <AuthField label={t("setup.smtpUsername")} palette={palette} required>
-                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} palette={palette} value={mail.username} onChange={event => setMail(value => ({
-                  ...value,
-                  username: event.target.value,
-                  verifiedAt: null
-                }))} />
+                    <AuthField label={t("admin.smtpSecurityMode")} palette={palette} required>
+                      <AppSelect
+                        aria-label={t("admin.smtpSecurityMode")}
+                        options={[
+                          { label: t("admin.smtpSecurityStarttls"), value: "starttls" },
+                          { label: t("admin.smtpSecurityTls"), value: "tls" },
+                          { label: t("admin.smtpSecurityNone"), value: "none" },
+                        ]}
+                        palette={palette}
+                        value={setupMailSecurityMode}
+                        onChange={(event) => {
+                          const nextMode = event.target.value as MailSecurityMode;
+                          const nextPort = syncPortForSecurityModeChange(mail.port, nextMode);
+                          setMailPortDraft(null);
+                          if (nextMode === "none") {
+                            setMailPassword("");
+                          }
+                          setMail((value) => ({
+                            ...value,
+                            securityMode: nextMode,
+                            secure: nextMode === "tls",
+                            port: nextPort,
+                            ...(nextMode === "none" ? { username: "" } : {}),
+                            verifiedAt: null,
+                          }));
+                        }}
+                      />
                     </AuthField>
-                    <AuthField label={t("setup.smtpPassword")} palette={palette} required>
-                      <AuthInput autoComplete="new-password" palette={palette} type="password" value={mailPassword} placeholder={mail.passwordConfigured ? t("setup.secretConfigured") : ""} onChange={event => {
-                  setMailPassword(event.target.value);
-                  setMail(value => ({
-                    ...value,
-                    verifiedAt: null
-                  }));
-                }} />
+                    <AuthField
+                      helperText={t(setupMailPlaintext ? "admin.smtpPlaintextAuthDisabledHint" : "admin.smtpAuthOptionalHint")}
+                      label={t("setup.smtpUsername")}
+                      palette={palette}
+                    >
+                      <AuthInput autoCapitalize="none" autoComplete="off" autoCorrect="off" disabled={setupMailPlaintext} spellCheck={false} palette={palette} placeholder={setupMailPresetSpec.usernamePlaceholderKey ? t(setupMailPresetSpec.usernamePlaceholderKey) : setupMailPresetSpec.fixedUsername ?? ""} value={setupMailPlaintext ? "" : mail.username} onChange={event => setMail(value => ({
+                        ...value,
+                        username: event.target.value,
+                        verifiedAt: null
+                      }))} />
+                    </AuthField>
+                    <AuthField label={t("setup.smtpPassword")} palette={palette}>
+                      <AuthInput autoComplete="new-password" disabled={setupMailPlaintext} palette={palette} type="password" value={setupMailPlaintext ? "" : mailPassword} placeholder={mail.passwordConfigured ? t("setup.secretConfigured") : setupMailPresetSpec.passwordPlaceholderKey ? t(setupMailPresetSpec.passwordPlaceholderKey) : ""} onChange={event => {
+                        setMailPassword(event.target.value);
+                        setMail(value => ({
+                          ...value,
+                          verifiedAt: null
+                        }));
+                      }} />
                     </AuthField>
                     <AuthField label={t("setup.smtpFromName")} palette={palette} required>
                       <AuthInput palette={palette} value={mail.fromName} onChange={event => setMail(value => ({
-                  ...value,
-                  fromName: event.target.value,
-                  verifiedAt: null
-                }))} />
+                        ...value,
+                        fromName: event.target.value,
+                        verifiedAt: null
+                      }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpFromEmail")} palette={palette} required>
                       <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mail.fromEmail} onChange={event => setMail(value => ({
-                  ...value,
-                  fromEmail: event.target.value,
-                  verifiedAt: null
-                }))} />
+                        ...value,
+                        fromEmail: event.target.value,
+                        verifiedAt: null
+                      }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpReplyTo")} palette={palette}>
                       <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mail.replyTo} onChange={event => setMail(value => ({
-                  ...value,
-                  replyTo: event.target.value,
-                  verifiedAt: null
-                }))} />
+                        ...value,
+                        replyTo: event.target.value,
+                        verifiedAt: null
+                      }))} />
                     </AuthField>
                     <AuthField label={t("setup.smtpTestEmail")} palette={palette} required>
                       <AuthInput autoCapitalize="none" autoCorrect="off" spellCheck={false} palette={palette} type="email" value={mailTestEmailTouched ? mailTestEmail : admin.email} onChange={event => {
-                  setMailTestEmailTouched(true);
-                  setMailTestEmail(event.target.value);
-                }} />
+                        setMailTestEmailTouched(true);
+                        setMailTestEmail(event.target.value);
+                      }} />
                     </AuthField>
                   </div>
-                  <ToggleRow checked={mail.secure} label={t("setup.smtpSecure")} onToggle={() => setMail(value => ({
-              ...value,
-              secure: !value.secure,
-              verifiedAt: null
-            }))} palette={palette} />
+                  {setupMailWarnings.map((warningKey) => (
+                    <div key={warningKey} style={{ color: palette.dangerText ?? "var(--ui-danger-text)", fontSize: "12px", lineHeight: 1.5 }}>
+                      {t(warningKey)}
+                    </div>
+                  ))}
                   <div className="icedr-setup-section-actions">
+                    <ActionButton icon={<LocalIcon name="connection" size={16} />} isPending={busy} disabled={busy || !mail.host.trim()} onClick={verifyMail} palette={palette} tone="surface">
+                      {t("setup.verifyMail")}
+                    </ActionButton>
                     <ActionButton icon={<LocalIcon name="mail" size={16} />} isPending={busy} disabled={busy || !(mailTestEmail || admin.email).trim()} onClick={testMail} palette={palette} tone="surface">
                       {mail.verifiedAt ? t("setup.testMailAgain") : t("setup.testMail")}
                     </ActionButton>
                   </div>
                 </> : null}
-              </SetupSection> : null}
+              </SetupSection>;
+            })() : null}
 
             {currentStep.id === "policy" ? <SetupSection icon="lock_keyhole" palette={palette} title={t("setup.policy")}>
                 <div className="icedr-setup-form-grid" data-columns="3" role="radiogroup" aria-label={t("admin.fileStorage")}>

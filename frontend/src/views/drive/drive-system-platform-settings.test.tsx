@@ -11,6 +11,7 @@ import type {
 import { DriveSystemPlatformSettings } from "./drive-system-platform-settings";
 
 const apiMocks = vi.hoisted(() => ({
+  diagnoseMailSettings: vi.fn(),
   fetchAuthSettings: vi.fn(),
   fetchMailSettings: vi.fn(),
   fetchSiteSettings: vi.fn(),
@@ -22,6 +23,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSiteSettings: vi.fn(),
   updateStorageSettings: vi.fn(),
   upsertTranslationBundle: vi.fn(),
+  verifyMailSettings: vi.fn(),
 }));
 
 const toastMocks = vi.hoisted(() => ({ showAppToast: vi.fn() }));
@@ -42,6 +44,7 @@ const unsavedMocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/drive-api", () => ({
   defaultPublicSiteSettings: { authLogoDataUrl: null, siteName: "ICEDR" },
+  diagnoseMailSettings: apiMocks.diagnoseMailSettings,
   fetchAuthSettings: apiMocks.fetchAuthSettings,
   fetchMailSettings: apiMocks.fetchMailSettings,
   fetchSiteSettings: apiMocks.fetchSiteSettings,
@@ -54,6 +57,7 @@ vi.mock("@/lib/drive-api", () => ({
   updateSiteSettings: apiMocks.updateSiteSettings,
   updateStorageSettings: apiMocks.updateStorageSettings,
   upsertTranslationBundle: apiMocks.upsertTranslationBundle,
+  verifyMailSettings: apiMocks.verifyMailSettings,
 }));
 
 vi.mock("@/i18n/react", () => ({
@@ -203,25 +207,46 @@ vi.mock("./external-share-admin-primitives", () => ({
 vi.mock("./drive-system-platform-sections", () => ({
   PlatformDeliverySection: ({
     mail,
+    onDiagnose,
     onMailChange,
     onSave,
     onTest,
+    onVerify,
   }: {
     mail: MailSettings;
+    onDiagnose?: () => void;
     onMailChange: (patch: Partial<MailSettings>) => void;
     onSave: () => void;
     onTest: () => void;
+    onVerify?: () => void;
   }) => (
     <section>
       <output data-testid="mail-host">{mail.host}</output>
-      <button onClick={() => onMailChange({ host: "smtp.draft.test" })} type="button">
+      <button
+        onClick={() =>
+          onMailChange({
+            host: "smtp.mx.cloudflare.net",
+            port: 465,
+            providerPreset: "cloudflare-email",
+            secure: true,
+            securityMode: "tls",
+          })
+        }
+        type="button"
+      >
         edit-mail
+      </button>
+      <button onClick={onVerify} type="button">
+        verify-mail
       </button>
       <button onClick={onSave} type="button">
         save-mail
       </button>
       <button onClick={onTest} type="button">
         test-mail
+      </button>
+      <button onClick={onDiagnose} type="button">
+        diagnose-mail
       </button>
     </section>
   ),
@@ -448,19 +473,71 @@ describe("DriveSystemPlatformSettings", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("blocks a mail test while the mail draft is dirty without saving it", async () => {
+  it("allows verifying, testing, and diagnosing an unsaved mail draft without overwriting saved settings", async () => {
+    apiMocks.verifyMailSettings.mockResolvedValue({
+      authenticated: true,
+      ehloDomain: "example.com",
+      host: "smtp.mx.cloudflare.net",
+      isDraft: true,
+      latencyMs: 42,
+      ok: true,
+      port: 465,
+      securityMode: "tls",
+      verifiedAt: null,
+    });
+    apiMocks.testMailSettings.mockResolvedValue({
+      ...initialMail,
+      testResult: {
+        isDraft: true,
+        latencyMs: 85,
+        messageId: "<abc@example.com>",
+        testedAt: new Date(0).toISOString(),
+      },
+    });
+    apiMocks.diagnoseMailSettings.mockResolvedValue({
+      checkedAt: new Date(0).toISOString(),
+      checks: [],
+      effectiveEhloDomain: "example.com",
+      envelopeDomain: "example.com",
+      fromDomain: "example.com",
+    });
+
     renderSettings();
     await waitForInitialSettings();
     fireEvent.click(screen.getByRole("button", { name: "admin.platformDelivery" }));
     fireEvent.click(screen.getByRole("button", { name: "edit-mail" }));
-    fireEvent.click(screen.getByRole("button", { name: "test-mail" }));
+    fireEvent.click(screen.getByRole("button", { name: "verify-mail" }));
 
+    await waitFor(() => expect(apiMocks.verifyMailSettings).toHaveBeenCalledOnce());
+    expect(apiMocks.verifyMailSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: "smtp.mx.cloudflare.net",
+        port: 465,
+        providerPreset: "cloudflare-email",
+        securityMode: "tls",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "test-mail" }));
+    await waitFor(() => expect(apiMocks.testMailSettings).toHaveBeenCalledOnce());
+    expect(apiMocks.testMailSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draft: expect.objectContaining({
+          host: "smtp.mx.cloudflare.net",
+          port: 465,
+          securityMode: "tls",
+        }),
+        locale: "en",
+        recipientEmail: "noreply@example.com",
+      }),
+    );
     expect(apiMocks.updateMailSettings).not.toHaveBeenCalled();
-    expect(apiMocks.testMailSettings).not.toHaveBeenCalled();
-    expect(toastMocks.showAppToast).toHaveBeenCalledWith({
-      title: "admin.mailTestRequiresSavedSettings",
-      tone: "error",
-    });
+    expect(screen.getByTestId("mail-host")).toHaveTextContent(
+      "smtp.mx.cloudflare.net",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "diagnose-mail" }));
+    await waitFor(() => expect(apiMocks.diagnoseMailSettings).toHaveBeenCalledOnce());
   });
 
   it("registers all platform drafts with a rejecting save and server-value discard", async () => {

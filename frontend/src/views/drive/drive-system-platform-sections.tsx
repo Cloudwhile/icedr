@@ -1,12 +1,20 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import {
   SystemBlockActions,
   SystemConfigBlock,
 } from "@/components/admin/system-config-block";
 import { AppSelect } from "@/components/ui/app-select";
+import { MailPresetSelector } from "@/components/ui/mail-preset-selector";
 import { StoragePresetSelector } from "@/components/ui/storage-preset-selector";
+import {
+  applyMailPresetSelection,
+  MAIL_PROVIDER_PRESET_MAP,
+  resolveMailPreset,
+  resolveMailSecurityMode,
+  syncPortForSecurityModeChange,
+} from "@/extensions/mail/mail-provider-catalog";
 import {
   applyStoragePresetSelection,
   DEFAULT_HYBRID_OBJECT_THRESHOLD_BYTES,
@@ -17,9 +25,19 @@ import {
   syncStorageEndpointForRegionChange,
   type HybridThresholdUnit,
 } from "@/extensions/storage/provider-catalog";
-import { formatFileSize, type Palette } from "@/features/file/model";
+import { getMailStaticWarnings } from "@/features/settings/connection-input-validation";
+import {
+  formatFileSize,
+  type LocalIconName,
+  type Palette,
+} from "@/features/file/model";
 import { useLocale, useTranslations } from "@/i18n/react";
 import type {
+  MailAuthMethodOption,
+  MailDiagnosticCheckId,
+  MailDiagnosticsReport,
+  MailDiagnosticStatus,
+  MailSecurityMode,
   MailSettings,
   StorageMode,
   StorageSettings,
@@ -33,196 +51,589 @@ import {
   SettingStatusLine,
 } from "./external-share-admin-primitives";
 
+const mailDiagnosticCheckLabelKey: Record<MailDiagnosticCheckId, string> = {
+  "transport-security": "admin.mailDiagCheckTransport",
+  "provider-alignment": "admin.mailDiagCheckProvider",
+  "envelope-alignment": "admin.mailDiagCheckEnvelope",
+  "ehlo-fqdn": "admin.mailDiagCheckEhlo",
+  "dns-mx": "admin.mailDiagCheckMx",
+  "dns-spf": "admin.mailDiagCheckSpf",
+  "dns-dmarc": "admin.mailDiagCheckDmarc",
+  "dkim-advisory": "admin.mailDiagCheckDkim",
+};
+
+function getDiagnosticStatusMeta(
+  status: MailDiagnosticStatus,
+  palette: Palette,
+): { bg: string; color: string; icon: LocalIconName; labelKey: string } {
+  switch (status) {
+    case "pass":
+      return {
+        bg: "color-mix(in srgb, var(--ui-success-text) 12%, transparent)",
+        color: palette.successText ?? "var(--ui-success-text)",
+        icon: "tick",
+        labelKey: "admin.mailDiagStatusPass",
+      };
+    case "warn":
+      return {
+        bg: "color-mix(in srgb, var(--ui-warning-text, #b45309) 14%, transparent)",
+        color: palette.warningText ?? "var(--ui-warning-text, #b45309)",
+        icon: "exclamation",
+        labelKey: "admin.mailDiagStatusWarn",
+      };
+    case "fail":
+      return {
+        bg: "color-mix(in srgb, var(--ui-danger-text) 12%, transparent)",
+        color: palette.dangerText ?? "var(--ui-danger-text)",
+        icon: "alert_circle",
+        labelKey: "admin.mailDiagStatusFail",
+      };
+    case "info":
+      return {
+        bg: "color-mix(in srgb, var(--ui-accent-text) 12%, transparent)",
+        color: palette.primaryText ?? "var(--ui-accent-text)",
+        icon: "info",
+        labelKey: "admin.mailDiagStatusInfo",
+      };
+    default:
+      return {
+        bg: "color-mix(in srgb, var(--ui-text-secondary) 12%, transparent)",
+        color: palette.muted,
+        icon: "clock",
+        labelKey: "admin.mailDiagStatusUnavailable",
+      };
+  }
+}
+
 export function PlatformDeliverySection({
   clearPassword = false,
   mail,
+  mailDiagnostics = null,
   mailDirty,
+  mailFeedback = null,
   mailPassword,
   mailTestEmail,
   onClearPasswordChange,
+  onDiagnose,
   onMailChange,
   onPasswordChange,
   onSave,
   onTest,
   onTestEmailChange,
+  onVerify,
   palette,
   savingKey,
 }: {
   clearPassword?: boolean;
   mail: MailSettings;
+  mailDiagnostics?: MailDiagnosticsReport | null;
   mailDirty: boolean;
+  mailFeedback?: {
+    message: string;
+    tone: "neutral" | "risk" | "secure";
+  } | null;
   mailPassword: string;
   mailTestEmail: string;
   onClearPasswordChange?: (value: boolean) => void;
+  onDiagnose?: () => void;
   onMailChange: (patch: Partial<MailSettings>) => void;
   onPasswordChange: (value: string) => void;
   onSave: () => void;
   onTest: () => void;
   onTestEmailChange: (value: string) => void;
+  onVerify?: () => void;
   palette: Palette;
   savingKey: string | null;
 }) {
   const t = useTranslations();
   const [portDraft, setPortDraft] = useState<string | null>(null);
   const displayedPort = portDraft ?? String(mail.port);
-  return (
-    <div id="mail">
-    <SystemConfigBlock
-      actions={
-        <SystemBlockActions>
-          <ToolButton showLabel
-            disabled={
-              !mail.enabled || !(mailTestEmail || mail.fromEmail).trim()
-            }
-            disabledReason={t(!mail.enabled ? "admin.testMailEnableFirst" : "admin.testMailRecipientRequired")}
-            isPending={savingKey === "mail-test"}
-            label={t("admin.testMail")}
-            palette={palette}
-            onClick={onTest}
-            visual="surface"
-          >
-            <LocalIcon name="send" size={17} />
-          </ToolButton>
-          <ToolButton showLabel
-            disabled={!mailDirty}
-            isPending={savingKey === "mail"}
-            label={t("admin.save")}
-            palette={palette}
-            onClick={onSave}
-            visual="solid"
-           tone="accent">
-            <LocalIcon name="tick" size={17} />
-          </ToolButton>
-        </SystemBlockActions>
+  const securityMode = resolveMailSecurityMode(mail);
+  const activePreset = resolveMailPreset(mail);
+  const presetSpec = MAIL_PROVIDER_PRESET_MAP[activePreset];
+  const isPlaintextMode = securityMode === "none";
+  const staticWarnings = getMailStaticWarnings({
+    enabled: mail.enabled,
+    fromEmail: mail.fromEmail,
+    host: mail.host,
+    port: mail.port,
+    providerPreset: activePreset,
+    secure: mail.secure,
+    securityMode,
+    username: mail.username,
+  });
+  const hasAdvancedValues = Boolean(
+    mail.ehloDomain?.trim() ||
+      mail.envelopeFrom?.trim() ||
+      (mail.authMethod && mail.authMethod !== "auto"),
+  );
+  const derivedEhloPlaceholder =
+    mail.envelopeFrom?.trim().split("@")[1] ||
+    mail.fromEmail.trim().split("@")[1] ||
+    "mail.example.com";
+  const panelVars = {
+    "--mail-panel-accent": palette.primary,
+    "--mail-panel-border": palette.controlBorder,
+    "--mail-panel-hairline": palette.hairline,
+    "--mail-panel-ink": palette.ink,
+    "--mail-panel-subtle": palette.subtle,
+    "--mail-panel-surface": palette.surface2,
+  } as CSSProperties;
+
+  const handleSecurityModeChange = (nextMode: MailSecurityMode) => {
+    const nextPort = syncPortForSecurityModeChange(mail.port, nextMode);
+    setPortDraft(null);
+    if (nextMode === "none") {
+      onPasswordChange("");
+      if (mail.passwordConfigured && onClearPasswordChange) {
+        onClearPasswordChange(true);
       }
-      description={t("settings.mailSettingsSubtitle")}
-      icon="mail"
-      id="mail-settings"
-      palette={palette}
-      title={t("admin.mailSettings")}
-    >
-      <PolicyCheck
-        checked={mail.enabled}
-        label={t("admin.smtpEnabled")}
-        onToggle={() => onMailChange({ enabled: !mail.enabled })}
+      onMailChange({
+        securityMode: nextMode,
+        secure: false,
+        port: nextPort,
+        username: "",
+      });
+      return;
+    }
+    if (clearPassword && onClearPasswordChange && mail.passwordConfigured) {
+      onClearPasswordChange(false);
+    }
+    onMailChange({
+      securityMode: nextMode,
+      secure: nextMode === "tls",
+      port: nextPort,
+    });
+  };
+
+  return (
+    <div id="mail" style={panelVars}>
+      <SystemConfigBlock
+        actions={
+          <SystemBlockActions>
+            {onVerify ? (
+              <ToolButton
+                showLabel
+                disabled={!mail.enabled || !mail.host.trim()}
+                disabledReason={t(
+                  !mail.enabled
+                    ? "admin.testMailEnableFirst"
+                    : "admin.smtpHostRequired",
+                )}
+                isPending={savingKey === "mail-verify"}
+                label={t("admin.verifyMailConnection")}
+                palette={palette}
+                onClick={onVerify}
+                visual="surface"
+              >
+                <LocalIcon name="connection" size={17} />
+              </ToolButton>
+            ) : null}
+            <ToolButton
+              showLabel
+              disabled={
+                !mail.enabled || !(mailTestEmail || mail.fromEmail).trim()
+              }
+              disabledReason={t(
+                !mail.enabled
+                  ? "admin.testMailEnableFirst"
+                  : "admin.testMailRecipientRequired",
+              )}
+              isPending={savingKey === "mail-test"}
+              label={t("admin.testMail")}
+              palette={palette}
+              onClick={onTest}
+              visual="surface"
+            >
+              <LocalIcon name="send" size={17} />
+            </ToolButton>
+            <ToolButton
+              showLabel
+              disabled={!mailDirty}
+              isPending={savingKey === "mail"}
+              label={t("admin.save")}
+              palette={palette}
+              onClick={onSave}
+              visual="solid"
+              tone="accent"
+            >
+              <LocalIcon name="tick" size={17} />
+            </ToolButton>
+          </SystemBlockActions>
+        }
+        description={t("settings.mailSettingsSubtitle")}
+        icon="mail"
+        id="mail-settings"
         palette={palette}
-      />
-      <div className="drive-system-control-grid">
-        <AuthField label={t("admin.smtpHost")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            value={mail.host}
-            onChange={(event) => onMailChange({ host: event.target.value })}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpPort")} palette={palette}>
-          <AuthInput
-            inputMode="numeric"
-            palette={palette}
-            value={displayedPort}
-            onBlur={() => {
-              if (portDraft === null) return;
-              const parsed = Number(portDraft);
-              if (
-                portDraft.trim() &&
-                Number.isSafeInteger(parsed) &&
-                parsed >= 1 &&
-                parsed <= 65535
-              ) {
-                onMailChange({ port: parsed });
-              }
-              setPortDraft(null);
-            }}
-            onChange={(event) => {
-              const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
-              setPortDraft(digits);
-              const parsed = Number(digits);
-              if (
-                digits &&
-                Number.isSafeInteger(parsed) &&
-                parsed >= 1 &&
-                parsed <= 65535
-              ) {
-                onMailChange({ port: parsed });
-              }
-            }}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpUsername")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            value={mail.username}
-            onChange={(event) => onMailChange({ username: event.target.value })}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpPassword")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            placeholder={
-              mail.passwordConfigured && !clearPassword ? t("admin.secretConfigured") : ""
-            }
-            type="password"
-            value={mailPassword}
-            onChange={(event) => onPasswordChange(event.target.value)}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpFromName")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            value={mail.fromName}
-            onChange={(event) => onMailChange({ fromName: event.target.value })}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpFromEmail")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            type="email"
-            value={mail.fromEmail}
-            onChange={(event) =>
-              onMailChange({ fromEmail: event.target.value })
-            }
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpReplyTo")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            type="email"
-            value={mail.replyTo}
-            onChange={(event) => onMailChange({ replyTo: event.target.value })}
-          />
-        </AuthField>
-        <AuthField label={t("admin.smtpTestEmail")} palette={palette}>
-          <AuthInput
-            palette={palette}
-            placeholder={mail.fromEmail || t("admin.smtpTestEmail")}
-            type="email"
-            value={mailTestEmail}
-            onChange={(event) => onTestEmailChange(event.target.value)}
-          />
-        </AuthField>
-      </div>
-      {mail.passwordConfigured && onClearPasswordChange ? (
+        title={t("admin.mailSettings")}
+      >
         <PolicyCheck
-          checked={clearPassword}
-          label={t("admin.clearSavedPassword")}
-          onToggle={() => onClearPasswordChange(!clearPassword)}
+          checked={mail.enabled}
+          label={t("admin.smtpEnabled")}
+          onToggle={() => onMailChange({ enabled: !mail.enabled })}
           palette={palette}
         />
-      ) : null}
-      <PolicyCheck
-        checked={mail.secure}
-        label={t("admin.smtpSecure")}
-        onToggle={() => onMailChange({ secure: !mail.secure })}
-        palette={palette}
-      />
-      <SettingStatusLine
-        icon={mail.verifiedAt ? "tick" : "exclamation"}
-        palette={palette}
-        tone={mail.verifiedAt ? "secure" : "risk"}
-      >
-        {mail.verifiedAt ? t("admin.smtpVerified") : t("admin.smtpNeedsTest")}
-      </SettingStatusLine>
-    </SystemConfigBlock>
+
+        <MailPresetSelector
+          disabled={!mail.enabled}
+          onSelect={(preset) => {
+            setPortDraft(null);
+            onMailChange(applyMailPresetSelection(mail, preset));
+          }}
+          palette={palette}
+          value={activePreset}
+        />
+
+        <div className="drive-system-control-grid">
+          <AuthField label={t("admin.smtpHost")} palette={palette}>
+            <AuthInput
+              autoCapitalize="none"
+              autoCorrect="off"
+              palette={palette}
+              placeholder={presetSpec.defaultHost || "smtp.example.com"}
+              spellCheck={false}
+              value={mail.host}
+              onChange={(event) => onMailChange({ host: event.target.value })}
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpPort")} palette={palette}>
+            <AuthInput
+              inputMode="numeric"
+              palette={palette}
+              value={displayedPort}
+              onBlur={() => {
+                if (portDraft === null) return;
+                const parsed = Number(portDraft);
+                if (
+                  portDraft.trim() &&
+                  Number.isSafeInteger(parsed) &&
+                  parsed >= 1 &&
+                  parsed <= 65535
+                ) {
+                  onMailChange({ port: parsed });
+                }
+                setPortDraft(null);
+              }}
+              onChange={(event) => {
+                const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
+                setPortDraft(digits);
+                const parsed = Number(digits);
+                if (
+                  digits &&
+                  Number.isSafeInteger(parsed) &&
+                  parsed >= 1 &&
+                  parsed <= 65535
+                ) {
+                  onMailChange({ port: parsed });
+                }
+              }}
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpSecurityMode")} palette={palette}>
+            <AppSelect
+              aria-label={t("admin.smtpSecurityMode")}
+              options={[
+                {
+                  label: t("admin.smtpSecurityStarttls"),
+                  value: "starttls",
+                },
+                {
+                  label: t("admin.smtpSecurityTls"),
+                  value: "tls",
+                },
+                {
+                  label: t("admin.smtpSecurityNone"),
+                  value: "none",
+                },
+              ]}
+              palette={palette}
+              value={securityMode}
+              onChange={(event) =>
+                handleSecurityModeChange(event.target.value as MailSecurityMode)
+              }
+            />
+          </AuthField>
+          <AuthField
+            helperText={t(
+              isPlaintextMode
+                ? "admin.smtpPlaintextAuthDisabledHint"
+                : "admin.smtpAuthOptionalHint",
+            )}
+            label={t("admin.smtpUsername")}
+            palette={palette}
+          >
+            <AuthInput
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect="off"
+              disabled={isPlaintextMode}
+              palette={palette}
+              placeholder={
+                presetSpec.usernamePlaceholderKey
+                  ? t(presetSpec.usernamePlaceholderKey)
+                  : presetSpec.fixedUsername ?? ""
+              }
+              spellCheck={false}
+              value={isPlaintextMode ? "" : mail.username}
+              onChange={(event) =>
+                onMailChange({ username: event.target.value })
+              }
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpPassword")} palette={palette}>
+            <AuthInput
+              autoComplete="new-password"
+              disabled={isPlaintextMode}
+              palette={palette}
+              placeholder={
+                mail.passwordConfigured && !clearPassword
+                  ? t("admin.secretConfigured")
+                  : presetSpec.passwordPlaceholderKey
+                    ? t(presetSpec.passwordPlaceholderKey)
+                    : ""
+              }
+              type="password"
+              value={isPlaintextMode ? "" : mailPassword}
+              onChange={(event) => onPasswordChange(event.target.value)}
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpFromName")} palette={palette}>
+            <AuthInput
+              palette={palette}
+              value={mail.fromName}
+              onChange={(event) =>
+                onMailChange({ fromName: event.target.value })
+              }
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpFromEmail")} palette={palette}>
+            <AuthInput
+              autoCapitalize="none"
+              autoCorrect="off"
+              palette={palette}
+              spellCheck={false}
+              type="email"
+              value={mail.fromEmail}
+              onChange={(event) =>
+                onMailChange({ fromEmail: event.target.value })
+              }
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpReplyTo")} palette={palette}>
+            <AuthInput
+              autoCapitalize="none"
+              autoCorrect="off"
+              palette={palette}
+              spellCheck={false}
+              type="email"
+              value={mail.replyTo}
+              onChange={(event) =>
+                onMailChange({ replyTo: event.target.value })
+              }
+            />
+          </AuthField>
+          <AuthField label={t("admin.smtpTestEmail")} palette={palette}>
+            <AuthInput
+              autoCapitalize="none"
+              autoCorrect="off"
+              palette={palette}
+              placeholder={mail.fromEmail || t("admin.smtpTestEmail")}
+              spellCheck={false}
+              type="email"
+              value={mailTestEmail}
+              onChange={(event) => onTestEmailChange(event.target.value)}
+            />
+          </AuthField>
+        </div>
+
+        {mail.passwordConfigured && onClearPasswordChange && !isPlaintextMode ? (
+          <PolicyCheck
+            checked={clearPassword}
+            label={t("admin.clearSavedPassword")}
+            onToggle={() => onClearPasswordChange(!clearPassword)}
+            palette={palette}
+          />
+        ) : null}
+
+        <details
+          className="icedr-mail-advanced-details"
+          open={hasAdvancedValues || undefined}
+        >
+          <summary className="icedr-mail-advanced-summary">
+            <span>{t("admin.smtpAdvancedTitle")}</span>
+            <span className="icedr-mail-advanced-subtitle">
+              {t("admin.smtpAdvancedSummary")}
+            </span>
+          </summary>
+          <div className="icedr-mail-advanced-body">
+            <div className="drive-system-control-grid">
+              <AuthField
+                helperText={t("admin.smtpEhloDomainHint")}
+                label={t("admin.smtpEhloDomain")}
+                palette={palette}
+              >
+                <AuthInput
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  palette={palette}
+                  placeholder={derivedEhloPlaceholder}
+                  spellCheck={false}
+                  value={mail.ehloDomain ?? ""}
+                  onChange={(event) =>
+                    onMailChange({ ehloDomain: event.target.value })
+                  }
+                />
+              </AuthField>
+              <AuthField
+                helperText={t("admin.smtpEnvelopeFromHint")}
+                label={t("admin.smtpEnvelopeFrom")}
+                palette={palette}
+              >
+                <AuthInput
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  palette={palette}
+                  placeholder={mail.fromEmail || "bounces@example.com"}
+                  spellCheck={false}
+                  type="email"
+                  value={mail.envelopeFrom ?? ""}
+                  onChange={(event) =>
+                    onMailChange({ envelopeFrom: event.target.value })
+                  }
+                />
+              </AuthField>
+              <AuthField label={t("admin.smtpAuthMethod")} palette={palette}>
+                <AppSelect
+                  aria-label={t("admin.smtpAuthMethod")}
+                  disabled={isPlaintextMode}
+                  options={[
+                    {
+                      label: t("admin.smtpAuthMethodAuto"),
+                      value: "auto",
+                    },
+                    { label: "PLAIN", value: "PLAIN" },
+                    { label: "LOGIN", value: "LOGIN" },
+                    { label: "CRAM-MD5", value: "CRAM-MD5" },
+                  ]}
+                  palette={palette}
+                  value={mail.authMethod ?? "auto"}
+                  onChange={(event) =>
+                    onMailChange({
+                      authMethod: event.target.value as MailAuthMethodOption,
+                    })
+                  }
+                />
+              </AuthField>
+            </div>
+          </div>
+        </details>
+
+        {staticWarnings.map((warningKey) => (
+          <SettingStatusLine
+            icon="exclamation"
+            key={warningKey}
+            palette={palette}
+            tone="risk"
+          >
+            {t(warningKey)}
+          </SettingStatusLine>
+        ))}
+
+        {mailFeedback ? (
+          <div aria-live="polite" role="status">
+            <SettingStatusLine
+              icon={
+                mailFeedback.tone === "secure"
+                  ? "tick"
+                  : mailFeedback.tone === "risk"
+                    ? "alert_circle"
+                    : "info"
+              }
+              palette={palette}
+              tone={mailFeedback.tone}
+            >
+              {mailFeedback.message}
+            </SettingStatusLine>
+          </div>
+        ) : null}
+
+        <SettingStatusLine
+          icon={mail.verifiedAt && !mailDirty ? "tick" : "exclamation"}
+          palette={palette}
+          tone={mail.verifiedAt && !mailDirty ? "secure" : "risk"}
+        >
+          {mailDirty
+            ? t("admin.smtpDraftPendingSave")
+            : mail.verifiedAt
+              ? t("admin.smtpVerified")
+              : t("admin.smtpNeedsTest")}
+        </SettingStatusLine>
+
+        {onDiagnose ? (
+          <div className="icedr-mail-diagnostics-panel">
+            <div className="icedr-mail-diagnostics-header">
+              <span className="icedr-mail-diagnostics-title">
+                {t("admin.mailDiagnosticsTitle")}
+              </span>
+              <ToolButton
+                showLabel
+                disabled={!mail.fromEmail.trim() && !mail.host.trim()}
+                isPending={savingKey === "mail-diagnose"}
+                label={t("admin.mailDiagnosticsAction")}
+                palette={palette}
+                onClick={onDiagnose}
+                visual="surface"
+              >
+                <LocalIcon name="shield" size={16} />
+              </ToolButton>
+            </div>
+            {mailDiagnostics ? (
+              <ul
+                aria-live="polite"
+                className="icedr-mail-diagnostics-list"
+                role="status"
+              >
+                {mailDiagnostics.checks.map((check) => {
+                  const statusMeta = getDiagnosticStatusMeta(
+                    check.status,
+                    palette,
+                  );
+                  return (
+                    <li
+                      className="icedr-mail-diagnostics-item"
+                      key={check.id}
+                    >
+                      <span
+                        className="icedr-mail-diagnostics-badge"
+                        style={{
+                          background: statusMeta.bg,
+                          color: statusMeta.color,
+                        }}
+                      >
+                        <LocalIcon name={statusMeta.icon} size={12} />
+                        <span>{t(statusMeta.labelKey)}</span>
+                      </span>
+                      <span className="icedr-mail-diagnostics-copy">
+                        <span className="icedr-mail-diagnostics-label">
+                          {t(mailDiagnosticCheckLabelKey[check.id])}
+                        </span>
+                        <span className="icedr-mail-diagnostics-summary">
+                          {check.summary}
+                        </span>
+                        {check.record ? (
+                          <code className="icedr-mail-diagnostics-record">
+                            {check.record}
+                          </code>
+                        ) : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </SystemConfigBlock>
     </div>
   );
 }

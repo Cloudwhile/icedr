@@ -616,15 +616,20 @@ function passkeySettings() {
 
 function mailSettings() {
   return {
+    authMethod: "auto",
     configured: false,
+    ehloDomain: "",
     enabled: false,
+    envelopeFrom: "",
     fromEmail: "",
     fromName: "ICEDR",
     host: "",
     passwordConfigured: false,
     port: 587,
+    providerPreset: "custom",
     replyTo: "",
     secure: false,
+    securityMode: "starttls",
     username: "",
     verifiedAt: null,
   };
