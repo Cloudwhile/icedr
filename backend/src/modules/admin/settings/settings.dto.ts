@@ -23,6 +23,14 @@ import {
   STORAGE_MODES,
   type StorageMode,
 } from '../../storage/storage-provider-presets';
+import {
+  MAIL_AUTH_METHODS,
+  MAIL_PROVIDER_PRESETS,
+  MAIL_SECURITY_MODES,
+  type MailAuthMethodOption,
+  type MailProviderPreset,
+  type MailSecurityMode,
+} from '../mail/mail-provider-presets';
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -108,13 +116,18 @@ export type PasskeySettings = {
 
 export type MailSettings = {
   enabled: boolean;
+  providerPreset: MailProviderPreset;
   host: string;
   port: number;
+  securityMode: MailSecurityMode;
   secure: boolean;
   username: string;
   password?: string;
+  authMethod: MailAuthMethodOption;
+  ehloDomain: string;
   fromName: string;
   fromEmail: string;
+  envelopeFrom: string;
   replyTo: string;
   verifiedAt: string | null;
 };
@@ -288,6 +301,10 @@ export class UpdateMailSettingsDto {
   @IsOptional()
   enabled?: boolean;
 
+  @IsIn(MAIL_PROVIDER_PRESETS)
+  @IsOptional()
+  providerPreset?: MailProviderPreset;
+
   @IsString()
   @IsOptional()
   host?: string;
@@ -298,6 +315,10 @@ export class UpdateMailSettingsDto {
   @Type(() => Number)
   @IsOptional()
   port?: number;
+
+  @IsIn(MAIL_SECURITY_MODES)
+  @IsOptional()
+  securityMode?: MailSecurityMode;
 
   @IsBoolean()
   @IsOptional()
@@ -315,6 +336,14 @@ export class UpdateMailSettingsDto {
   @IsOptional()
   clearPassword?: boolean;
 
+  @IsIn(MAIL_AUTH_METHODS)
+  @IsOptional()
+  authMethod?: MailAuthMethodOption;
+
+  @IsString()
+  @IsOptional()
+  ehloDomain?: string;
+
   @IsString()
   @Length(1, 80)
   @IsOptional()
@@ -327,12 +356,43 @@ export class UpdateMailSettingsDto {
   @ValidateIf((_, value) => value !== null && value !== '')
   @IsEmail()
   @IsOptional()
+  envelopeFrom?: string | null;
+
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsEmail()
+  @IsOptional()
   replyTo?: string | null;
 }
 
 export class TestMailSettingsDto {
   @IsEmail()
   recipientEmail!: string;
+
+  @IsIn(['en', 'zh'])
+  @IsOptional()
+  locale?: 'en' | 'zh';
+
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateMailSettingsDto)
+  @IsOptional()
+  draft?: UpdateMailSettingsDto;
+}
+
+export class VerifyMailSettingsDto {
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateMailSettingsDto)
+  @IsOptional()
+  draft?: UpdateMailSettingsDto;
+}
+
+export class DiagnoseMailSettingsDto {
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateMailSettingsDto)
+  @IsOptional()
+  draft?: UpdateMailSettingsDto;
 }
 
 export class VerifyDatabaseDto {

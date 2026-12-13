@@ -399,6 +399,189 @@ describe('SettingsService setup status', () => {
   });
 });
 
+describe('SettingsService mail settings RFC compliance', () => {
+  it('normalizes legacy mail JSON records without securityMode or providerPreset', async () => {
+    const repository = {
+      get: jest.fn().mockResolvedValue({
+        enabled: true,
+        host: 'smtp.mx.cloudflare.net',
+        port: 465,
+        secure: true,
+        username: 'api_token',
+        password: '',
+        fromName: 'ICEDR',
+        fromEmail: 'noreply@example.com',
+        replyTo: '',
+        verifiedAt: null,
+      }),
+      set: jest.fn(),
+    } as unknown as SettingsRepository;
+    const service = createSettingsService(repository);
+
+    const loaded = await service.getMailSettings();
+    expect(loaded.securityMode).toBe('tls');
+    expect(loaded.secure).toBe(true);
+    expect(loaded.providerPreset).toBe('cloudflare-email');
+    expect(loaded.authMethod).toBe('auto');
+    expect(loaded.ehloDomain).toBe('');
+    expect(loaded.envelopeFrom).toBe('');
+  });
+
+  it('rejects contradictory securityMode/secure flags, plaintext auth, and production public plaintext IPs', async () => {
+    const repository = {
+      get: jest.fn().mockResolvedValue({
+        enabled: false,
+        host: '',
+        port: 587,
+        securityMode: 'starttls',
+        secure: false,
+        username: '',
+        password: '',
+        fromName: 'ICEDR',
+        fromEmail: '',
+        replyTo: '',
+        verifiedAt: null,
+      }),
+      set: jest.fn(),
+    } as unknown as SettingsRepository;
+    const prodConfig = {
+      get: jest.fn((key: string) =>
+        key === 'app.production' ? true : undefined,
+      ),
+    } as unknown as ConfigService;
+    const service = new SettingsService(
+      prodConfig,
+      { $queryRaw: jest.fn() } as unknown as PrismaService,
+      repository,
+      { getSettings: jest.fn() } as unknown as StorageService,
+      { getSettings: jest.fn() } as unknown as AuthRepository,
+    );
+
+    const expectBadRequestCode = async (
+      action: Promise<unknown>,
+      code: string,
+    ) => {
+      let caught: unknown;
+      try {
+        await action;
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      expect((caught as BadRequestException).getResponse()).toMatchObject({
+        code,
+      });
+    };
+
+    await expectBadRequestCode(
+      service.previewMailSettings({
+        enabled: true,
+        host: 'smtp.mx.cloudflare.net',
+        port: 465,
+        securityMode: 'tls',
+        secure: false,
+        fromEmail: 'noreply@example.com',
+      }),
+      'MAIL_SECURITY_MODE_CONFLICT',
+    );
+
+    await expectBadRequestCode(
+      service.previewMailSettings({
+        enabled: true,
+        host: '10.0.0.25',
+        port: 25,
+        securityMode: 'none',
+        username: 'relay-user',
+        password: 'secret',
+        fromEmail: 'noreply@example.com',
+      }),
+      'MAIL_PLAINTEXT_AUTH_FORBIDDEN',
+    );
+
+    await expectBadRequestCode(
+      service.previewMailSettings({
+        enabled: true,
+        host: '203.0.113.10',
+        port: 25,
+        securityMode: 'none',
+        fromEmail: 'noreply@example.com',
+      }),
+      'MAIL_PLAINTEXT_PUBLIC_FORBIDDEN',
+    );
+
+    await expect(
+      service.previewMailSettings({
+        enabled: true,
+        host: '10.0.0.25',
+        port: 25,
+        securityMode: 'none',
+        fromEmail: 'noreply@example.com',
+      }),
+    ).resolves.toMatchObject({
+      host: '10.0.0.25',
+      port: 25,
+      securityMode: 'none',
+      secure: false,
+    });
+  });
+
+  it('encrypts password and omits clearPassword when saving Cloudflare Email Service settings', async () => {
+    let persisted: Record<string, unknown> | null = null;
+    const repository = {
+      get: jest.fn().mockResolvedValue({
+        enabled: false,
+        host: '',
+        port: 587,
+        securityMode: 'starttls',
+        secure: false,
+        username: '',
+        password: '',
+        fromName: 'ICEDR',
+        fromEmail: '',
+        replyTo: '',
+        verifiedAt: null,
+      }),
+      set: jest.fn((_parent, _meta, value: Record<string, unknown>) => {
+        persisted = value;
+        return Promise.resolve(value);
+      }),
+    } as unknown as SettingsRepository;
+    const service = createSettingsService(repository);
+
+    const saved = await service.updateMailSettings({
+      enabled: true,
+      providerPreset: 'cloudflare-email',
+      host: 'smtp.mx.cloudflare.net',
+      port: 465,
+      securityMode: 'tls',
+      username: 'api_token',
+      password: 'cf-api-token-value',
+      ehloDomain: 'mail.example.com',
+      fromName: 'ICEDR Mail',
+      fromEmail: 'noreply@example.com',
+      envelopeFrom: 'bounces@example.com',
+    });
+
+    expect(saved).toMatchObject({
+      enabled: true,
+      providerPreset: 'cloudflare-email',
+      host: 'smtp.mx.cloudflare.net',
+      port: 465,
+      securityMode: 'tls',
+      secure: true,
+      username: 'api_token',
+      ehloDomain: 'mail.example.com',
+      envelopeFrom: 'bounces@example.com',
+      configured: true,
+      passwordConfigured: true,
+    });
+    expect(saved).not.toHaveProperty('password');
+    expect(persisted).not.toBeNull();
+    expect(persisted).not.toHaveProperty('clearPassword');
+    expect(persisted?.['password']).not.toBe('cf-api-token-value');
+  });
+});
+
 function createSettingsService(
   repository?: SettingsRepository,
   authRepository?: AuthRepository,

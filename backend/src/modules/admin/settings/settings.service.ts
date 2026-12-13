@@ -1,10 +1,22 @@
 import { assertOAuthStoreUnchanged } from './settings-oauth-write-policy';
 import { randomBytes } from 'crypto';
+import { isIP } from 'node:net';
 import { parse as parseDomain } from 'tldts';
 import {
-  isBlockedOutboundAddress,
-  isBlockedOutboundHostname,
-} from '../../../common/security/outbound-http-policy';
+  normalizeMailAuthMethod,
+  normalizeMailProviderPreset,
+} from '../mail/mail-provider-presets';
+import {
+  assertSmtpHostNotBlocked,
+  assertSmtpPortAndSecurityMode,
+  hasAsciiControlChars,
+  isMailSecurityMode,
+  isPrivateOrLoopbackAddress,
+  normalizeEhloDomain,
+  normalizeRfcEmailAddress,
+  normalizeSmtpHost,
+  resolveMailSecurityMode,
+} from '../mail/mail-rfc-validation';
 import {
   decryptSecretValue,
   encryptSecretValue,
@@ -639,32 +651,21 @@ export class SettingsService {
   }
 
   async getMailSettings(): Promise<MailSettings> {
-    const stored = await this.repository.get<MailSettings>(
+    const stored = await this.repository.get<JsonRecord>(
       settingsParentMeta,
       mailMeta,
       this.defaultMailSettings(),
     );
+    const normalized = this.normalizeStoredMailSettings(stored);
     return {
-      ...this.defaultMailSettings(),
-      ...stored,
-      enabled: Boolean(stored.enabled),
-      host: String(stored.host ?? '').trim(),
-      port: Number(stored.port ?? this.defaultMailSettings().port),
-      secure: Boolean(stored.secure),
-      username: String(stored.username ?? '').trim(),
-      password: stored.password
+      ...normalized,
+      password: normalized.password
         ? decryptSecretValue(
-            String(stored.password),
+            normalized.password,
             this.secretMasterKey(),
             'mail.password',
           )
         : '',
-      fromName:
-        String(stored.fromName ?? this.defaultMailSettings().fromName).trim() ||
-        'ICEDR',
-      fromEmail: String(stored.fromEmail ?? '').trim(),
-      replyTo: String(stored.replyTo ?? '').trim(),
-      verifiedAt: stored.verifiedAt ?? null,
     };
   }
 
@@ -728,10 +729,15 @@ export class SettingsService {
         ...(auditMetadata ?? {}),
         actorUserId,
         enabled: saved.enabled,
+        providerPreset: saved.providerPreset,
         fromEmail: saved.fromEmail,
+        envelopeFrom: saved.envelopeFrom,
+        ehloDomain: saved.ehloDomain,
         host: saved.host,
         port: saved.port,
+        securityMode: saved.securityMode,
         secure: saved.secure,
+        authMethod: saved.authMethod,
       },
     );
     return this.toMailResponse(saved);
@@ -742,37 +748,60 @@ export class SettingsService {
     base?: MailSettings,
   ) {
     const current = base ?? (await this.getMailSettings());
+    const resolvedSecurity = resolveMailSecurityMode({
+      securityMode: dto.securityMode,
+      secure: dto.secure,
+      fallbackMode: current.securityMode,
+    });
     const nextReplyTo =
       dto.replyTo === undefined
         ? current.replyTo
         : dto.replyTo === null
           ? ''
           : dto.replyTo.trim().toLowerCase();
+    const nextEnvelopeFrom =
+      dto.envelopeFrom === undefined
+        ? current.envelopeFrom
+        : dto.envelopeFrom === null
+          ? ''
+          : dto.envelopeFrom.trim().toLowerCase();
     const nextPassword = dto.clearPassword
       ? ''
       : dto.password === undefined || dto.password === ''
-        ? current.password
+        ? (current.password ?? '')
         : dto.password;
+    const rawHost = (dto.host ?? current.host).trim();
+    const nextProviderPreset =
+      dto.providerPreset !== undefined
+        ? normalizeMailProviderPreset(dto.providerPreset, rawHost)
+        : current.providerPreset;
+    const nextAuthMethod =
+      dto.authMethod !== undefined
+        ? normalizeMailAuthMethod(dto.authMethod)
+        : current.authMethod;
     const next: MailSettings = {
-      ...current,
-      ...dto,
       enabled: dto.enabled ?? current.enabled,
-      host: (dto.host ?? current.host).trim(),
+      providerPreset: nextProviderPreset,
+      host: rawHost,
       port: dto.port ?? current.port,
-      secure: dto.secure ?? current.secure,
+      securityMode: resolvedSecurity.securityMode,
+      secure: resolvedSecurity.secure,
       username: (dto.username ?? current.username).trim(),
       password: nextPassword,
+      authMethod: nextAuthMethod,
+      ehloDomain: (dto.ehloDomain ?? current.ehloDomain).trim(),
       fromName: (dto.fromName ?? current.fromName).trim() || 'ICEDR',
       fromEmail: (dto.fromEmail ?? current.fromEmail).trim().toLowerCase(),
+      envelopeFrom: nextEnvelopeFrom,
       replyTo: nextReplyTo,
       verifiedAt: current.verifiedAt,
     };
 
-    this.assertMailSettingsValid(next);
-    if (this.mailTransportChanged(current, next)) {
-      next.verifiedAt = null;
+    const validated = this.assertMailSettingsValid(next);
+    if (this.mailTransportChanged(current, validated)) {
+      validated.verifiedAt = null;
     }
-    return next;
+    return validated;
   }
 
   async markMailVerified(expected?: MailSettings) {
@@ -892,6 +921,10 @@ export class SettingsService {
   }
 
   mailConfigured(settings: MailSettings) {
+    const hasAuth = Boolean(settings.username || settings.password);
+    if (settings.securityMode === 'none' && hasAuth) {
+      return false;
+    }
     const hasAuthPair =
       (Boolean(settings.username) && Boolean(settings.password)) ||
       (!settings.username && !settings.password);
@@ -1167,15 +1200,35 @@ export class SettingsService {
   }
 
   private defaultMailSettings(): MailSettings {
+    const rawSecurityMode = this.config.get<string>('mail.securityMode');
+    const configuredSecure = Boolean(this.config.get<boolean>('mail.secure'));
+    const securityMode = isMailSecurityMode(rawSecurityMode)
+      ? rawSecurityMode
+      : configuredSecure
+        ? 'tls'
+        : 'starttls';
+    const host = this.config.get<string>('mail.host') ?? '';
     return {
       enabled: Boolean(this.config.get<boolean>('mail.enabled')),
-      host: this.config.get<string>('mail.host') ?? '',
-      port: this.config.get<number>('mail.port') ?? 587,
-      secure: Boolean(this.config.get<boolean>('mail.secure')),
+      providerPreset: normalizeMailProviderPreset(
+        this.config.get<string>('mail.providerPreset'),
+        host,
+      ),
+      host,
+      port:
+        this.config.get<number>('mail.port') ??
+        (securityMode === 'tls' ? 465 : 587),
+      securityMode,
+      secure: securityMode === 'tls',
       username: this.config.get<string>('mail.username') ?? '',
       password: this.config.get<string>('mail.password') ?? '',
+      authMethod: normalizeMailAuthMethod(
+        this.config.get<string>('mail.authMethod'),
+      ),
+      ehloDomain: this.config.get<string>('mail.ehloDomain') ?? '',
       fromName: this.config.get<string>('mail.fromName') ?? 'ICEDR',
       fromEmail: this.config.get<string>('mail.fromEmail') ?? '',
+      envelopeFrom: this.config.get<string>('mail.envelopeFrom') ?? '',
       replyTo: this.config.get<string>('mail.replyTo') ?? '',
       verifiedAt: null,
     };
@@ -1326,71 +1379,135 @@ export class SettingsService {
     };
   }
 
-  private assertMailSettingsValid(settings: MailSettings) {
-    if (settings.port < 1 || settings.port > 65535) {
-      throw new BadRequestException('SMTP port must be between 1 and 65535');
+  private assertMailSettingsValid(settings: MailSettings): MailSettings {
+    if (
+      !Number.isInteger(settings.port) ||
+      settings.port < 1 ||
+      settings.port > 65535
+    ) {
+      throw new BadRequestException({
+        code: 'MAIL_PORT_INVALID',
+        message: 'SMTP port must be between 1 and 65535',
+      });
     }
-    if (/[\r\n]/.test(settings.fromName)) {
-      throw new BadRequestException(
-        'SMTP sender name must not contain line breaks',
-      );
+    if (hasAsciiControlChars(settings.fromName)) {
+      throw new BadRequestException({
+        code: 'MAIL_HEADER_INVALID',
+        message:
+          'SMTP sender name must not contain control characters or line breaks',
+      });
     }
     if (settings.fromName.length > 80) {
-      throw new BadRequestException(
-        'SMTP sender name must be 80 characters or fewer',
-      );
+      throw new BadRequestException({
+        code: 'MAIL_HEADER_INVALID',
+        message: 'SMTP sender name must be 80 characters or fewer',
+      });
     }
     if (
-      /[\r\n]/.test(settings.host) ||
-      /[\r\n]/.test(settings.fromEmail) ||
-      /[\r\n]/.test(settings.replyTo) ||
-      /[\r\n]/.test(settings.username)
+      hasAsciiControlChars(settings.host) ||
+      hasAsciiControlChars(settings.fromEmail) ||
+      hasAsciiControlChars(settings.envelopeFrom) ||
+      hasAsciiControlChars(settings.replyTo) ||
+      hasAsciiControlChars(settings.username) ||
+      hasAsciiControlChars(settings.ehloDomain)
     ) {
-      throw new BadRequestException(
-        'SMTP header and connection fields must not contain line breaks',
-      );
+      throw new BadRequestException({
+        code: 'MAIL_HEADER_INVALID',
+        message:
+          'SMTP header and connection fields must not contain control characters or line breaks',
+      });
     }
-    if (!settings.enabled) return;
+    if (!settings.enabled) {
+      return {
+        ...settings,
+        secure: settings.securityMode === 'tls',
+      };
+    }
     if (!settings.host) {
-      throw new BadRequestException('SMTP host is required');
+      throw new BadRequestException({
+        code: 'MAIL_HOST_REQUIRED',
+        message: 'SMTP host is required',
+      });
     }
-    if (
-      isBlockedOutboundHostname(settings.host) ||
-      isBlockedOutboundAddress(settings.host)
-    ) {
-      throw new BadRequestException(
-        'SMTP host points to a blocked internal or metadata address',
-      );
-    }
+    const normalizedHost = normalizeSmtpHost(settings.host);
+    assertSmtpHostNotBlocked(normalizedHost);
+    assertSmtpPortAndSecurityMode(settings.port, settings.securityMode);
+
     if (!settings.fromEmail) {
-      throw new BadRequestException('SMTP sender email is required');
+      throw new BadRequestException({
+        code: 'MAIL_SENDER_REQUIRED',
+        message: 'SMTP sender email is required',
+      });
     }
-    if (settings.port === 465 && !settings.secure) {
-      throw new BadRequestException(
-        'SMTP port 465 requires implicit TLS (secure: true)',
-      );
+    const normalizedFromEmail = normalizeRfcEmailAddress(
+      settings.fromEmail,
+      'SMTP sender email',
+    );
+    const normalizedEnvelopeFrom = settings.envelopeFrom
+      ? normalizeRfcEmailAddress(settings.envelopeFrom, 'SMTP envelope sender')
+      : '';
+    const normalizedReplyTo = settings.replyTo
+      ? normalizeRfcEmailAddress(settings.replyTo, 'SMTP reply-to email')
+      : '';
+    const normalizedEhloDomain = settings.ehloDomain
+      ? normalizeEhloDomain(settings.ehloDomain)
+      : '';
+
+    const hasUsername = Boolean(settings.username);
+    const hasPassword = Boolean(settings.password);
+    if (settings.securityMode === 'none' && (hasUsername || hasPassword)) {
+      throw new BadRequestException({
+        code: 'MAIL_PLAINTEXT_AUTH_FORBIDDEN',
+        message:
+          'SMTP authentication credentials cannot be used when encryption is disabled (RFC 4954 / RFC 8314)',
+      });
     }
-    if (settings.port === 587 && settings.secure) {
-      throw new BadRequestException(
-        'SMTP port 587 uses STARTTLS and must set secure: false',
-      );
+    if (hasUsername !== hasPassword) {
+      throw new BadRequestException({
+        code: 'MAIL_AUTH_PAIR_INCOMPLETE',
+        message:
+          'SMTP username and password must either both be provided or both left empty for unauthenticated relay',
+      });
     }
-    if (Boolean(settings.username) !== Boolean(settings.password)) {
-      throw new BadRequestException(
-        'SMTP username and password must either both be provided or both left empty for unauthenticated relay',
-      );
+
+    const production = Boolean(this.config.get<boolean>('app.production'));
+    if (
+      production &&
+      settings.securityMode === 'none' &&
+      isIP(normalizedHost) !== 0 &&
+      !isPrivateOrLoopbackAddress(normalizedHost)
+    ) {
+      throw new BadRequestException({
+        code: 'MAIL_PLAINTEXT_PUBLIC_FORBIDDEN',
+        message:
+          'Unencrypted SMTP (securityMode: none) in production is only permitted for private or loopback relays (RFC 8314)',
+      });
     }
+
+    return {
+      ...settings,
+      host: normalizedHost,
+      secure: settings.securityMode === 'tls',
+      ehloDomain: normalizedEhloDomain,
+      fromEmail: normalizedFromEmail,
+      envelopeFrom: normalizedEnvelopeFrom,
+      replyTo: normalizedReplyTo,
+    };
   }
 
-  private mailTransportChanged(current: MailSettings, next: MailSettings) {
+  mailTransportChanged(current: MailSettings, next: MailSettings) {
     return (
       current.host !== next.host ||
       current.port !== next.port ||
+      current.securityMode !== next.securityMode ||
       current.secure !== next.secure ||
       current.username !== next.username ||
       current.password !== next.password ||
+      current.authMethod !== next.authMethod ||
+      current.ehloDomain !== next.ehloDomain ||
       current.fromName !== next.fromName ||
       current.fromEmail !== next.fromEmail ||
+      current.envelopeFrom !== next.envelopeFrom ||
       current.replyTo !== next.replyTo
     );
   }
@@ -1399,18 +1516,37 @@ export class SettingsService {
     const defaults = this.defaultMailSettings();
     const readString = (value: unknown, fallback = '') =>
       typeof value === 'string' ? value : fallback;
+    const host = readString(stored.host, defaults.host).trim();
+    const securityMode = isMailSecurityMode(stored.securityMode)
+      ? stored.securityMode
+      : typeof stored.secure === 'boolean'
+        ? stored.secure
+          ? 'tls'
+          : 'starttls'
+        : defaults.securityMode;
     return {
       ...defaults,
-      enabled: Boolean(stored.enabled),
-      host: readString(stored.host).trim(),
+      enabled:
+        typeof stored.enabled === 'boolean' ? stored.enabled : defaults.enabled,
+      providerPreset: normalizeMailProviderPreset(stored.providerPreset, host),
+      host,
       port: Number(stored.port ?? defaults.port),
-      secure: Boolean(stored.secure),
-      username: readString(stored.username).trim(),
-      password: readString(stored.password),
+      securityMode,
+      secure: securityMode === 'tls',
+      username: readString(stored.username, defaults.username).trim(),
+      password: readString(stored.password, defaults.password ?? ''),
+      authMethod: normalizeMailAuthMethod(
+        stored.authMethod ?? defaults.authMethod,
+      ),
+      ehloDomain: readString(stored.ehloDomain, defaults.ehloDomain).trim(),
       fromName:
         readString(stored.fromName, defaults.fromName).trim() || 'ICEDR',
-      fromEmail: readString(stored.fromEmail).trim(),
-      replyTo: readString(stored.replyTo).trim(),
+      fromEmail: readString(stored.fromEmail, defaults.fromEmail).trim(),
+      envelopeFrom: readString(
+        stored.envelopeFrom,
+        defaults.envelopeFrom,
+      ).trim(),
+      replyTo: readString(stored.replyTo, defaults.replyTo).trim(),
       verifiedAt:
         typeof stored.verifiedAt === 'string' ? stored.verifiedAt : null,
     };

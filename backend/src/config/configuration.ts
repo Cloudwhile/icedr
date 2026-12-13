@@ -252,15 +252,20 @@ export default () => {
         process.env.SMTP_ENABLED,
         Boolean(readOptionalString(process.env.SMTP_HOST)),
       ),
+      providerPreset: readString(process.env.SMTP_PROVIDER_PRESET, 'custom'),
       host: readString(process.env.SMTP_HOST),
       port: readNumber(process.env.SMTP_PORT, 587),
+      securityMode: readOptionalString(process.env.SMTP_SECURITY_MODE),
       secure: readBoolean(process.env.SMTP_SECURE, false),
       username: readString(process.env.SMTP_USERNAME),
       password: readString(process.env.SMTP_PASSWORD),
+      authMethod: readString(process.env.SMTP_AUTH_METHOD, 'auto'),
+      ehloDomain: readString(process.env.SMTP_EHLO_DOMAIN),
       fromName:
         readFirstString(process.env.SMTP_FROM_NAME, process.env.SITE_NAME) ??
         'ICEDR',
       fromEmail: readString(process.env.SMTP_FROM_EMAIL),
+      envelopeFrom: readString(process.env.SMTP_ENVELOPE_FROM),
       replyTo: readString(process.env.SMTP_REPLY_TO),
     },
   };
