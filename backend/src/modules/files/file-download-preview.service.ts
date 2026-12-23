@@ -132,6 +132,7 @@ export class FileDownloadPreviewService {
       const object = await this.storageService.headObject({
         ifRange: options.ifRange,
         objectKey: node.objectKey,
+        ...(node.storagePolicyId ? { policyId: node.storagePolicyId } : {}),
         range: options.range,
       });
       return {
@@ -193,6 +194,7 @@ export class FileDownloadPreviewService {
         const object = await this.storageService.openObjectStream({
           ifRange: options.ifRange,
           objectKey: node.objectKey,
+          ...(node.storagePolicyId ? { policyId: node.storagePolicyId } : {}),
           range: options.range,
         });
         preparedDownload = {
@@ -331,6 +333,7 @@ export class FileDownloadPreviewService {
     const object = await this.storageService.headObject({
       ifRange: options.ifRange,
       objectKey: version.objectKey,
+      ...(version.storagePolicyId ? { policyId: version.storagePolicyId } : {}),
       range: options.range,
     });
     return {
@@ -391,6 +394,9 @@ export class FileDownloadPreviewService {
       const object = await this.storageService.openObjectStream({
         ifRange: options.ifRange,
         objectKey: version.objectKey,
+        ...(version.storagePolicyId
+          ? { policyId: version.storagePolicyId }
+          : {}),
         range: options.range,
       });
       preparedDownload = {

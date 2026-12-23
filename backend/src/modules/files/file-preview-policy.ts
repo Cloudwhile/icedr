@@ -38,23 +38,81 @@ export type PreviewPolicyNode = {
 };
 
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;
+export const PREVIEW_TEXT_HEAD_MAX_BYTES = 256 * 1024;
+export const PREVIEW_DOCX_EDIT_MAX_BYTES = 10 * 1024 * 1024;
 export const PREVIEW_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
 export const PREVIEW_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 
-const markdownExtensions = new Set(['md', 'markdown']);
+const markdownExtensions = new Set(['md', 'markdown', 'mkd']);
+const explicitSourceTextExtensions = new Set([
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'mts',
+  'cts',
+  'xml',
+  'plist',
+  'csproj',
+  'fsproj',
+  'vbproj',
+  'props',
+  'targets',
+  'pom',
+  'iml',
+]);
+const bareTextFileNames = new Set([
+  'dockerfile',
+  'makefile',
+  'gnumakefile',
+  'cmakelists.txt',
+]);
+const dotfileTextExtensions = new Set([
+  'env',
+  'gitignore',
+  'gitattributes',
+  'dockerignore',
+  'editorconfig',
+  'prettierrc',
+  'eslintrc',
+  'npmrc',
+  'yarnrc',
+  'babelrc',
+  'browserslistrc',
+]);
 const textExtensions = new Set([
   'txt',
   'json',
+  'jsonl',
+  'ndjson',
   'csv',
+  'tsv',
   'log',
   'yaml',
   'yml',
   'ts',
   'tsx',
+  'mts',
+  'cts',
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'css',
+  'scss',
+  'sass',
+  'less',
+  'vue',
+  'svelte',
+  'astro',
   'py',
   'go',
   'rs',
   'java',
+  'kt',
+  'kts',
+  'swift',
+  'dart',
   'c',
   'cpp',
   'h',
@@ -62,6 +120,18 @@ const textExtensions = new Set([
   'cs',
   'rb',
   'php',
+  'lua',
+  'r',
+  'scala',
+  'groovy',
+  'pl',
+  'pm',
+  'zig',
+  'nim',
+  'ex',
+  'exs',
+  'erl',
+  'clj',
   'sh',
   'bash',
   'zsh',
@@ -71,8 +141,16 @@ const textExtensions = new Set([
   'ini',
   'conf',
   'properties',
-  'env',
-  'gitignore',
+  'tex',
+  'bib',
+  'diff',
+  'patch',
+  'makefile',
+  'mk',
+  'cmake',
+  'gradle',
+  ...explicitSourceTextExtensions,
+  ...dotfileTextExtensions,
   'dockerfile',
 ]);
 const rasterImageExtensions = new Set([
@@ -227,10 +305,25 @@ export function resolveFilePreviewCapability(
     return unsupported('archive', 'download-only', null);
   }
 
+  if (htmlLikeExtensions.has(extension)) {
+    return unsupported(
+      'html-disabled',
+      'download-only',
+      PREVIEW_TEXT_MAX_BYTES,
+    );
+  }
+
+  const allowExplicitSourcePlainText =
+    explicitSourceTextExtensions.has(extension) &&
+    mimeType !== 'text/html' &&
+    mimeType !== 'application/xhtml+xml' &&
+    mimeType !== 'image/svg+xml' &&
+    mimeType !== 'message/rfc822' &&
+    mimeType !== 'multipart/related';
+
   if (
-    htmlLikeExtensions.has(extension) ||
-    htmlLikeMimeTypes.has(mimeType) ||
-    mimeType.endsWith('+xml')
+    !allowExplicitSourcePlainText &&
+    (htmlLikeMimeTypes.has(mimeType) || mimeType.endsWith('+xml'))
   ) {
     return unsupported(
       'html-disabled',
@@ -316,15 +409,44 @@ export function isTextContentEditable(node: PreviewPolicyNode) {
   );
 }
 
+export function isTextPreviewableNode(node: PreviewPolicyNode) {
+  if (node.kind === 'folder' || node.kind === 'archive' || !node.objectKey) {
+    return false;
+  }
+  const probe = resolveFilePreviewCapability({
+    ...node,
+    sizeBytes: 0,
+  });
+  return (
+    probe.supported &&
+    (probe.renderMode === 'markdown' || probe.renderMode === 'text')
+  );
+}
+
+export function isDocxEditableNode(input: PreviewPolicyNode): boolean {
+  if (input.kind === 'folder') return false;
+  const probe = resolveFilePreviewCapability({
+    ...input,
+    sizeBytes:
+      typeof input.sizeBytes === 'number'
+        ? Math.min(input.sizeBytes, 1024)
+        : 1024,
+  });
+  return probe.supported && probe.renderMode === 'docx';
+}
+
 export function getPreviewExtension(name: string) {
   const normalized = name.trim().toLowerCase();
-  if (normalized === 'dockerfile') return 'dockerfile';
+  if (bareTextFileNames.has(normalized)) {
+    return normalized === 'gnumakefile' ? 'makefile' : normalized;
+  }
   const dotIndex = normalized.lastIndexOf('.');
   if (dotIndex < 0 || dotIndex === normalized.length - 1) return '';
   if (dotIndex === 0) {
     const bare = normalized.slice(1);
-    return bare === 'env' || bare === 'gitignore' ? bare : '';
+    return dotfileTextExtensions.has(bare) ? bare : '';
   }
+  if (normalized.startsWith('.env.')) return 'env';
   return normalized.slice(dotIndex + 1);
 }
 

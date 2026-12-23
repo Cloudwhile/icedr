@@ -495,6 +495,18 @@ export type FileNodeContentResponse = {
   id: string;
   mimeType: string;
   name: string;
+  previewBytes?: number;
+  totalBytes?: number | null;
+  truncated?: boolean;
+  updatedAt: string;
+};
+
+export type FileNodeDocumentMetaResponse = {
+  etag: string;
+  id: string;
+  mimeType: string;
+  name: string;
+  sizeBytes: number | null;
   updatedAt: string;
 };
 

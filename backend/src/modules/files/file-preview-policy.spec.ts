@@ -119,6 +119,35 @@ describe('file preview policy', () => {
     expect(isTextContentEditable(node)).toBe(false);
   });
 
+  it('allows explicit source code and xml config extensions as plain-text preview while blocking disguised mimes', () => {
+    for (const [name, mimeType] of [
+      ['app.js', 'text/javascript'],
+      ['module.mjs', 'application/javascript'],
+      ['Component.jsx', 'text/javascript'],
+      ['pom.xml', 'application/xml'],
+      ['Info.plist', 'text/xml'],
+      ['styles.css', 'text/css'],
+      ['Makefile', 'application/octet-stream'],
+      ['.editorconfig', 'application/octet-stream'],
+    ] as const) {
+      const node = {
+        kind: 'other' as const,
+        mimeType,
+        name,
+        objectKey: `objects/${name}`,
+        sizeBytes: 2048,
+      };
+      expect(resolveFilePreviewCapability(node)).toMatchObject({
+        supported: true,
+        renderMode: 'text',
+        downloadOnly: false,
+      });
+      expect(resolveSafePreviewContentType(node)).toBe(
+        'text/plain; charset=utf-8',
+      );
+    }
+  });
+
   it('supports bounded raster image, video, pdf, and docx previews', () => {
     expect(
       resolveFilePreviewCapability({

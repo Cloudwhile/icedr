@@ -53,4 +53,47 @@ describe('FilePreviewArtifactsRepository', () => {
       },
     });
   });
+
+  it('preserves audio renderMode and storagePolicyId when reading stored preview artifacts', async () => {
+    let storedRow: Record<string, unknown> | undefined;
+    const repository = createRepository({
+      previewArtifact: {
+        create: jest.fn((input: { data: Record<string, unknown> }) => {
+          storedRow = {
+            ...input.data,
+            createdAt: new Date('2026-07-18T00:00:00.000Z'),
+            updatedAt: new Date('2026-07-18T00:00:00.000Z'),
+          };
+          return Promise.resolve(storedRow);
+        }),
+        findUnique: jest.fn(() => Promise.resolve(storedRow ?? null)),
+      },
+    });
+
+    const created = await repository.createPreviewArtifact(
+      {
+        id: 'audio-node',
+        objectKey: 'uploads/interview.mp3',
+        storagePolicyId: 'policy-r2',
+      } as never,
+      'completed',
+      'audio',
+    );
+    expect(storedRow).toMatchObject({
+      previewType: 'audio',
+      storagePolicyId: 'policy-r2',
+    });
+    expect(created.renderMode).toBe('audio');
+
+    const loaded = await repository.findPreviewArtifact(created.previewId);
+    expect(loaded).toMatchObject({
+      nodeId: 'audio-node',
+      previewType: 'audio',
+      renderMode: 'audio',
+      capability: {
+        renderMode: 'audio',
+        supported: true,
+      },
+    });
+  });
 });

@@ -7,7 +7,7 @@ import {
   PayloadTooLargeException,
   PreconditionFailedException,
 } from '@nestjs/common';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 import {
   createSuffixedFileName,
   getFileNameConflictKey,
@@ -37,6 +37,7 @@ import {
   type CreateDownloadIntentDto,
   type CreateFolderDto,
   type CreateUploadIntentDto,
+  type FileNodeDocumentMetaResponse,
   type FileNodeKind,
   type FileNodeListState,
   type FileNodeResponse,
@@ -59,7 +60,11 @@ import {
   type StoredObjectDeletionRef,
 } from './file-nodes.repository';
 import {
+  PREVIEW_DOCX_EDIT_MAX_BYTES,
+  PREVIEW_TEXT_HEAD_MAX_BYTES,
   PREVIEW_TEXT_MAX_BYTES,
+  isDocxEditableNode,
+  isTextPreviewableNode,
   resolveFilePreviewCapability,
 } from './file-preview-policy';
 import { FileUploadService } from './file-upload.service';
@@ -451,9 +456,26 @@ export class FileNodesService {
     return node;
   }
 
-  async getFileNodeContent(id: string, access: FileAccessOptions = {}) {
+  async getFileNodeContent(
+    id: string,
+    access: FileAccessOptions & { headOnly?: boolean } = {},
+  ) {
     const node = await this.requireActiveNode(id, access);
-    this.assertTextEditableNode(node);
+    if (access.headOnly) {
+      if (
+        !isTextPreviewableNode({
+          kind: node.kind,
+          mimeType: node.mimeType,
+          name: node.name,
+          objectKey: node.objectKey,
+          sizeBytes: node.sizeBytes,
+        })
+      ) {
+        throw new BadRequestException('File type cannot be previewed as text');
+      }
+    } else {
+      this.assertTextEditableNode(node);
+    }
     const etag = createFileContentEtag(node.objectKey, node.updatedAt);
     if (!node.objectKey) {
       return {
@@ -462,6 +484,25 @@ export class FileNodesService {
         id: node.id,
         mimeType: node.mimeType,
         name: node.name,
+        updatedAt: node.updatedAt,
+      };
+    }
+    if (access.headOnly) {
+      const headResult = await this.readObjectTextHead(
+        node.objectKey,
+        PREVIEW_TEXT_HEAD_MAX_BYTES,
+        node.storagePolicyId,
+        node.sizeBytes,
+      );
+      return {
+        content: headResult.content,
+        etag,
+        id: node.id,
+        mimeType: node.mimeType,
+        name: node.name,
+        previewBytes: headResult.previewBytes,
+        totalBytes: headResult.totalBytes,
+        truncated: headResult.truncated,
         updatedAt: node.updatedAt,
       };
     }
@@ -479,6 +520,96 @@ export class FileNodesService {
       mimeType: node.mimeType,
       name: node.name,
       updatedAt: node.updatedAt,
+    };
+  }
+
+  private async readObjectTextHead(
+    objectKey: string,
+    maxBytes: number,
+    policyId?: string | null,
+    knownSizeBytes?: number | null,
+  ) {
+    if (typeof this.storageService.openObjectStream === 'function') {
+      const totalKnown =
+        typeof knownSizeBytes === 'number' && knownSizeBytes >= 0
+          ? knownSizeBytes
+          : null;
+      if (totalKnown === 0) {
+        return {
+          content: '',
+          previewBytes: 0,
+          totalBytes: 0,
+          truncated: false,
+        };
+      }
+      const rangeEnd =
+        totalKnown !== null
+          ? Math.min(totalKnown - 1, maxBytes - 1)
+          : maxBytes - 1;
+      const object = await this.storageService.openObjectStream({
+        objectKey,
+        ...(policyId ? { policyId } : {}),
+        range: `bytes=0-${Math.max(0, rangeEnd)}`,
+      });
+      const chunks: Buffer[] = [];
+      let totalRead = 0;
+      try {
+        for await (const rawChunk of object.stream) {
+          const chunk = Buffer.isBuffer(rawChunk)
+            ? rawChunk
+            : Buffer.from(rawChunk as Uint8Array);
+          const remaining = maxBytes - totalRead;
+          if (remaining <= 0) {
+            object.stream.destroy();
+            break;
+          }
+          const slice =
+            chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk;
+          chunks.push(slice);
+          totalRead += slice.byteLength;
+          if (totalRead >= maxBytes) {
+            object.stream.destroy();
+            break;
+          }
+        }
+      } finally {
+        if (!object.stream.destroyed) {
+          object.stream.destroy();
+        }
+      }
+      const buffer = Buffer.concat(chunks, totalRead);
+      const totalFromRange = object.contentRange
+        ? Number(object.contentRange.split('/')[1])
+        : null;
+      const resolvedTotal =
+        totalKnown ??
+        (Number.isFinite(totalFromRange)
+          ? totalFromRange
+          : object.contentLength);
+      const truncated =
+        typeof resolvedTotal === 'number' && resolvedTotal > buffer.byteLength;
+      let content = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+      if (truncated && content.endsWith('\uFFFD')) {
+        content = content.slice(0, -1);
+      }
+      return {
+        content,
+        previewBytes: buffer.byteLength,
+        totalBytes: resolvedTotal,
+        truncated,
+      };
+    }
+
+    const full = policyId
+      ? await this.storageService.readObjectText(objectKey, maxBytes, policyId)
+      : await this.storageService.readObjectText(objectKey, maxBytes);
+    const byteLength = Buffer.byteLength(full, 'utf8');
+    return {
+      content: full,
+      previewBytes: byteLength,
+      totalBytes: knownSizeBytes ?? byteLength,
+      truncated:
+        typeof knownSizeBytes === 'number' && knownSizeBytes > byteLength,
     };
   }
 
@@ -606,6 +737,200 @@ export class FileNodesService {
       name: updated.name,
       updatedAt: updated.updatedAt,
     };
+  }
+
+  async getFileNodeDocumentMeta(
+    id: string,
+    access: FileAccessOptions = {},
+  ): Promise<FileNodeDocumentMetaResponse> {
+    const node = await this.requireActiveNode(id, access);
+    if (!isDocxEditableNode(node)) {
+      throw new BadRequestException('File node is not a DOCX document');
+    }
+    return {
+      etag: createFileContentEtag(node.objectKey, node.updatedAt),
+      id: node.id,
+      mimeType: node.mimeType,
+      name: node.name,
+      sizeBytes: node.sizeBytes,
+      updatedAt: node.updatedAt,
+    };
+  }
+
+  async updateFileNodeDocumentContent(
+    id: string,
+    stream: Readable,
+    options: FileAuditOptions & { expectedEtag?: string } = {},
+  ): Promise<FileNodeDocumentMetaResponse> {
+    const node = await this.requireActiveNode(id, options);
+    if (node.spaceScope === 'workspace') {
+      this.assertWorkspaceCapability(
+        node.workspaceId,
+        'node.edit_content',
+        options,
+      );
+    }
+    if (!isDocxEditableNode(node) || !node.objectKey) {
+      throw new BadRequestException(
+        'File node is not an editable DOCX document',
+      );
+    }
+    const expectedEtag = options.expectedEtag?.trim() || undefined;
+    const currentEtag = createFileContentEtag(node.objectKey, node.updatedAt);
+    if (expectedEtag && !matchesIfMatchHeader(expectedEtag, currentEtag)) {
+      throw new PreconditionFailedException({
+        code: 'FILE_CONTENT_CONFLICT',
+        message: 'Document changed in another session; reload before saving',
+        currentEtag,
+        updatedAt: node.updatedAt,
+      });
+    }
+
+    const buffer = await this.readBoundedDocumentBuffer(
+      stream,
+      PREVIEW_DOCX_EDIT_MAX_BYTES,
+    );
+    this.assertValidDocxArchiveBuffer(buffer);
+
+    const docxMimeType =
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const contentByteLength = buffer.byteLength;
+    const resolvedWritePolicy =
+      typeof this.storageService.resolveWritePolicyForUpload === 'function'
+        ? await this.storageService.resolveWritePolicyForUpload({
+            workspaceId: node.workspaceId,
+            parentNodeId: node.parentNodeId,
+            fileSizeBytes: contentByteLength,
+          })
+        : {
+            policyId: null,
+            distributedStorage:
+              typeof this.storageService.shouldUseObjectStorageForSize ===
+              'function'
+                ? await this.storageService.shouldUseObjectStorageForSize(
+                    contentByteLength,
+                  )
+                : await this.storageService.distributedStorageEnabled(),
+          };
+    const { distributedStorage, policyId: storagePolicyId } =
+      resolvedWritePolicy;
+    if (
+      contentByteLength > 0 &&
+      typeof this.fileUploadService.assertWithinWorkspaceQuota === 'function'
+    ) {
+      await this.fileUploadService.assertWithinWorkspaceQuota(
+        node.workspaceId,
+        contentByteLength,
+        node.spaceScope,
+        node.ownerUserId ?? undefined,
+        options.auditMetadata,
+        storagePolicyId ? { storagePolicyId } : undefined,
+      );
+    }
+
+    const objectKey = createFileObjectKey({
+      distributedStorage,
+      fileName: node.name,
+      spaceScope: node.spaceScope,
+      workspaceId: node.workspaceId,
+    });
+    if (typeof this.storageService.writeObjectStream === 'function') {
+      await this.storageService.writeObjectStream({
+        contentType: docxMimeType,
+        expectedSizeBytes: contentByteLength,
+        objectKey,
+        ...(storagePolicyId ? { policyId: storagePolicyId } : {}),
+        stream: Readable.from(buffer),
+      });
+    } else {
+      await this.storageService.writeLocalUpload(
+        objectKey,
+        Readable.from(buffer),
+        storagePolicyId,
+      );
+    }
+
+    let updated: FileNodeResponse | null;
+    try {
+      updated = await this.fileNodesRepository.replaceContentObject({
+        id,
+        objectKey,
+        ...(storagePolicyId ? { storagePolicyId } : {}),
+        sizeBytes: contentByteLength,
+        mimeType: docxMimeType,
+        uploadedBy: options.actor?.trim() || node.owner,
+        actorUserId: options.actorUserId,
+        expectedEtag,
+      });
+    } catch (error) {
+      await this.deleteStoredObjects([{ objectKey, storagePolicyId }]);
+      throw error;
+    }
+    if (!updated) {
+      await this.deleteStoredObjects([{ objectKey, storagePolicyId }]);
+      throw new NotFoundException('File node not found');
+    }
+    await this.deleteStoredObjects(await this.pruneNodeVersions(updated.id));
+    await this.fileNodesRepository.recordAudit('file.content_updated', id, {
+      metadata: options.auditMetadata,
+    });
+    await this.fileNodesRepository.recordAudit('file.version_created', id, {
+      metadata: options.auditMetadata,
+    });
+
+    return {
+      etag: createFileContentEtag(updated.objectKey, updated.updatedAt),
+      id: updated.id,
+      mimeType: updated.mimeType,
+      name: updated.name,
+      sizeBytes: updated.sizeBytes,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  private async readBoundedDocumentBuffer(
+    stream: Readable,
+    maxBytes: number,
+  ): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for await (const rawChunk of stream) {
+      const chunk = Buffer.isBuffer(rawChunk)
+        ? rawChunk
+        : Buffer.from(rawChunk as Uint8Array);
+      totalBytes += chunk.byteLength;
+      if (totalBytes > maxBytes) {
+        throw new PayloadTooLargeException({
+          code: 'FILE_CONTENT_TOO_LARGE',
+          message: `DOCX document exceeds the maximum editable size of ${Math.floor(maxBytes / (1024 * 1024))} MiB`,
+          maxBytes,
+        });
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, totalBytes);
+  }
+
+  private assertValidDocxArchiveBuffer(buffer: Buffer) {
+    if (buffer.byteLength < 64 || buffer.readUInt32LE(0) !== 0x04034b50) {
+      throw new BadRequestException('Invalid DOCX document archive');
+    }
+    const tailOffset = Math.max(0, buffer.byteLength - 65557);
+    const tail = buffer.subarray(tailOffset);
+    let hasEocd = false;
+    for (let i = tail.byteLength - 22; i >= 0; i -= 1) {
+      if (tail.readUInt32LE(i) === 0x06054b50) {
+        hasEocd = true;
+        break;
+      }
+    }
+    if (
+      !hasEocd ||
+      !buffer.includes(Buffer.from('[Content_Types].xml', 'utf8')) ||
+      !buffer.includes(Buffer.from('word/document.xml', 'utf8'))
+    ) {
+      throw new BadRequestException('Invalid DOCX document archive');
+    }
   }
 
   async updateFileNodeState(

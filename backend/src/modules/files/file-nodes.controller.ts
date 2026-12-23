@@ -507,6 +507,7 @@ export class FileNodesController {
   @Get(':id/content')
   async getFileNodeContent(
     @Param('id') id: string,
+    @Query('headOnly') headOnly?: string,
     @Headers('authorization') authorization?: string,
     @Headers('if-none-match') ifNoneMatch?: string,
     @Res({ passthrough: true }) response?: Response,
@@ -516,10 +517,11 @@ export class FileNodesController {
       'file',
       'read',
     );
-    const result = await this.fileNodesService.getFileNodeContent(
-      id,
-      this.getFileAccess(session),
-    );
+    const isHeadOnly = headOnly === 'true' || headOnly === '1';
+    const result = await this.fileNodesService.getFileNodeContent(id, {
+      ...this.getFileAccess(session),
+      ...(isHeadOnly ? { headOnly: true } : {}),
+    });
     if (response && result.etag) {
       response.setHeader('ETag', result.etag);
       response.setHeader('Cache-Control', 'private, no-cache');
@@ -551,6 +553,57 @@ export class FileNodesController {
       auditMetadata: createRequestAuditMetadata(session, request),
       expectedEtag: ifMatch?.trim() || dto.expectedEtag?.trim(),
     });
+    if (response && result.etag) {
+      response.setHeader('ETag', result.etag);
+    }
+    return result;
+  }
+
+  @Get(':id/document-meta')
+  async getFileNodeDocumentMeta(
+    @Param('id') id: string,
+    @Headers('authorization') authorization?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'file',
+      'read',
+    );
+    const result = await this.fileNodesService.getFileNodeDocumentMeta(
+      id,
+      this.getFileAccess(session),
+    );
+    if (response && result.etag) {
+      response.setHeader('ETag', result.etag);
+      response.setHeader('Cache-Control', 'private, no-cache');
+    }
+    return result;
+  }
+
+  @Put(':id/document-content')
+  async updateFileNodeDocumentContent(
+    @Param('id') id: string,
+    @Req() request: Request,
+    @Headers('authorization') authorization?: string,
+    @Headers('if-match') ifMatch?: string,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'file',
+      'write',
+    );
+    const result = await this.fileNodesService.updateFileNodeDocumentContent(
+      id,
+      request,
+      {
+        ...this.getFileAccess(session),
+        actor: this.getSessionActor(session),
+        auditMetadata: createRequestAuditMetadata(session, request),
+        expectedEtag: ifMatch?.trim() || undefined,
+      },
+    );
     if (response && result.etag) {
       response.setHeader('ETag', result.etag);
     }

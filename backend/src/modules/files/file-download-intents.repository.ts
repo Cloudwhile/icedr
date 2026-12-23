@@ -15,6 +15,8 @@ import type {
 } from './file-nodes.dto';
 
 const downloadIntentClaimLeaseMs = 30 * 1000;
+const downloadIntentTtlMs = 5 * 60 * 1000;
+const previewIntentStreamTtlMs = 2 * 60 * 60 * 1000;
 
 type DownloadIntentLookup = {
   downloadId: string;
@@ -49,7 +51,11 @@ export class FileDownloadIntentsRepository {
     visitor?: { ip?: string; userAgent?: string };
   }) {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+    const ttlMs =
+      input.purpose === 'preview'
+        ? previewIntentStreamTtlMs
+        : downloadIntentTtlMs;
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
     const id = `fdl_${randomBytes(12).toString('base64url')}`;
     const row = await this.prisma.fileDownloadIntent.create({
       data: {

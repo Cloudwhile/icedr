@@ -36,6 +36,9 @@ export class FilePreviewArtifactsRepository {
         actorUserId: options.actorUserId ?? null,
         sourceObjectKey: node.objectKey,
         previewObjectKey: null,
+        ...(node.storagePolicyId
+          ? { storagePolicyId: node.storagePolicyId }
+          : {}),
         previewType,
         status: normalizeTransferTaskStatus(status),
         failureCode: options.failureCode ?? null,
@@ -115,6 +118,7 @@ export class FilePreviewArtifactsRepository {
     if (
       value === 'image' ||
       value === 'video' ||
+      value === 'audio' ||
       value === 'pdf' ||
       value === 'docx' ||
       value === 'markdown' ||
