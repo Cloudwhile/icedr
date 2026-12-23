@@ -15,8 +15,10 @@ import {
 import { canOpenFilePreview } from "@/features/file/open-with";
 import { getRegisteredShareParent, type RegisteredShare } from "@/features/share/registry";
 import { useTimeZone, useTranslations } from "@/i18n/react";
-import { useCallback, useMemo, type CSSProperties, type RefObject } from "react";
+import { useCallback, useId, useMemo, useState, type CSSProperties, type RefObject } from "react";
 import { ItemIcon, LocalIcon, StatusPill, Surface, ToolButton } from "./drive-primitives";
+
+type ShareBrowserSortField = "name" | "size" | "modified";
 
 const buttonTypeAttr: {
   type?: "button";
@@ -69,6 +71,9 @@ export function VisitorShareBrowser({
 }) {
   const t = useTranslations();
   const timeZone = useTimeZone();
+  const searchInputId = useId();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<ShareBrowserSortField>("name");
   const memberById = useMemo(
     () => new Map((registeredShare.items ?? []).map((item) => [item.id, item])),
     [registeredShare.items],
@@ -81,6 +86,28 @@ export function VisitorShareBrowser({
     },
     [memberById],
   );
+  const filteredAndSortedItems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = query
+      ? visibleItems.filter((item) => item.name.toLowerCase().includes(query))
+      : visibleItems;
+    if (filtered.length <= 1) return filtered;
+    return [...filtered].sort((left, right) => {
+      const leftFolder = getItemKind(left) === "folder" ? 0 : 1;
+      const rightFolder = getItemKind(right) === "folder" ? 0 : 1;
+      if (leftFolder !== rightFolder) return leftFolder - rightFolder;
+      if (sortBy === "size") {
+        return (right.sizeBytes ?? 0) - (left.sizeBytes ?? 0);
+      }
+      if (sortBy === "modified") {
+        return (
+          Date.parse(right.modifiedAt ?? "") - Date.parse(left.modifiedAt ?? "")
+        );
+      }
+      return left.name.localeCompare(right.name);
+    });
+  }, [searchQuery, sortBy, visibleItems]);
+  const showFilterBar = !locked && (visibleItems.length >= 4 || searchQuery.trim().length > 0);
   const firstBrowsableFolder = !folderId ? visibleItems.find(canOpenFolder) ?? null : null;
   const folderBreadcrumbs = useMemo(() => {
     if (!folderId) return [] as DriveItem[];
@@ -197,6 +224,42 @@ export function VisitorShareBrowser({
         </StatusPill>
       </div>
 
+      {showFilterBar ? (
+        <search className="external-share-browser-filterbar">
+          <div className="external-share-search-field">
+            <LocalIcon name="search" size={14} />
+            <label className="icedr-sr-only" htmlFor={searchInputId}>
+              {t("share.filterPlaceholder")}
+            </label>
+            <input
+              autoCapitalize="none"
+              autoCorrect="off"
+              className="external-share-search-input"
+              id={searchInputId}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={t("share.filterPlaceholder")}
+              spellCheck={false}
+              type="search"
+              value={searchQuery}
+            />
+          </div>
+          <label className="external-share-sort-field">
+            <span>{t("share.sortBy")}</span>
+            <select
+              className="external-share-sort-select"
+              onChange={(event) =>
+                setSortBy(event.target.value as ShareBrowserSortField)
+              }
+              value={sortBy}
+            >
+              <option value="name">{t("files.name")}</option>
+              <option value="size">{t("files.size")}</option>
+              <option value="modified">{t("files.modified")}</option>
+            </select>
+          </label>
+        </search>
+      ) : null}
+
       {locked ? (
         <div className="external-share-browser-locked">
           <span className="external-share-locked-icon" aria-hidden="true">
@@ -251,7 +314,7 @@ export function VisitorShareBrowser({
             <span>{t("files.type")}</span>
             <span />
           </div>
-          {visibleItems.map((item) => {
+          {filteredAndSortedItems.map((item) => {
             const isFolder = getItemKind(item) === "folder";
             const member = memberById.get(item.id);
             const available = !member || member.availability === "available";
@@ -420,16 +483,18 @@ export function VisitorShareBrowser({
                         label={
                           !available && member
                             ? t(`share.memberStatus.${member.availability}`)
-                            : allowPreview
-                              ? t("share.openPreview")
-                              : t("share.previewBlocked")
+                            : !allowPreview
+                              ? t("share.previewBlocked")
+                              : canOpenFilePreview(item)
+                                ? t("share.openPreview")
+                                : t("preview.noArtifact")
                         }
                         palette={palette}
-                        disabled={!allowPreview || !available}
+                        disabled={!allowPreview || !available || !canOpenFilePreview(item)}
                         onClick={() => onPreviewItem(item)}
-                        showLabel={allowPreview && available}
+                        showLabel={allowPreview && available && canOpenFilePreview(item)}
                         size="sm"
-                        visual={allowPreview && available ? "surface" : "quiet"}
+                        visual={allowPreview && available && canOpenFilePreview(item) ? "surface" : "quiet"}
                       >
                         <LocalIcon name="visible" size={16} />
                       </ToolButton>
@@ -484,12 +549,17 @@ function VisitorActionsMenu({
   palette: Palette;
 }) {
   const t = useTranslations();
+  const previewSupported = canOpenFilePreview(item);
   const actionItems: AppMenuItem[] = [
     {
-      disabled: !allowPreview || !available,
+      disabled: !allowPreview || !available || !previewSupported,
       icon: <LocalIcon name="visible" size={15} />,
-      label: t("share.openPreview"),
-      onClick: () => allowPreview && available && onPreviewItem(item),
+      label: !allowPreview
+        ? t("share.previewBlocked")
+        : previewSupported
+          ? t("share.openPreview")
+          : t("preview.noArtifact"),
+      onClick: () => allowPreview && available && previewSupported && onPreviewItem(item),
       value: "preview",
     },
     {

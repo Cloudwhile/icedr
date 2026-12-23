@@ -12,6 +12,7 @@ import { useLocale, useTimeZone, useTranslations } from "@/i18n/react";
 import { formatAbsoluteDateTime } from "@/views/drive/drive-formatters";
 import { LocalIcon, StatusPill, ToolButton } from "@/views/drive/drive-primitives";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
+import { ShareAnalyticsPanel } from "@/components/share/share-analytics-panel";
 import "@/styles/share-details-panel.css";
 
 const memberPageSize = 100;
@@ -119,9 +120,13 @@ export function ShareDetailsPanel({
               value={formatFileSize(share.contentSummary?.totalSizeBytes ?? null, locale)}
             />
             <DetailMetric label={t("share.unavailableItems")} value={String(share.contentSummary?.unavailableCount ?? 0)} />
-            <DetailMetric label={t("links.visits")} value={String(share.visitCount ?? 0)} />
-            <DetailMetric label={t("links.downloads")} value={String(share.downloadCount ?? 0)} />
           </section>
+
+          <ShareAnalyticsPanel
+            palette={palette}
+            refreshKey={effectiveNonce}
+            share={share}
+          />
 
           <div className="share-details-scope-row">
             <span>{t("links.creator")}</span>

@@ -36,6 +36,19 @@ export function ExternalShareSidePanel({
   const createdAt = formatAbsoluteDate(registeredShare.createdAt, locale, timeZone);
   const lastAccessAt = registeredShare.lastAccessAt ? formatAbsoluteDate(registeredShare.lastAccessAt, locale, timeZone) : "--";
   const formattedSessionLabel = formatSessionLimitLabel(experience.sessionLabel, t);
+  const requiresPasscode = Boolean(
+    registeredShare.downloadPolicy?.requiresPasscode ||
+      registeredShare.policy.requirePasscode,
+  );
+  const requiresAccount = Boolean(
+    registeredShare.downloadPolicy?.requiresAuthenticatedAccount ||
+      registeredShare.policy.requiresAuthenticatedAccount,
+  );
+  const identityChipIcon = requiresAccount
+    ? "user_check"
+    : requiresPasscode
+      ? "key"
+      : "mail";
 
   return (
     <aside className="external-share-side-panel">
@@ -45,7 +58,7 @@ export function ExternalShareSidePanel({
           <h2>{t("share.visitorPolicy")}</h2>
         </div>
         <div className="external-share-policy-grid">
-          <InfoChip icon="mail" label={experience.label} />
+          <InfoChip icon={identityChipIcon} label={experience.label} />
           <InfoChip icon="clock" label={t("admin.waitValue", { seconds: experience.waitSeconds })} />
           <InfoChip icon="download" label={formattedSessionLabel} />
           <InfoChip icon="activity" label={experience.hasSpeedLimit ? experience.speedLabel : t("share.unlimited")} />
@@ -92,7 +105,7 @@ export function ExternalShareSidePanel({
   );
 }
 
-function InfoChip({ icon, label }: { icon: "activity" | "ban" | "clock" | "download" | "mail" | "tick" | "visible"; label: string }) {
+function InfoChip({ icon, label }: { icon: "activity" | "ban" | "clock" | "download" | "key" | "mail" | "tick" | "user_check" | "visible"; label: string }) {
   return (
     <span className="external-share-info-chip">
       <LocalIcon name={icon} size={14} />

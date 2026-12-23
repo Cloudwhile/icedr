@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { AuthCodeInput } from "@/components/auth/auth-code-input";
 import {
   AppDialogBody,
@@ -12,28 +12,48 @@ import {
 import { MotionPresence } from "@/components/ui/motion";
 import { SegmentedToolGroup } from "@/components/ui/segmented-tool-group";
 import { isValidEmailAddress } from "@/features/auth/auth-input-validation";
-import { formatFileSize, sumDriveItemSizes, type DriveItem, type Locale, type Palette } from "@/features/file/model";
+import {
+  formatFileSize,
+  sumDriveItemSizes,
+  type DriveItem,
+  type Locale,
+  type Palette,
+} from "@/features/file/model";
 import { useTranslations } from "@/i18n/react";
-import { AuthField, AuthInput, AuthPrimaryButton, AuthStatusNotice, type AuthNoticeStatus } from "./auth-form-primitives";
+import {
+  AuthField,
+  AuthInput,
+  AuthPrimaryButton,
+  AuthStatusNotice,
+  type AuthNoticeStatus,
+} from "./auth-form-primitives";
 import { ItemIcon, LocalIcon, ToolButton } from "./drive-primitives";
 
 type AccessPolicyExperience = {
+  bypassPerksAvailable?: boolean;
   hasSpeedLimit: boolean;
   label: string;
-  waitSeconds: number;
-  speedLabel: string;
   sessionLabel: string;
+  speedLabel: string;
+  waitSeconds: number;
 };
 
 type VisitorAccessAction = "download" | "preview";
-type AuthMethod = "account" | "email";
-type VisitorStage = "choose" | "email" | "code" | "verified" | "waiting" | "download";
+type AuthMethod = "account" | "email" | "passcode";
+type VisitorStage =
+  | "choose"
+  | "passcode"
+  | "email"
+  | "code"
+  | "verified"
+  | "waiting"
+  | "download";
 
 export function ShareAuthDialog({
   accessExperience,
   accessItem,
-  action,
   accountConfigured,
+  action,
   allowEmailAuth = true,
   authMethod,
   busy,
@@ -43,18 +63,23 @@ export function ShareAuthDialog({
   locale,
   onAccountAuth,
   onChangeEmail,
-  onCodeChange,
   onClose,
+  onCodeChange,
   onComplete,
   onContinue,
   onEmailChange,
   onMethodChange,
+  onPasscodeChange,
   onResendCode,
   onSendCode,
   onVerifyCode,
+  onVerifyPasscode,
   open,
   palette,
+  passcode = "",
+  passcodeStatus = null,
   remaining,
+  requiresPasscode = false,
   sendCooldownSeconds,
   sourceItems,
   stage,
@@ -62,8 +87,8 @@ export function ShareAuthDialog({
 }: {
   accessExperience: AccessPolicyExperience;
   accessItem: DriveItem | null;
-  action: VisitorAccessAction;
   accountConfigured: boolean;
+  action: VisitorAccessAction;
   allowEmailAuth?: boolean;
   authMethod: AuthMethod;
   busy: boolean;
@@ -73,18 +98,23 @@ export function ShareAuthDialog({
   locale: Locale;
   onAccountAuth: () => void;
   onChangeEmail: () => void;
-  onCodeChange: (value: string) => void;
   onClose: () => void;
+  onCodeChange: (value: string) => void;
   onComplete: () => void;
   onContinue: () => void;
   onEmailChange: (value: string) => void;
   onMethodChange: (method: AuthMethod) => void;
+  onPasscodeChange?: (value: string) => void;
   onResendCode: () => void;
   onSendCode: () => void;
   onVerifyCode: (value?: string) => void;
+  onVerifyPasscode?: () => void;
   open: boolean;
   palette: Palette;
+  passcode?: string;
+  passcodeStatus?: AuthNoticeStatus | null;
   remaining: number;
+  requiresPasscode?: boolean;
   sendCooldownSeconds: number;
   sourceItems: DriveItem[];
   stage: VisitorStage;
@@ -92,16 +122,41 @@ export function ShareAuthDialog({
 }) {
   const t = useTranslations();
   const headingId = useId();
+  const passcodeInputId = useId();
+  const [showPasscode, setShowPasscode] = useState(false);
+
   const experience: AccessPolicyExperience = {
     ...accessExperience,
     waitSeconds: remaining,
   };
-  const canSendCode = isValidEmailAddress(email.trim()) && !busy && sendCooldownSeconds <= 0;
+  const canSendCode =
+    isValidEmailAddress(email.trim()) && !busy && sendCooldownSeconds <= 0;
   const canVerifyCode = code.length === 6 && !busy && verifyCooldownSeconds <= 0;
-  const effectiveAuthMethod: AuthMethod = allowEmailAuth ? authMethod : "account";
+  const canVerifyPasscode = passcode.trim().length >= 4 && !busy;
+
+  const effectiveAuthMethod: AuthMethod = requiresPasscode
+    ? authMethod === "account" && !accountConfigured && !allowEmailAuth
+      ? "account"
+      : "passcode"
+    : allowEmailAuth
+      ? authMethod === "passcode"
+        ? "email"
+        : authMethod
+      : "account";
+
   const showAuthMethodSelector =
-    allowEmailAuth && (stage === "choose" || stage === "email" || stage === "code");
-  const actionLabel = action === "download" ? t("actions.download") : t("share.openPreview");
+    !requiresPasscode &&
+    allowEmailAuth &&
+    (stage === "choose" || stage === "email" || stage === "code");
+  const actionLabel =
+    action === "download" ? t("actions.download") : t("share.openPreview");
+
+  const activeStepIndex =
+    stage === "download"
+      ? 2
+      : stage === "verified" || stage === "waiting"
+        ? 1
+        : 0;
 
   return (
     <AppDialogShell
@@ -109,8 +164,8 @@ export function ShareAuthDialog({
       className="icedr-external-share-auth-dialog"
       isDismissable={!busy}
       isKeyboardDismissDisabled={busy}
-      open={open}
       onOpenChange={(nextOpen) => !nextOpen && !busy && onClose()}
+      open={open}
       palette={palette}
       size="sm"
     >
@@ -120,251 +175,427 @@ export function ShareAuthDialog({
             {accessItem ? (
               <ItemIcon item={accessItem} palette={palette} size={18} />
             ) : (
-              <LocalIcon name={action === "download" ? "download" : "visible"} size={17} />
+              <LocalIcon
+                name={
+                  requiresPasscode
+                    ? "key"
+                    : action === "download"
+                      ? "download"
+                      : "visible"
+                }
+                size={17}
+              />
             )}
           </AppDialogHeaderBadge>
           <div className="icedr-dialog-heading-copy">
-            <AppDialogTitle id={headingId} className="icedr-truncate">
+            <AppDialogTitle className="icedr-truncate" id={headingId}>
               {accessItem?.name ?? actionLabel}
             </AppDialogTitle>
             <span className="icedr-dialog-subtitle icedr-truncate">
-              {accessItem ? formatFileSize(sumDriveItemSizes([accessItem], sourceItems), locale) : actionLabel}
+              {accessItem
+                ? formatFileSize(sumDriveItemSizes([accessItem], sourceItems), locale)
+                : actionLabel}
             </span>
           </div>
         </div>
-        <ToolButton label={t("app.close")} palette={palette} size="sm" visual="quiet" onClick={onClose}>
+        <ToolButton
+          label={t("app.close")}
+          onClick={onClose}
+          palette={palette}
+          size="sm"
+          visual="quiet"
+        >
           <LocalIcon name="cross" size={16} />
         </ToolButton>
       </AppDialogHeader>
 
       <AppDialogBody>
         <div className="icedr-dialog-stack">
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <span style={{ color: palette.ink, fontWeight: "var(--font-weight-semibold)" }}>{t("share.visitorAccessTitle")}</span>
-                <AuthStatusNotice
+          <nav
+            aria-label={t("share.authProgress")}
+            className="external-share-auth-steps"
+          >
+            <ol className="external-share-auth-step-list">
+              {(
+                [
+                  t("share.authStepVerify"),
+                  t("share.authStepPolicy"),
+                  t("share.authStepReady"),
+                ] as const
+              ).map((stepLabel, idx) => (
+                <li
+                  aria-current={activeStepIndex === idx ? "step" : undefined}
+                  className="external-share-auth-step"
+                  data-state={
+                    idx < activeStepIndex
+                      ? "done"
+                      : idx === activeStepIndex
+                        ? "active"
+                        : "todo"
+                  }
+                  key={stepLabel}
+                >
+                  <span className="external-share-auth-step-index" aria-hidden="true">
+                    {idx < activeStepIndex ? "✓" : idx + 1}
+                  </span>
+                  <span className="icedr-truncate">{stepLabel}</span>
+                </li>
+              ))}
+            </ol>
+          </nav>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <span
+              style={{
+                color: palette.ink,
+                fontWeight: "var(--font-weight-semibold)",
+              }}
+            >
+              {t("share.visitorAccessTitle")}
+            </span>
+            <AuthStatusNotice
+              palette={palette}
+              status={{
+                message: requiresPasscode
+                  ? t("share.passcodeAccessHint")
+                  : allowEmailAuth
+                    ? t("share.visitorAccessHint")
+                    : t("share.accountRequired"),
+                tone: "info",
+              }}
+            />
+          </div>
+
+          {showAuthMethodSelector ? (
+            <SegmentedToolGroup
+              ariaLabel={`${t("share.accountLogin")} / ${t("share.temporaryEmail")}`}
+              className="external-share-auth-methods"
+              onChange={(val) => onMethodChange(val)}
+              options={[
+                {
+                  icon: <LocalIcon name="user_check" size={17} />,
+                  label: t("share.accountLogin"),
+                  value: "account",
+                },
+                {
+                  icon: <LocalIcon name="mail" size={17} />,
+                  label: t("share.temporaryEmail"),
+                  value: "email",
+                },
+              ]}
+              palette={palette}
+              showLabels
+              value={effectiveAuthMethod === "account" ? "account" : "email"}
+            />
+          ) : null}
+
+          {accessExperience.bypassPerksAvailable &&
+          effectiveAuthMethod !== "account" &&
+          stage !== "verified" &&
+          stage !== "waiting" &&
+          stage !== "download" ? (
+            <div className="external-share-perk-hint">
+              <LocalIcon name="shield" size={14} />
+              <span>{t("share.accountBypassPerks")}</span>
+            </div>
+          ) : null}
+
+          {effectiveAuthMethod === "email" && emailStatus ? (
+            <AuthStatusNotice palette={palette} status={emailStatus} />
+          ) : null}
+
+          {effectiveAuthMethod === "passcode" && passcodeStatus ? (
+            <AuthStatusNotice palette={palette} status={passcodeStatus} />
+          ) : null}
+
+          <MotionPresence
+            preset="surface"
+            show={
+              effectiveAuthMethod === "passcode" &&
+              (stage === "passcode" || stage === "choose")
+            }
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canVerifyPasscode) onVerifyPasscode?.();
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              <AuthField label={t("share.passcodePrompt")} palette={palette} required>
+                <div className="external-share-passcode-input-wrap">
+                  <AuthInput
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    enterKeyHint="done"
+                    id={passcodeInputId}
+                    name="share_passcode"
+                    onChange={(event) => onPasscodeChange?.(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                        event.stopPropagation();
+                      }
+                    }}
+                    palette={palette}
+                    placeholder={t("share.passcodePlaceholder")}
+                    required
+                    spellCheck={false}
+                    type={showPasscode ? "text" : "password"}
+                    value={passcode}
+                  />
+                  <button
+                    aria-label={t("auth.showPassword")}
+                    aria-pressed={showPasscode}
+                    className="external-share-passcode-toggle"
+                    onClick={() => setShowPasscode((curr) => !curr)}
+                    type="button"
+                  >
+                    <LocalIcon
+                      name={showPasscode ? "eye_off" : "visible"}
+                      size={16}
+                    />
+                  </button>
+                </div>
+              </AuthField>
+              <AuthPrimaryButton
+                busy={busy}
+                disabled={!canVerifyPasscode}
+                icon="key"
+                palette={palette}
+                type="submit"
+              >
+                {busy ? t("auth.working") : t("share.unlockWithPasscode")}
+              </AuthPrimaryButton>
+            </form>
+          </MotionPresence>
+
+          <MotionPresence
+            preset="surface"
+            show={effectiveAuthMethod === "account" && stage === "choose"}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <AuthStatusNotice
+                palette={palette}
+                status={{
+                  message: accountConfigured
+                    ? t("share.icaConfigured")
+                    : t("share.icaUnavailable"),
+                  tone: accountConfigured ? "success" : "info",
+                }}
+              />
+              <div
+                style={{
+                  display: "grid",
+                  gap: "8px",
+                  gridTemplateColumns: "1fr",
+                }}
+              >
+                <AuthPrimaryButton
+                  busy={busy}
+                  disabled={busy}
+                  icon="key"
+                  onClick={onAccountAuth}
                   palette={palette}
-                  status={{
-                    message: allowEmailAuth ? t("share.visitorAccessHint") : t("share.accountRequired"),
-                    tone: "info",
-                  }}
-                />
+                >
+                  {accountConfigured ? t("share.useIcaIdentity") : t("auth.login")}
+                </AuthPrimaryButton>
               </div>
+            </div>
+          </MotionPresence>
 
-              {showAuthMethodSelector ? (
-                <SegmentedToolGroup
-                  showLabels
-                  className="external-share-auth-methods"
-                  ariaLabel={`${t("share.accountLogin")} / ${t("share.temporaryEmail")}`}
-                  onChange={onMethodChange}
-                  options={[
-                    {
-                      icon: <LocalIcon name="user_check" size={17} />,
-                      label: t("share.accountLogin"),
-                      value: "account",
-                    },
-                    {
-                      icon: <LocalIcon name="mail" size={17} />,
-                      label: t("share.temporaryEmail"),
-                      value: "email",
-                    },
-                  ]}
+          <MotionPresence
+            preset="surface"
+            show={effectiveAuthMethod === "email" && stage === "email"}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canSendCode) onSendCode();
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              <AuthField label={t("share.emailPrompt")} palette={palette} required>
+                <AuthInput
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  autoCorrect="off"
+                  enterKeyHint="next"
+                  name="visitor_email"
+                  onChange={(event) => onEmailChange(event.target.value)}
                   palette={palette}
-                  value={effectiveAuthMethod}
+                  placeholder={t("share.emailPlaceholder")}
+                  spellCheck={false}
+                  type="email"
+                  value={email}
                 />
-              ) : null}
+              </AuthField>
+              <AuthPrimaryButton
+                busy={busy}
+                disabled={!canSendCode}
+                icon="mail"
+                palette={palette}
+                type="submit"
+              >
+                {busy ? t("auth.working") : t("share.sendCode")}
+              </AuthPrimaryButton>
+            </form>
+          </MotionPresence>
 
-              {effectiveAuthMethod === "email" && emailStatus ? (
-                <AuthStatusNotice palette={palette} status={emailStatus} />
-              ) : null}
-
-              <MotionPresence show={effectiveAuthMethod === "account" && stage === "choose"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <AuthStatusNotice
-                    palette={palette}
-                    status={{
-                      message: accountConfigured ? t("share.icaConfigured") : t("share.icaUnavailable"),
-                      tone: accountConfigured ? "success" : "info",
-                    }}
-                  />
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "8px" }}>
-                    <AuthPrimaryButton
-                      icon="key"
-                      palette={palette}
-                      disabled={busy}
-                      busy={busy}
-                      onClick={onAccountAuth}
-                    >
-                      {accountConfigured ? t("share.useIcaIdentity") : t("auth.login")}
-                    </AuthPrimaryButton>
-                  </div>
-                </div>
-              </MotionPresence>
-
-              <MotionPresence show={effectiveAuthMethod === "email" && stage === "email"} preset="surface">
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (canSendCode) onSendCode();
+          <MotionPresence
+            preset="surface"
+            show={effectiveAuthMethod === "email" && stage === "code"}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canVerifyCode) onVerifyCode();
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+            >
+              <AuthField label={t("share.codePrompt")} palette={palette} required>
+                <AuthCodeInput
+                  ariaLabel={t("share.codePrompt")}
+                  busy={busy || verifyCooldownSeconds > 0}
+                  code={code}
+                  codeLength={6}
+                  digitsOnly
+                  invalid={emailStatus?.tone === "error"}
+                  onChange={onCodeChange}
+                  onComplete={(value) => {
+                    if (!busy && verifyCooldownSeconds <= 0) onVerifyCode(value);
                   }}
-                  style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+                  palette={palette}
+                />
+              </AuthField>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  justifyContent: "flex-end",
+                }}
+              >
+                <ToolButton
+                  disabled={busy}
+                  label={t("auth.changeResetEmail")}
+                  onClick={onChangeEmail}
+                  palette={palette}
+                  showLabel
+                  size="sm"
+                  type="button"
+                  visual="surface"
                 >
-                  <AuthField label={t("share.emailPrompt")} palette={palette} required>
-                    <AuthInput
-                      autoCapitalize="none"
-                      autoComplete="email"
-                      autoCorrect="off"
-                      palette={palette}
-                      placeholder={t("share.emailPlaceholder")}
-                      spellCheck={false}
-                      type="email"
-                      value={email}
-                      onChange={(event) => onEmailChange(event.target.value)}
-                    />
-                  </AuthField>
-                  <AuthPrimaryButton
-                    icon="mail"
-                    palette={palette}
-                    disabled={!canSendCode}
-                    busy={busy}
-                    type="submit"
-                  >
-                    {busy ? t("auth.working") : t("share.sendCode")}
-                  </AuthPrimaryButton>
-                </form>
-              </MotionPresence>
-
-              <MotionPresence show={effectiveAuthMethod === "email" && stage === "code"} preset="surface">
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (canVerifyCode) onVerifyCode();
-                  }}
-                  style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+                  <LocalIcon name="arrow_left" size={15} />
+                </ToolButton>
+                <ToolButton
+                  disabled={busy || sendCooldownSeconds > 0}
+                  label={t("auth.resendCode")}
+                  onClick={onResendCode}
+                  palette={palette}
+                  showLabel
+                  size="sm"
+                  type="button"
+                  visual="surface"
                 >
-                  <AuthField label={t("share.codePrompt")} palette={palette} required>
-                    <AuthCodeInput
-                      ariaLabel={t("share.codePrompt")}
-                      busy={busy || verifyCooldownSeconds > 0}
-                      code={code}
-                      codeLength={6}
-                      digitsOnly
-                      invalid={emailStatus?.tone === "error"}
-                      palette={palette}
-                      onChange={onCodeChange}
-                      onComplete={(value) => { if (!busy && verifyCooldownSeconds <= 0) onVerifyCode(value); }}
-                    />
-                  </AuthField>
-                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "8px" }}>
-                    <ToolButton showLabel
-                      label={t("auth.changeResetEmail")}
-                      palette={palette}
-                      disabled={busy}
-                      onClick={onChangeEmail}
-                      size="sm"
-                      type="button"
-                      visual="surface"
-                    >
-                      <LocalIcon name="arrow_left" size={15} />
-                    </ToolButton>
-                    <ToolButton showLabel
-                      label={t("auth.resendCode")}
-                      palette={palette}
-                      disabled={busy || sendCooldownSeconds > 0}
-                      onClick={onResendCode}
-                      size="sm"
-                      type="button"
-                      visual="surface"
-                    >
-                      <LocalIcon name="send" size={15} />
-                    </ToolButton>
-                  </div>
-                  <AuthPrimaryButton
-                    icon="key"
-                    palette={palette}
-                    disabled={!canVerifyCode}
-                    busy={busy}
-                    type="submit"
-                  >
-                    {busy ? t("auth.working") : t("share.verifyCode")}
-                  </AuthPrimaryButton>
-                </form>
-              </MotionPresence>
+                  <LocalIcon name="send" size={15} />
+                </ToolButton>
+              </div>
+              <AuthPrimaryButton
+                busy={busy}
+                disabled={!canVerifyCode}
+                icon="key"
+                palette={palette}
+                type="submit"
+              >
+                {busy ? t("auth.working") : t("share.verifyCode")}
+              </AuthPrimaryButton>
+            </form>
+          </MotionPresence>
 
-              <MotionPresence show={stage === "verified"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <AuthStatusNotice
-                    palette={palette}
-                    status={{
-                      message: t("share.verificationSucceeded", {
-                        identity: experience.label,
+          <MotionPresence preset="surface" show={stage === "verified"}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <AuthStatusNotice
+                palette={palette}
+                status={{
+                  message: t("share.verificationSucceeded", {
+                    identity: experience.label,
+                  }),
+                  tone: "success",
+                }}
+              />
+              <span
+                style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}
+              >
+                {experience.waitSeconds > 0
+                  ? t("share.nextWait", {
+                      seconds: experience.waitSeconds,
+                    })
+                  : t("share.ready")}
+              </span>
+              <span
+                style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}
+              >
+                {t("share.speedValue", {
+                  speed: experience.speedLabel,
+                })}{" "}
+                / {experience.sessionLabel}
+              </span>
+              <AuthPrimaryButton
+                icon="download"
+                onClick={onContinue}
+                palette={palette}
+              >
+                {t("share.continue")}
+              </AuthPrimaryButton>
+            </div>
+          </MotionPresence>
+
+          <MotionPresence preset="surface" show={stage === "waiting"}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <AuthStatusNotice
+                live="off"
+                palette={palette}
+                role="timer"
+                status={{
+                  message: t("share.preparing", {
+                    seconds: remaining,
+                  }),
+                  tone: "info",
+                }}
+              />
+              {remaining === 10 || remaining === 5 || remaining === 1 ? (
+                <span aria-live="polite" className="icedr-sr-only" role="status">
+                  {t("share.preparing", { seconds: remaining })}
+                </span>
+              ) : null}
+            </div>
+          </MotionPresence>
+
+          <MotionPresence preset="surface" show={stage === "download"}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <AuthStatusNotice
+                palette={palette}
+                status={{
+                  message: !experience.hasSpeedLimit
+                    ? t("share.ready")
+                    : t("share.speedValue", {
+                        speed: experience.speedLabel,
                       }),
-                      tone: "success",
-                    }}
-                  />
-                  <span style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}>
-                    {experience.waitSeconds > 0
-                      ? t("share.nextWait", {
-                          seconds: experience.waitSeconds,
-                        })
-                      : t("share.ready")}
-                  </span>
-                  <span style={{ color: palette.subtle, fontSize: "var(--text-ui-xs)" }}>
-                    {t("share.speedValue", {
-                      speed: experience.speedLabel,
-                    })}{" "}
-                    / {experience.sessionLabel}
-                  </span>
-                  <AuthPrimaryButton icon="download" palette={palette} onClick={onContinue}>
-                    {t("share.continue")}
-                  </AuthPrimaryButton>
-                </div>
-              </MotionPresence>
-
-              <MotionPresence show={stage === "waiting"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                  <AuthStatusNotice
-                    live="off"
-                    palette={palette}
-                    role="timer"
-                    status={{
-                      message: t("share.preparing", {
-                        seconds: remaining,
-                      }),
-                      tone: "info",
-                    }}
-                  />
-                  {remaining === 10 || remaining === 5 || remaining === 1 ? (
-                    <span className="icedr-sr-only" aria-live="polite" role="status">
-                      {t("share.preparing", { seconds: remaining })}
-                    </span>
-                  ) : null}
-                </div>
-              </MotionPresence>
-
-              <MotionPresence show={stage === "download"} preset="surface">
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <AuthStatusNotice
-                    palette={palette}
-                    status={{
-                      message: !experience.hasSpeedLimit
-                        ? t("share.ready")
-                        : t("share.speedValue", {
-                            speed: experience.speedLabel,
-                          }),
-                      tone: "success",
-                    }}
-                  />
-                  <AuthPrimaryButton
-                    busy={busy}
-                    disabled={busy}
-                    icon={action === "download" ? "download" : "visible"}
-                    palette={palette}
-                    onClick={onComplete}
-                  >
-                    {actionLabel}
-                  </AuthPrimaryButton>
-                </div>
-              </MotionPresence>
+                  tone: "success",
+                }}
+              />
+              <AuthPrimaryButton
+                busy={busy}
+                disabled={busy}
+                icon={action === "download" ? "download" : "visible"}
+                onClick={onComplete}
+                palette={palette}
+              >
+                {actionLabel}
+              </AuthPrimaryButton>
+            </div>
+          </MotionPresence>
         </div>
       </AppDialogBody>
     </AppDialogShell>

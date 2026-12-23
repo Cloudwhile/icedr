@@ -517,6 +517,35 @@
   width: 100%;
 }
 
+.drive-share-passcode-row {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.drive-share-created-passcode {
+  align-items: center;
+  background: var(--share-dialog-surface);
+  border: 1px solid var(--share-dialog-border);
+  border-radius: var(--radius-md);
+  color: var(--share-dialog-text);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-ui-xs);
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 12px;
+  width: 100%;
+}
+
+.drive-share-created-passcode code {
+  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: var(--text-ui-sm);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.06em;
+}
+
 .drive-share-dialog-footer {
   align-items: center;
   background: var(--ui-surface-subtle);

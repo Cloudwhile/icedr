@@ -634,6 +634,197 @@
   overflow-wrap: break-word;
 }
 
+.external-share-access-copy {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.external-share-verified-pill {
+  align-items: center;
+  background: color-mix(in srgb, var(--ui-success, #16a34a) 12%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--ui-success, #16a34a) 28%, var(--ui-border-default));
+  border-radius: var(--radius-full);
+  color: var(--ui-success-text, #16a34a);
+  display: inline-flex;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  gap: 5px;
+  padding: 2px 10px;
+}
+
+.external-share-browser-filterbar {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 24px;
+}
+
+.external-share-search-field {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-tertiary);
+  display: flex;
+  flex: 1 1 220px;
+  gap: 8px;
+  max-width: 360px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.external-share-search-field:focus-within {
+  border-color: var(--external-share-focus);
+  outline: 2px solid var(--external-share-focus);
+  outline-offset: 1px;
+}
+
+.external-share-search-input {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: var(--ui-text-primary);
+  flex: 1 1 auto;
+  font: inherit;
+  font-size: var(--text-ui-xs);
+  min-width: 0;
+  outline: none;
+}
+
+.external-share-sort-field {
+  align-items: center;
+  color: var(--ui-text-tertiary);
+  display: inline-flex;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  gap: 8px;
+}
+
+.external-share-sort-select {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: var(--text-ui-xs);
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.external-share-auth-steps {
+  margin-bottom: 2px;
+}
+
+.external-share-auth-step-list {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.external-share-auth-step {
+  align-items: center;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-tertiary);
+  display: flex;
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  gap: 6px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.external-share-auth-step[data-state="active"] {
+  background: var(--ui-selection);
+  border-color: color-mix(in srgb, var(--ui-accent) 36%, var(--ui-border-default));
+  color: var(--ui-accent-text);
+}
+
+.external-share-auth-step[data-state="done"] {
+  color: var(--ui-success-text, var(--ui-text-secondary));
+}
+
+.external-share-auth-step-index {
+  align-items: center;
+  background: var(--ui-surface);
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  height: 18px;
+  justify-content: center;
+  width: 18px;
+}
+
+.external-share-perk-hint {
+  align-items: center;
+  background: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 18%, var(--ui-border-default));
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-secondary);
+  display: flex;
+  font-size: var(--text-ui-xs);
+  gap: 8px;
+  line-height: 1.45;
+  padding: 8px 10px;
+}
+
+.external-share-perk-hint svg {
+  color: var(--ui-accent);
+  flex: 0 0 auto;
+}
+
+.external-share-passcode-input-wrap {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  position: relative;
+  width: 100%;
+}
+
+.external-share-passcode-input-wrap input {
+  flex: 1 1 auto;
+  padding-inline-end: 42px;
+}
+
+.external-share-passcode-toggle {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--ui-text-tertiary);
+  cursor: pointer;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  inset-inline-end: 6px;
+  position: absolute;
+  width: 32px;
+}
+
+.external-share-passcode-toggle:hover {
+  color: var(--ui-text-primary);
+}
+
+.external-share-passcode-toggle:focus-visible {
+  outline: 2px solid var(--external-share-focus);
+  outline-offset: 1px;
+}
+
 @keyframes external-share-panel-in {
   from {
     opacity: 0;

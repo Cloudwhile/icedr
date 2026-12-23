@@ -33,7 +33,7 @@
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .share-details-summary {
@@ -92,8 +92,172 @@
 }
 
 .share-details-members {
-  min-height: 0;
-  overflow-y: auto;
+  flex: 0 0 auto;
+}
+
+.share-analytics-section {
+  border-bottom: 1px solid var(--ui-border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.share-analytics-header {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.share-analytics-title {
+  align-items: center;
+  color: var(--ui-text-primary);
+  display: inline-flex;
+  font-size: var(--text-ui-xs);
+  font-weight: var(--font-weight-semibold);
+  gap: 6px;
+}
+
+.share-analytics-funnel {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 8px 10px;
+}
+
+.share-analytics-funnel-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.share-analytics-funnel-step span,
+.share-analytics-subhead {
+  color: var(--ui-text-tertiary);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.share-analytics-funnel-step strong {
+  color: var(--ui-text-primary);
+  font-size: var(--text-ui-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-bold);
+}
+
+.share-analytics-quotas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.share-analytics-quota-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.share-analytics-quota-head {
+  color: var(--ui-text-secondary);
+  display: flex;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  justify-content: space-between;
+}
+
+.share-analytics-quota-track {
+  background: var(--ui-surface-subtle);
+  border-radius: var(--radius-full);
+  height: 6px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.share-analytics-quota-fill {
+  background: var(--ui-accent);
+  border-radius: var(--radius-full);
+  display: block;
+  height: 100%;
+}
+
+.share-analytics-quota-fill[data-high="true"] {
+  background: var(--ui-danger);
+}
+
+.share-analytics-identities,
+.share-analytics-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.share-analytics-identity-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.share-analytics-identity-chips span {
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--radius-full);
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+}
+
+.share-analytics-bars {
+  align-items: flex-end;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  height: 54px;
+  padding-top: 4px;
+}
+
+.share-analytics-bar-col {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.share-analytics-bar-fill {
+  background: var(--ui-border-default);
+  border-radius: 2px 2px 0 0;
+  display: block;
+  min-height: 3px;
+  width: 100%;
+}
+
+.share-analytics-bar-fill[data-active="true"] {
+  background: var(--ui-accent);
+}
+
+.share-analytics-bar-date {
+  color: var(--ui-text-tertiary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-analytics-security {
+  align-items: center;
+  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 26%, var(--ui-border-default));
+  border-radius: var(--radius-sm);
+  color: var(--ui-warning-text, var(--ui-text-primary));
+  display: flex;
+  font-size: 11px;
+  gap: 6px;
+  padding: 6px 8px;
 }
 
 .share-details-member {

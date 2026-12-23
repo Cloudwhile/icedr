@@ -115,8 +115,25 @@ function DriveShareDialogContent({
   const [folderVisibility, setFolderVisibility] =
     useState<FolderShareVisibility>("entire-folder");
   const [remark, setRemark] = useState("");
+  const [passcodeEnabled, setPasscodeEnabled] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState("");
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-  const policy = useMemo(() => policyFromWorkspaceSettings(workspaceSettings), [workspaceSettings]);
+  const basePolicy = useMemo(() => policyFromWorkspaceSettings(workspaceSettings), [workspaceSettings]);
+  const trimmedPasscode = passcodeEnabled ? passcodeInput.trim() : "";
+  const passcodeInvalid =
+    passcodeEnabled &&
+    (trimmedPasscode.length < 4 || trimmedPasscode.length > 64);
+  const policy = useMemo(
+    () =>
+      trimmedPasscode
+        ? {
+            ...basePolicy,
+            passcode: trimmedPasscode,
+            requirePasscode: true,
+          }
+        : basePolicy,
+    [basePolicy, trimmedPasscode],
+  );
   const maxExpiresDays = workspaceSettings?.maxExpiresDays ?? 30;
   const allowPermanent = Boolean(workspaceSettings?.allowPermanent);
   const isPermanent = allowPermanent && permanent;
@@ -170,6 +187,7 @@ function DriveShareDialogContent({
       || !collection.isValid
       || !collection.selection
       || expiryValidation.value === null
+      || passcodeInvalid
     ) return;
     setCreating(true);
     setCreateFeedback(null);
@@ -244,7 +262,20 @@ function DriveShareDialogContent({
       </header>
 
       {created ? (
-        <ShareCreatedPanel shareUrl={shareUrl} />
+        <ShareCreatedPanel
+          onCopyBundle={
+            trimmedPasscode
+              ? () =>
+                  void copyShareLink(
+                    `${shareUrl}\n${t("share.createdPasscodeLabel")}: ${trimmedPasscode}`,
+                    t,
+                    setCreateFeedback,
+                  )
+              : undefined
+          }
+          passcode={trimmedPasscode || null}
+          shareUrl={shareUrl}
+        />
       ) : (
         <div className="drive-share-dialog-body">
           <ShareTargetSummary
@@ -268,13 +299,30 @@ function DriveShareDialogContent({
             expiryError={expiryError}
             expiryErrorId={shareExpiryErrorId}
             maxDays={maxExpiresDays}
+            onGeneratePasscode={() => {
+              setPasscodeEnabled(true);
+              setPasscodeInput(generateReadablePasscode(6));
+            }}
             onToggleDownload={() => setAllowDownload((value) => !value)}
+            onTogglePasscode={() => {
+              setPasscodeEnabled((curr) => {
+                const next = !curr;
+                if (next && !passcodeInput.trim()) {
+                  setPasscodeInput(generateReadablePasscode(6));
+                }
+                return next;
+              });
+            }}
             onTogglePermanent={() => setPermanent((value) => !value)}
             onTogglePreview={() => setAllowPreview((value) => !value)}
             palette={palette}
+            passcode={passcodeInput}
+            passcodeEnabled={passcodeEnabled}
+            passcodeInvalid={passcodeInvalid}
             permanent={isPermanent}
             remark={remark}
             setExpiryDays={setExpiryDaysInput}
+            setPasscode={setPasscodeInput}
             setRemark={setRemark}
           />
           {collection.folderRoot ? (
@@ -354,7 +402,7 @@ function DriveShareDialogContent({
               visual="surface"
             />
             <ActionButton
-              disabled={creating || !collection.isValid || expiryValidation.value === null}
+              disabled={creating || !collection.isValid || expiryValidation.value === null || passcodeInvalid}
               icon={creating ? <LoadingSpinner palette={palette} size={14} /> : <LocalIcon name="link" size={17} />}
               onClick={createShare}
               palette={palette}
@@ -410,13 +458,19 @@ function ShareOptions({
   expiryError,
   expiryErrorId,
   maxDays,
+  onGeneratePasscode,
   onToggleDownload,
+  onTogglePasscode,
   onTogglePermanent,
   onTogglePreview,
   palette,
+  passcode,
+  passcodeEnabled,
+  passcodeInvalid,
   permanent,
   remark,
   setExpiryDays,
+  setPasscode,
   setRemark,
 }: {
   allowDownload: boolean;
@@ -426,13 +480,19 @@ function ShareOptions({
   expiryError: string | null;
   expiryErrorId: string;
   maxDays: number;
+  onGeneratePasscode: () => void;
   onToggleDownload: () => void;
+  onTogglePasscode: () => void;
   onTogglePermanent: () => void;
   onTogglePreview: () => void;
   palette: Palette;
+  passcode: string;
+  passcodeEnabled: boolean;
+  passcodeInvalid: boolean;
   permanent: boolean;
   remark: string;
   setExpiryDays: (value: string) => void;
+  setPasscode: (value: string) => void;
   setRemark: (value: string) => void;
 }) {
   const t = useTranslations();
@@ -518,6 +578,56 @@ function ShareOptions({
             value={remark}
           />
         </label>
+
+        <div className="drive-share-field">
+          <div className="drive-share-field-head">
+            <label htmlFor={`${expiryErrorId}-passcode`}>
+              {t("share.passcodeProtection")}
+            </label>
+            <button
+              {...buttonTypeAttr}
+              aria-pressed={passcodeEnabled}
+              className="drive-share-permanent-chip"
+              data-checked={passcodeEnabled ? "true" : undefined}
+              onClick={onTogglePasscode}
+            >
+              <LocalIcon name="key" size={14} />
+              <span>{t("share.authScheme.passcode")}</span>
+            </button>
+          </div>
+          {passcodeEnabled ? (
+            <>
+              <div className="drive-share-passcode-row">
+                <input
+                  aria-invalid={passcodeInvalid}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  className="drive-share-note-input"
+                  id={`${expiryErrorId}-passcode`}
+                  maxLength={64}
+                  onChange={(event) => setPasscode(event.target.value)}
+                  placeholder={t("share.passcodePlaceholder")}
+                  spellCheck={false}
+                  type="text"
+                  value={passcode}
+                />
+                <button
+                  {...buttonTypeAttr}
+                  className="drive-share-permanent-chip"
+                  onClick={onGeneratePasscode}
+                >
+                  <LocalIcon name="refresh" size={13} />
+                  <span>{t("share.generatePasscode")}</span>
+                </button>
+              </div>
+              {passcodeInvalid ? (
+                <span className="drive-share-field-note" data-risk="true" role="alert">
+                  {t("share.passcodeLengthError")}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       </div>
     </section>
   );
@@ -566,8 +676,12 @@ function ShareCollectionList({
 }
 
 function ShareCreatedPanel({
+  onCopyBundle,
+  passcode,
   shareUrl,
 }: {
+  onCopyBundle?: () => void;
+  passcode?: string | null;
   shareUrl: string;
 }) {
   const t = useTranslations();
@@ -583,8 +697,38 @@ function ShareCreatedPanel({
       <div className="drive-share-link-field">
         <span className="icedr-truncate">{shareUrl}</span>
       </div>
+      {passcode ? (
+        <div className="drive-share-created-passcode">
+          <span>
+            {t("share.createdPasscodeLabel")}: <code>{passcode}</code>
+          </span>
+          {onCopyBundle ? (
+            <button
+              {...buttonTypeAttr}
+              className="drive-share-permanent-chip"
+              onClick={onCopyBundle}
+            >
+              <LocalIcon name="copy" size={13} />
+              <span>{t("share.copyLinkWithPasscode")}</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function generateReadablePasscode(length = 6): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
 function ShareOptionToggle({
