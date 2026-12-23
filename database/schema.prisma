@@ -443,6 +443,7 @@ model PreviewArtifact {
 
   @@index([sourceObjectKey], map: "preview_artifacts_source_object_key_idx")
   @@index([previewObjectKey], map: "preview_artifacts_preview_object_key_idx")
+  @@index([expiresAt], map: "preview_artifacts_expires_at_idx")
   @@map("preview_artifacts")
 }
 
