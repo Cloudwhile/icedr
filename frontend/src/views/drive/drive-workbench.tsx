@@ -379,19 +379,12 @@ export function DriveWorkbench({
           ]);
         }
       }
+      if (targetItem.parentId) {
+        setCurrentFolderId(targetItem.parentId);
+      }
       setDetailsOpen(false);
       setFocusedItemId(null);
       setSelected([targetItem.id]);
-
-      if (!canOpenFilePreview(targetItem)) {
-        showAppToast({
-          dedupeKey: `preview-no-artifact-${targetItem.id}`,
-          title: t("preview.noArtifact"),
-          tone: "info",
-        });
-        router.replace("/");
-        return;
-      }
 
       setPreviewState({
         itemId: targetItem.id,
@@ -1014,15 +1007,14 @@ export function DriveWorkbench({
   };
   const openPreview = (id: string) => {
     const item = findDriveItem(id, allKnownItems);
-    if (!item || item.archivedAt) return;
+    if (!item || item.archivedAt || getItemKind(item) === "folder") return;
     setSelected([item.id]);
     setFocusedItemId(null);
     if (!canOpenFilePreview(item)) {
       setOpenWithDialogItem(null);
-      showAppToast({
-        dedupeKey: `preview-no-artifact-${item.id}`,
-        title: t("preview.noArtifact"),
-        tone: "info",
+      setPreviewState({
+        itemId: item.id,
+        openWith: getDefaultFileOpenWith(item),
       });
       return;
     }
@@ -1327,7 +1319,11 @@ export function DriveWorkbench({
       void refreshShares();
     }} open={shareOpen} palette={palette} policyLoadError={shareSettingsError} rootTitle={currentSpaceRootLabel} selectedItems={selectedItems} sourceItems={allKnownItems} themeMode={themeMode} workspaceId={workspaceId ?? undefined} workspaceSettings={shareSettings} />
       <DriveFilePreviewDialog
-        adjacentItems={filteredFiles.filter(canOpenFilePreview)}
+        adjacentItems={filteredFiles.filter(
+          (candidate) => getItemKind(candidate) !== "folder" && !candidate.archivedAt,
+        )}
+        canEditContent={drivePermissions.canEditContent}
+        canRestoreVersion={drivePermissions.canEditContent}
         onNavigate={(item) => { setSelected([item.id]); setPreviewState({ itemId: item.id, openWith: getPreviewOpenWith(item) }); }}
         item={previewItem}
         itemId={previewState?.itemId ?? null}

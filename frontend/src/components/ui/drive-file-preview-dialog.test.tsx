@@ -306,4 +306,232 @@ describe("DriveFilePreviewDialog", () => {
     expect(container.querySelector("textarea.icedr-preview-editor-textarea")).toBeInTheDocument();
     expect(container.querySelector(".icedr-preview-markdown")).not.toBeInTheDocument();
   });
+
+  it("supports image clockwise rotation and 1:1 actual-pixel zoom for large images", async () => {
+    createFilePreviewIntentMock.mockResolvedValue(makeCompletedIntent("image"));
+
+    const { container } = render(
+      <DriveFilePreviewDialog
+        item={imageItem}
+        locale="en_US"
+        onClose={vi.fn()}
+        open
+        openWith="image"
+        palette={palettes.light}
+        workspaceId="ws-1"
+      />,
+    );
+
+    const img = await waitFor(() => {
+      const node = container.querySelector("img.icedr-preview-media-object");
+      expect(node).toBeInTheDocument();
+      return node as HTMLImageElement;
+    });
+
+    Object.defineProperty(img, "naturalWidth", { configurable: true, value: 2160 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, value: 1280 });
+    fireEvent.load(img);
+
+    const actualSizeBtn = await screen.findByRole("button", { name: "preview.actualSize" });
+    expect(actualSizeBtn).toHaveTextContent("1:1");
+    fireEvent.click(actualSizeBtn);
+    expect(screen.getByText("200%")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "preview.rotateRight" }));
+    expect(img.style.transform).toContain("rotate(90deg)");
+  });
+
+  it("enforces RBAC read-only text preview and hides version restore actions for viewers", async () => {
+    createFilePreviewIntentMock.mockResolvedValue({
+      ...makeCompletedIntent("markdown"),
+      capability: {
+        downloadOnly: false,
+        maxPreviewBytes: null,
+        reason: "previewable" as const,
+        renderMode: "text" as const,
+        sanitized: false,
+        supported: true,
+      },
+    });
+    fetchFileNodeContentMock.mockResolvedValue({
+      content: "const mode = 'viewer-only';\n",
+      etag: "etag-1",
+    });
+
+    const codeItem: DriveItem = {
+      ...imageItem,
+      id: "code-1",
+      kind: "doc",
+      mimeType: "text/javascript",
+      name: "worker.js",
+    };
+
+    const { container } = render(
+      <DriveFilePreviewDialog
+        canEditContent={false}
+        canRestoreVersion={false}
+        item={codeItem}
+        locale="en_US"
+        onClose={vi.fn()}
+        open
+        palette={palettes.light}
+        workspaceId="ws-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector("pre.icedr-preview-readonly-code")).toHaveTextContent(
+        "const mode = 'viewer-only';",
+      );
+    });
+    expect(screen.getByText("preview.readOnlyBadge")).toBeInTheDocument();
+    expect(
+      container.querySelector("textarea.icedr-preview-editor-textarea"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "preview.save" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "app.details" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "files.versions" }));
+    await waitFor(() => {
+      expect(fetchFileVersionsMock).toHaveBeenCalledWith("code-1");
+    });
+    expect(screen.queryByRole("button", { name: "actions.restore" })).not.toBeInTheDocument();
+  });
+
+  it("renders RFC 4180 CSV data as a structured table and toggles to source view", async () => {
+    createFilePreviewIntentMock.mockResolvedValue({
+      ...makeCompletedIntent("markdown"),
+      capability: {
+        downloadOnly: false,
+        maxPreviewBytes: null,
+        reason: "previewable" as const,
+        renderMode: "text" as const,
+        sanitized: false,
+        supported: true,
+      },
+    });
+    fetchFileNodeContentMock.mockResolvedValue({
+      content: 'Region,Revenue,Notes\nAPAC,1280.5,"Quoted, comma"\nEMEA,940,"Line 1"\n',
+      etag: "etag-csv",
+    });
+
+    const csvItem: DriveItem = {
+      ...imageItem,
+      id: "csv-1",
+      kind: "sheet",
+      mimeType: "text/csv",
+      name: "quarterly.csv",
+    };
+
+    const { container } = render(
+      <DriveFilePreviewDialog
+        item={csvItem}
+        locale="en_US"
+        onClose={vi.fn()}
+        open
+        palette={palettes.light}
+        workspaceId="ws-1"
+      />,
+    );
+
+    const table = await waitFor(() => {
+      const node = container.querySelector("table.icedr-preview-csv-table");
+      expect(node).toBeInTheDocument();
+      return node as HTMLTableElement;
+    });
+    expect(table).toHaveTextContent("Region");
+    expect(table).toHaveTextContent("Quoted, comma");
+    expect(container.querySelector("td.icedr-preview-csv-num")).toHaveTextContent("1280.5");
+
+    fireEvent.click(screen.getByRole("button", { name: "preview.mode.source" }));
+    expect(container.querySelector("textarea.icedr-preview-editor-textarea")).toBeInTheDocument();
+  });
+
+  it("loads 256 KiB headOnly read-only preview for oversized >1 MiB text logs and renders in-dialog fallback for archives", async () => {
+    fetchFileNodeContentMock.mockResolvedValue({
+      content: "2026-12-24T00:00:00Z INFO boot sequence complete\n",
+      etag: "etag-head",
+      previewBytes: 262_144,
+      totalBytes: 4 * 1024 * 1024,
+      truncated: true,
+    });
+
+    const hugeLogItem: DriveItem = {
+      ...imageItem,
+      id: "log-1",
+      kind: "doc",
+      mimeType: "text/plain",
+      name: "production.log",
+      previewCapability: {
+        downloadOnly: true,
+        maxPreviewBytes: 1024 * 1024,
+        reason: "too-large",
+        renderMode: "download-only",
+        sanitized: false,
+        supported: false,
+      },
+      sizeBytes: 4 * 1024 * 1024,
+    };
+
+    const { container, rerender } = render(
+      <DriveFilePreviewDialog
+        item={hugeLogItem}
+        locale="en_US"
+        onClose={vi.fn()}
+        open
+        palette={palettes.light}
+        workspaceId="ws-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(fetchFileNodeContentMock).toHaveBeenCalledWith(
+        "log-1",
+        expect.objectContaining({ headOnly: true }),
+      );
+    });
+    expect(createFilePreviewIntentMock).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(container.querySelector(".icedr-preview-truncated-banner")).toBeInTheDocument();
+      expect(container.querySelector("pre.icedr-preview-readonly-code")).toHaveTextContent(
+        "boot sequence complete",
+      );
+    });
+
+    const archiveItem: DriveItem = {
+      ...imageItem,
+      id: "zip-1",
+      kind: "archive",
+      mimeType: "application/zip",
+      name: "bundle.zip",
+      previewCapability: {
+        downloadOnly: true,
+        maxPreviewBytes: null,
+        reason: "archive",
+        renderMode: "download-only",
+        sanitized: false,
+        supported: false,
+      },
+      sizeBytes: 8 * 1024 * 1024,
+    };
+
+    rerender(
+      <DriveFilePreviewDialog
+        item={archiveItem}
+        locale="en_US"
+        onClose={vi.fn()}
+        open
+        palette={palettes.light}
+        workspaceId="ws-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector(".icedr-preview-status-pane")).toBeInTheDocument();
+    });
+    expect(screen.getByText("preview.reason.archive")).toBeInTheDocument();
+    expect(
+      container.querySelector(".icedr-preview-status-actions button"),
+    ).toBeInTheDocument();
+  });
 });

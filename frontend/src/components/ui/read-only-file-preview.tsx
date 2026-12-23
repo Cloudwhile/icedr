@@ -2,7 +2,9 @@
 
 import { marked } from "marked";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getPreviewRenderMode } from "@/features/file/open-with";
+import { LoadingSpinner } from "@/components/common/ui/loading-state";
+import { copyTextToClipboard } from "@/features/file/actions";
+import { getPreviewRenderMode, isCsvTableFile } from "@/features/file/open-with";
 import { sanitizePreviewHtml } from "@/features/file/preview-sanitize";
 import {
   formatDriveItemModified,
@@ -13,7 +15,9 @@ import {
   type Locale,
   type Palette,
 } from "@/features/file/model";
+import { showAppToast } from "@/components/ui/app-toast-store";
 import { ItemIcon, LocalIcon } from "@/components/ui/app-icon";
+import { PreviewCsvTable } from "@/components/ui/preview-csv-table";
 import { ToolButton } from "@/components/ui/tool-button";
 import { useTimeZone } from "@/i18n/react";
 
@@ -89,14 +93,56 @@ export function ReadOnlyFilePreview({
   const [mediaLoadErrorUrl, setMediaLoadErrorUrl] = useState<string | null>(
     null,
   );
+  const [zoomedItemId, setZoomedItemId] = useState<string | null>(null);
+  const [csvModeState, setCsvModeState] = useState<{
+    itemId: string | null;
+    mode: "table" | "source";
+  }>({ itemId: null, mode: "table" });
+  const imageZoomed = Boolean(item?.id && zoomedItemId === item.id);
+  const csvMode =
+    csvModeState.itemId === (item?.id ?? null) ? csvModeState.mode : "table";
+  const mediaResumeRef = useRef<{
+    attempts: number;
+    currentTime: number;
+    hadMetadata: boolean;
+    itemId: string | null;
+    playing: boolean;
+  }>({ attempts: 0, currentTime: 0, hadMetadata: false, itemId: null, playing: false });
   const mediaFailed = Boolean(activeUrl && mediaLoadErrorUrl === activeUrl);
   const error = (state.itemId === item?.id && state.error) || mediaFailed;
+  const isCsv = Boolean(item && isCsvTableFile(item));
   const markdownHtml = useMemo(() => {
     if (renderMode !== "markdown") return "";
     return sanitizePreviewHtml(
       marked.parse(activeContent || "", { async: false }) as string,
     );
   }, [activeContent, renderMode]);
+
+  useEffect(() => {
+    mediaResumeRef.current = {
+      attempts: 0,
+      currentTime: 0,
+      hadMetadata: false,
+      itemId: item?.id ?? null,
+      playing: false,
+    };
+  }, [item?.id]);
+
+  const handleMediaRuntimeError = useCallback(
+    (failedUrl: string) => {
+      if (
+        mediaResumeRef.current.hadMetadata &&
+        mediaResumeRef.current.attempts < 3 &&
+        loadSourceUrl
+      ) {
+        mediaResumeRef.current.attempts += 1;
+        setRetryRevision((revision) => revision + 1);
+        return;
+      }
+      setMediaLoadErrorUrl(failedUrl);
+    },
+    [loadSourceUrl],
+  );
 
   const handleRetry = useCallback(() => {
     setMediaLoadErrorUrl(null);
@@ -294,7 +340,8 @@ export function ReadOnlyFilePreview({
     return (
       <PreviewFallback
         item={item}
-        message={statusLabel}
+        loading
+        message={t("app.loading")}
         palette={palette}
         title={t(`preview.kindTitle.${kind}`)}
       />
@@ -303,13 +350,26 @@ export function ReadOnlyFilePreview({
 
   if (renderMode === "image" && activeUrl) {
     return (
-      <div className="icedr-readonly-preview-frame">
+      <div
+        className="icedr-readonly-preview-frame"
+        data-zoomed={imageZoomed ? "true" : undefined}
+      >
         <img
           alt={item.name}
           className="icedr-readonly-preview-image"
           decoding="async"
+          onClick={() =>
+            setZoomedItemId((current) =>
+              current === item.id ? null : item.id,
+            )
+          }
           onError={() => setMediaLoadErrorUrl(activeUrl)}
           src={activeUrl}
+          style={
+            imageZoomed
+              ? { cursor: "zoom-out", maxHeight: "none", maxWidth: "none", width: "180%" }
+              : { cursor: "zoom-in" }
+          }
         />
       </div>
     );
@@ -321,11 +381,34 @@ export function ReadOnlyFilePreview({
         <video
           className="icedr-readonly-preview-image"
           controls
-          onError={() => setMediaLoadErrorUrl(activeUrl)}
+          height={720}
+          onError={() => handleMediaRuntimeError(activeUrl)}
+          onLoadedMetadata={(event) => {
+            const el = event.currentTarget;
+            if (mediaResumeRef.current.currentTime > 0) {
+              try {
+                el.currentTime = mediaResumeRef.current.currentTime;
+                if (mediaResumeRef.current.playing) void el.play().catch(() => undefined);
+              } catch {
+                // Ignore seek bounds errors.
+              }
+            }
+            mediaResumeRef.current.hadMetadata = true;
+          }}
+          onPause={() => {
+            mediaResumeRef.current.playing = false;
+          }}
+          onPlay={() => {
+            mediaResumeRef.current.playing = true;
+          }}
+          onTimeUpdate={(event) => {
+            mediaResumeRef.current.currentTime = event.currentTarget.currentTime;
+          }}
           playsInline
           preload="metadata"
           src={activeUrl}
           title={item.name}
+          width={1280}
         />
       </div>
     );
@@ -342,7 +425,28 @@ export function ReadOnlyFilePreview({
           <audio
             className="icedr-preview-audio-player"
             controls
-            onError={() => setMediaLoadErrorUrl(activeUrl)}
+            onError={() => handleMediaRuntimeError(activeUrl)}
+            onLoadedMetadata={(event) => {
+              const el = event.currentTarget;
+              if (mediaResumeRef.current.currentTime > 0) {
+                try {
+                  el.currentTime = mediaResumeRef.current.currentTime;
+                  if (mediaResumeRef.current.playing) void el.play().catch(() => undefined);
+                } catch {
+                  // Ignore seek bounds errors.
+                }
+              }
+              mediaResumeRef.current.hadMetadata = true;
+            }}
+            onPause={() => {
+              mediaResumeRef.current.playing = false;
+            }}
+            onPlay={() => {
+              mediaResumeRef.current.playing = true;
+            }}
+            onTimeUpdate={(event) => {
+              mediaResumeRef.current.currentTime = event.currentTarget.currentTime;
+            }}
             preload="metadata"
             src={activeUrl}
           />
@@ -384,10 +488,77 @@ export function ReadOnlyFilePreview({
       );
     }
 
+    if (isCsv) {
+      return (
+        <div className="icedr-readonly-preview-text-shell">
+          <div className="icedr-readonly-preview-text-toolbar">
+            <div className="icedr-segmented-tool-group icedr-preview-mode-switch" role="group" aria-label={t("preview.openWith")}>
+              {(["table", "source"] as const).map((mode) => (
+                <button
+                  aria-pressed={csvMode === mode}
+                  className="icedr-btn icedr-segmented-tool icedr-preview-mode-btn"
+                  data-selected={csvMode === mode ? "true" : undefined}
+                  key={mode}
+                  onClick={() => setCsvModeState({ itemId: item.id, mode })}
+                  type="button"
+                >
+                  {t(`preview.mode.${mode}`)}
+                </button>
+              ))}
+            </div>
+            <ToolButton
+              label={t("preview.copyContent")}
+              onClick={() => {
+                void copyTextToClipboard(activeContent)
+                  .then(() => showAppToast({ title: t("app.copied"), tone: "success" }))
+                  .catch(() => showAppToast({ title: t("app.copyFailed"), tone: "error" }));
+              }}
+              palette={palette}
+              size="sm"
+              visual="surface"
+            >
+              <LocalIcon name="copy" size={15} />
+            </ToolButton>
+          </div>
+          {csvMode === "table" ? (
+            <PreviewCsvTable
+              content={activeContent}
+              emptyLabel={t("preview.csvEmpty")}
+              fileName={item.name}
+              summaryFormatter={(rows, cols) => t("preview.csvRowSummary", { cols, rows })}
+              truncatedFormatter={(limit, total) => t("preview.csvTruncatedRows", { limit, total })}
+            />
+          ) : (
+            <pre className="icedr-readonly-preview-text">
+              <code>{activeContent}</code>
+            </pre>
+          )}
+        </div>
+      );
+    }
+
     return (
-      <pre className="icedr-readonly-preview-text">
-        <code>{activeContent}</code>
-      </pre>
+      <div className="icedr-readonly-preview-text-shell">
+        <div className="icedr-readonly-preview-text-toolbar">
+          <span className="icedr-preview-read-only-pill">{t("preview.readOnlyBadge")}</span>
+          <ToolButton
+            label={t("preview.copyContent")}
+            onClick={() => {
+              void copyTextToClipboard(activeContent)
+                .then(() => showAppToast({ title: t("app.copied"), tone: "success" }))
+                .catch(() => showAppToast({ title: t("app.copyFailed"), tone: "error" }));
+            }}
+            palette={palette}
+            size="sm"
+            visual="surface"
+          >
+            <LocalIcon name="copy" size={15} />
+          </ToolButton>
+        </div>
+        <pre className="icedr-readonly-preview-text">
+          <code>{activeContent}</code>
+        </pre>
+      </div>
     );
   }
 
@@ -493,18 +664,20 @@ function PreviewMetadataFallback({
 function PreviewFallback({
   icon,
   item,
+  loading = false,
   message,
   palette,
   title,
 }: {
   icon?: "visible";
   item?: DriveItem;
+  loading?: boolean;
   message: string;
   palette: Palette;
   title: string;
 }) {
   return (
-    <div className="icedr-readonly-preview-empty">
+    <div className="icedr-readonly-preview-empty" role={loading ? "status" : undefined}>
       <span
         aria-hidden="true"
         style={{
@@ -518,7 +691,9 @@ function PreviewFallback({
           width: 48,
         }}
       >
-        {item ? (
+        {loading ? (
+          <LoadingSpinner palette={palette} size={24} />
+        ) : item ? (
           <ItemIcon item={item} palette={palette} size={24} />
         ) : (
           <LocalIcon
@@ -571,7 +746,17 @@ function getPreviewFallbackHint(
   if (failed) {
     return t("preview.contentLoadFailed");
   }
-  if (item.previewCapability?.downloadOnly || getItemKind(item) === "archive") {
+  const reason = item.previewCapability?.reason;
+  if (reason === "archive" || getItemKind(item) === "archive") {
+    return t("preview.reason.archive");
+  }
+  if (reason === "html-disabled") {
+    return t("preview.reason.htmlDisabled");
+  }
+  if (reason === "too-large") {
+    return t("preview.reason.tooLargeGeneric");
+  }
+  if (item.previewCapability?.downloadOnly) {
     return t("preview.downloadOnlyHint");
   }
   return t("preview.unsupportedHint");

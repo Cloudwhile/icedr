@@ -22,6 +22,7 @@ type PreviewLifecycleBoundaryProps = {
   loading: boolean;
   onDownload?: () => void;
   onRetry?: () => void;
+  optimisticReady?: boolean;
   palette: Palette;
 };
 
@@ -32,16 +33,18 @@ export function PreviewLifecycleBoundary({
   loading,
   onDownload,
   onRetry,
+  optimisticReady = false,
   palette,
 }: PreviewLifecycleBoundaryProps) {
   const t = useTranslations();
   const status = intent ? resolveTaskLifecycleStatus(intent) : null;
-  const previewReady = status === "completed" && intent?.capability.supported !== false;
-
-  if (previewReady) return children;
-
   const failed = status === "failed" || status === "expired";
   const unsupported = intent?.capability.supported === false;
+  const previewReady =
+    (status === "completed" && !unsupported) ||
+    (optimisticReady && !error && !failed && !unsupported);
+
+  if (previewReady) return children;
   const title = error
     ? t("preview.loadFailedTitle")
     : intent

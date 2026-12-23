@@ -43,7 +43,8 @@ export function usePreviewTextEditor(
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    void fetchFileNodeContent(itemId)
+    const controller = new AbortController();
+    void fetchFileNodeContent(itemId, { signal: controller.signal })
       .then(({ content, etag }) => {
         if (active) {
           setState((current) => {
@@ -54,17 +55,24 @@ export function usePreviewTextEditor(
           });
         }
       })
-      .catch(() => {
-        if (active) {
-          setState((current) => {
-            if (current.itemId === itemId && current.content !== current.saved) {
-              return current;
-            }
-            return { conflict: false, content: "", etag: undefined, failed: true, itemId, saved: "" };
-          });
+      .catch((error) => {
+        if (
+          !active ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
         }
+        setState((current) => {
+          if (current.itemId === itemId && current.content !== current.saved) {
+            return current;
+          }
+          return { conflict: false, content: "", etag: undefined, failed: true, itemId, saved: "" };
+        });
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [enabled, externalRevision, itemId]);
 
   useEffect(() => {

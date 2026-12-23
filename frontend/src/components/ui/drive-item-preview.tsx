@@ -14,20 +14,66 @@ export type DriveItemPreviewProps = {
   iconSize?: number;
   item: DriveItem;
   palette: Palette;
+  variant?: "card" | "row";
 };
 
 const maxConcurrentThumbnailRequests = 6;
+const maxCachedThumbnailUrls = 240;
+const cachedThumbnailTtlMs = 90 * 60 * 1000;
 const maxImageThumbnailBytes = 20 * 1024 * 1024;
 const maxVideoThumbnailBytes = 50 * 1024 * 1024;
 let activeThumbnailRequests = 0;
-const pendingThumbnailQueue: Array<() => void> = [];
+const pendingThumbnailQueue: Array<{ cancel: () => boolean; run: () => void }> = [];
+const thumbnailUrlCache = new Map<string, { expiresAt: number; url: string }>();
+
+function readCachedThumbnailUrl(itemKey: string): string | null {
+  const hit = thumbnailUrlCache.get(itemKey);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    thumbnailUrlCache.delete(itemKey);
+    return null;
+  }
+  // Refresh LRU order
+  thumbnailUrlCache.delete(itemKey);
+  thumbnailUrlCache.set(itemKey, hit);
+  return hit.url;
+}
+
+function writeCachedThumbnailUrl(itemKey: string, url: string) {
+  thumbnailUrlCache.delete(itemKey);
+  thumbnailUrlCache.set(itemKey, {
+    expiresAt: Date.now() + cachedThumbnailTtlMs,
+    url,
+  });
+  while (thumbnailUrlCache.size > maxCachedThumbnailUrls) {
+    const oldestKey = thumbnailUrlCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    thumbnailUrlCache.delete(oldestKey);
+  }
+}
+
+export function clearDriveItemPreviewCache() {
+  thumbnailUrlCache.clear();
+}
+
+function pumpThumbnailQueue() {
+  while (
+    activeThumbnailRequests < maxConcurrentThumbnailRequests &&
+    pendingThumbnailQueue.length > 0
+  ) {
+    const next = pendingThumbnailQueue.shift();
+    if (!next) break;
+    if (next.cancel()) continue;
+    next.run();
+  }
+}
 
 function scheduleThumbnailRequest<T>(
   task: () => Promise<T>,
   isCancelled: () => boolean,
 ): Promise<T | null> {
   return new Promise((resolve, reject) => {
-    const start = () => {
+    const run = () => {
       if (isCancelled()) {
         resolve(null);
         return;
@@ -37,17 +83,28 @@ function scheduleThumbnailRequest<T>(
         .then(resolve, reject)
         .finally(() => {
           activeThumbnailRequests = Math.max(0, activeThumbnailRequests - 1);
-          const next = pendingThumbnailQueue.shift();
-          if (next) next();
+          pumpThumbnailQueue();
         });
     };
 
     if (activeThumbnailRequests < maxConcurrentThumbnailRequests) {
-      start();
+      run();
     } else {
-      pendingThumbnailQueue.push(start);
+      pendingThumbnailQueue.push({
+        cancel: () => {
+          if (!isCancelled()) return false;
+          resolve(null);
+          return true;
+        },
+        run,
+      });
     }
   });
+}
+
+function withVideoFirstFrameAnchor(url: string) {
+  if (url.includes("#")) return url;
+  return `${url}#t=0.1`;
 }
 
 export function DriveItemPreview({
@@ -55,25 +112,34 @@ export function DriveItemPreview({
   iconSize = 36,
   item,
   palette,
+  variant = "card",
 }: DriveItemPreviewProps) {
   const previewableImage = isImagePreviewFile(item);
   const previewableVideo = isVideoPreviewFile(item);
   const kind = getItemKind(item);
   const extension = getItemExtension(item);
-  const [sourceUrl, setSourceUrl] = useState<{ itemKey: string; url: string | null } | null>(null);
-  const [previewRef, shouldLoadPreview] = useInViewOnce<HTMLDivElement>();
-  const itemRef = useRef(item);
   const itemKey = `${item.id}:${item.workspaceId ?? ""}:${item.modifiedAt ?? ""}:${item.sizeBytes ?? ""}:${item.archivedAt ?? ""}`;
   const isArchived = Boolean(item.archivedAt);
   const exceedsThumbnailLimit =
     typeof item.sizeBytes === "number" &&
     item.sizeBytes > (previewableVideo ? maxVideoThumbnailBytes : maxImageThumbnailBytes);
   const canLoadMediaThumbnail =
+    variant === "card" &&
     (previewableImage || previewableVideo) &&
     item.hasContent !== false &&
     item.previewCapability?.supported !== false &&
     !isArchived &&
     !exceedsThumbnailLimit;
+  const [retryOnErrorKey, setRetryOnErrorKey] = useState<string | null>(null);
+  const cachedUrl =
+    canLoadMediaThumbnail && retryOnErrorKey !== itemKey
+      ? readCachedThumbnailUrl(itemKey)
+      : null;
+  const [sourceUrl, setSourceUrl] = useState<{ itemKey: string; url: string | null } | null>(
+    () => (cachedUrl ? { itemKey, url: cachedUrl } : null),
+  );
+  const [previewRef, shouldLoadPreview] = useInViewOnce<HTMLDivElement>();
+  const itemRef = useRef(item);
 
   useEffect(() => {
     itemRef.current = item;
@@ -81,6 +147,10 @@ export function DriveItemPreview({
 
   useEffect(() => {
     if (!shouldLoadPreview || !canLoadMediaThumbnail) {
+      return;
+    }
+    const cached = retryOnErrorKey === itemKey ? null : readCachedThumbnailUrl(itemKey);
+    if (cached) {
       return;
     }
 
@@ -95,7 +165,10 @@ export function DriveItemPreview({
       () => cancelled,
     )
       .then((url) => {
-        if (!cancelled) setSourceUrl({ itemKey, url });
+        if (!cancelled) {
+          if (url) writeCachedThumbnailUrl(itemKey, url);
+          setSourceUrl({ itemKey, url });
+        }
       })
       .catch(() => {
         if (!cancelled) setSourceUrl({ itemKey, url: null });
@@ -104,12 +177,30 @@ export function DriveItemPreview({
     return () => {
       cancelled = true;
       controller.abort();
+      for (let index = pendingThumbnailQueue.length - 1; index >= 0; index -= 1) {
+        if (pendingThumbnailQueue[index]?.cancel()) {
+          pendingThumbnailQueue.splice(index, 1);
+        }
+      }
     };
-  }, [canLoadMediaThumbnail, itemKey, shouldLoadPreview]);
+  }, [canLoadMediaThumbnail, itemKey, retryOnErrorKey, shouldLoadPreview]);
 
-  const activeUrl =
-    canLoadMediaThumbnail && sourceUrl?.itemKey === itemKey ? sourceUrl.url : null;
-  const hasMedia = Boolean(activeUrl && (previewableImage || previewableVideo));
+  const resolvedUrl =
+    canLoadMediaThumbnail
+      ? sourceUrl?.itemKey === itemKey
+        ? sourceUrl.url
+        : cachedUrl
+      : null;
+  const hasMedia = Boolean(resolvedUrl && (previewableImage || previewableVideo));
+  const handleMediaError = () => {
+    const wasCached = thumbnailUrlCache.delete(itemKey);
+    if (wasCached && retryOnErrorKey !== itemKey) {
+      setSourceUrl(null);
+      setRetryOnErrorKey(itemKey);
+      return;
+    }
+    setSourceUrl({ itemKey, url: null });
+  };
 
   return (
     <div
@@ -119,25 +210,28 @@ export function DriveItemPreview({
       data-kind={kind}
       data-extension={extension || undefined}
     >
-      {previewableImage && activeUrl ? (
+      {previewableImage && resolvedUrl ? (
         <img
           alt=""
           className="drive-item-preview-media"
           decoding="async"
           loading="lazy"
-          onError={() => setSourceUrl({ itemKey, url: null })}
-          src={activeUrl}
+          onError={handleMediaError}
+          src={resolvedUrl}
         />
       ) : null}
-      {previewableVideo && activeUrl ? (
+      {previewableVideo && resolvedUrl ? (
         <video
+          {...({ loading: "lazy" } as Record<string, string>)}
           aria-label={item.name}
           className="drive-item-preview-media"
+          height={180}
           muted
-          onError={() => setSourceUrl({ itemKey, url: null })}
+          onError={handleMediaError}
           playsInline
           preload="metadata"
-          src={activeUrl}
+          src={withVideoFirstFrameAnchor(resolvedUrl)}
+          width={320}
         />
       ) : null}
       {!hasMedia ? (

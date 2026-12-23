@@ -29,6 +29,7 @@ export type PreviewMediaMetadata = {
 };
 
 type DrivePreviewMetadataPanelProps = {
+  canRestoreVersion?: boolean;
   closeable?: boolean;
   item: DriveItem;
   locale: Locale;
@@ -41,6 +42,7 @@ type DrivePreviewMetadataPanelProps = {
 };
 
 export function DrivePreviewMetadataPanel({
+  canRestoreVersion = true,
   closeable = true,
   item,
   locale,
@@ -248,18 +250,20 @@ export function DrivePreviewMetadataPanel({
                     <ToolButton label={t("actions.download")} palette={palette} size="sm" onClick={() => downloadVersion(version)}>
                       <LocalIcon name="download" size={15} />
                     </ToolButton>
-                    <ToolButton
-                      showLabel
-                      disabled={Boolean(restoringVersionId)}
-                      isPending={restoringVersionId === version.id}
-                      label={t("actions.restore")}
-                      palette={palette}
-                      size="sm"
-                      visual="surface"
-                      onClick={() => setPendingRestoreVersion(version)}
-                    >
-                      <LocalIcon name="restore" size={15} />
-                    </ToolButton>
+                    {canRestoreVersion ? (
+                      <ToolButton
+                        showLabel
+                        disabled={Boolean(restoringVersionId)}
+                        isPending={restoringVersionId === version.id}
+                        label={t("actions.restore")}
+                        palette={palette}
+                        size="sm"
+                        visual="surface"
+                        onClick={() => setPendingRestoreVersion(version)}
+                      >
+                        <LocalIcon name="restore" size={15} />
+                      </ToolButton>
+                    ) : null}
                   </div>
                 </div>
               ))}
@@ -303,6 +307,8 @@ function getPreviewTags(
   if (openWith === "audio") tags.add(t("preview.audio"));
   if (openWith === "image") tags.add(t("files.kind.image"));
   if (openWith === "office") tags.add(t("files.kind.doc"));
+  if (openWith === "markdown") tags.add(t("preview.markdown"));
+  if (openWith === "text") tags.add(t("preview.plainText"));
   if (item.starred) tags.add(t("nav.starred"));
   return Array.from(tags).slice(0, 4);
 }

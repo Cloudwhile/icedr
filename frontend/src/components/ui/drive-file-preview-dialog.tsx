@@ -1,9 +1,7 @@
 "use client";
 
-import { marked } from "marked";
 import {
   useCallback,
-  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -11,9 +9,15 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import { registerNavigationBlocker } from "@/compat/navigation";
 import { LoadingSpinner } from "@/components/common/ui/loading-state";
+import {
+  CodeTextEditor,
+  type TextEditorViewMode,
+} from "@/components/editor/code-text-editor";
+import { WordDocumentEditor } from "@/components/editor/word-document-editor";
 import { DrivePreviewMetadataPanel, type PreviewMediaMetadata } from "./drive-preview-metadata-panel";
 import { AppDialogShell } from "./app-dialog-shell";
 import { PreviewLifecycleBoundary } from "./preview-lifecycle-boundary";
@@ -24,6 +28,7 @@ import { ItemIcon, LocalIcon } from "./app-icon";
 import { ToolButton } from "./tool-button";
 import { useTimeZone, useTranslations } from "@/i18n/react";
 import {
+  formatDriveItemModified,
   formatFileSize,
   getItemExtension,
   getItemKind,
@@ -36,10 +41,12 @@ import {
   canOpenFilePreview,
   getDefaultFileOpenWith,
   isAudioPreviewFile,
+  isCsvTableFile,
   isFileOpenWithAvailable,
   isImagePreviewFile,
   isMarkdownFile,
   isOfficePreviewFile,
+  isOversizedTextPreviewFile,
   isTextEditableFile,
   isVideoPreviewFile,
   type FileOpenWithApp,
@@ -61,41 +68,44 @@ import {
   getPreviewStatusMessageKey,
   getPreviewTitleMessageKey,
 } from "@/features/file/preview-status";
-import { fetchFileNode } from "@/lib/drive-api";
+import { fetchFileNode, fetchFileNodeContent } from "@/lib/drive-api";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { usePreviewTextEditor, type PreviewEditStatus } from "./use-preview-text-editor";
 
 const mediaDetailsPreferenceKey = "icedr.preview.mediaDetailsOpen";
 const desktopDetailsBreakpointPx = 1180;
 const compactEditorBreakpointPx = 720;
+const maxAdjacentPreloadBytes = 10 * 1024 * 1024;
 const zoomSteps = [25, 50, 75, 100, 125, 150, 200, 250, 300] as const;
 
-type MarkdownViewMode = "split" | "preview" | "source";
-
 export type DriveFilePreviewDialogProps = {
+  adjacentItems?: DriveItem[];
+  canEditContent?: boolean;
+  canRestoreVersion?: boolean;
   item?: DriveItem | null;
   itemId?: string | null;
   locale: Locale;
   onClose: () => void;
-  onSaved?: () => void;
-  adjacentItems?: DriveItem[];
   onNavigate?: (item: DriveItem) => void;
-  openWith?: FileOpenWithApp | null;
+  onSaved?: () => void;
   open: boolean;
+  openWith?: FileOpenWithApp | null;
   palette: Palette;
   workspaceId?: string | null;
 };
 
 export function DriveFilePreviewDialog({
+  adjacentItems = [],
+  canEditContent = true,
+  canRestoreVersion,
   item,
   itemId,
   locale,
   onClose,
-  onSaved,
-  adjacentItems = [],
   onNavigate,
-  openWith,
+  onSaved,
   open,
+  openWith,
   palette,
   workspaceId,
 }: DriveFilePreviewDialogProps) {
@@ -128,14 +138,19 @@ export function DriveFilePreviewDialog({
   const [resolvedItem, setResolvedItem] = useState<{ itemId: string; item: DriveItem | null; revision: number } | null>(null);
   const [mediaDetailsOpen, setMediaDetailsOpen] = useState(() => readMediaDetailsPreference());
   const [documentDetailsOpen, setDocumentDetailsOpen] = useState(() => isWideDesktopViewport());
+  const [textDetailsOpen, setTextDetailsOpen] = useState(false);
   const activeItem = item ?? (resolvedItem?.itemId === targetItemId ? resolvedItem.item : null);
   const itemResolved = Boolean(item) || (Boolean(targetItemId) && resolvedItem?.itemId === targetItemId);
-  const previewAvailable = activeItem ? canOpenFilePreview(activeItem) : true;
+  const standardPreviewAvailable = activeItem ? canOpenFilePreview(activeItem) : false;
+  const oversizedTextAvailable = activeItem ? isOversizedTextPreviewFile(activeItem) : false;
+  const effectiveCanRestoreVersion = canRestoreVersion ?? canEditContent;
   const effectiveWorkspaceId = workspaceId ?? activeItem?.workspaceId ?? undefined;
   const effectiveOpenWith = activeItem ? resolveFileOpenWith(activeItem, openWith ?? null) : null;
   const workspacePreview = isWorkspacePreview(activeItem, effectiveOpenWith);
-  const isTextEditable = Boolean(activeItem && isTextEditableFile(activeItem));
-  const previewItemId = open && activeItem && previewAvailable ? activeItem.id : null;
+  const isTextEditable = Boolean(
+    activeItem && canEditContent && isTextEditableFile(activeItem),
+  );
+  const previewItemId = open && activeItem && standardPreviewAvailable ? activeItem.id : null;
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -212,14 +227,41 @@ export function DriveFilePreviewDialog({
   }, [contentRevision, item, open, targetItemId]);
 
   useEffect(() => {
-    if (!open || !activeItem || previewAvailable) return;
-    showAppToast({
-      dedupeKey: `preview-no-artifact-${activeItem.id}`,
-      title: t("preview.noArtifact"),
-      tone: "info",
-    });
-    onClose();
-  }, [activeItem, onClose, open, previewAvailable, t]);
+    if (!open || !activeItem || !isImagePreviewFile(activeItem)) return;
+    const candidates = [nextItem, previousItem].filter(
+      (candidate): candidate is DriveItem =>
+        Boolean(
+          candidate &&
+            isImagePreviewFile(candidate) &&
+            canOpenFilePreview(candidate) &&
+            (typeof candidate.sizeBytes !== "number" ||
+              candidate.sizeBytes <= maxAdjacentPreloadBytes),
+        ),
+    );
+    if (candidates.length === 0) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      for (const candidate of candidates) {
+        void createWorkspaceDriveItemSourceUrl(
+          candidate,
+          candidate.workspaceId ?? effectiveWorkspaceId,
+          { signal: controller.signal },
+        )
+          .then((url) => {
+            if (controller.signal.aborted || !url || typeof Image === "undefined") return;
+            const preloadImg = new Image();
+            preloadImg.decoding = "async";
+            (preloadImg as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "low";
+            preloadImg.src = url;
+          })
+          .catch(() => undefined);
+      }
+    }, 260);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeItem, effectiveWorkspaceId, nextItem, open, previousItem]);
 
   const updateMediaDetailsOpen = (nextOpen: boolean) => {
     setMediaDetailsOpen(nextOpen);
@@ -233,6 +275,15 @@ export function DriveFilePreviewDialog({
 
   const previewIntent = previewLifecycle.intent;
   const sizeLabel = activeItem ? formatFileSize(sumDriveItemSizes([activeItem], [activeItem]), locale) : "--";
+  const positionSuffix =
+    adjacentItems.length > 1 && currentIndex >= 0
+      ? ` · ${currentIndex + 1} / ${adjacentItems.length}`
+      : "";
+  const headerSubtitle = activeItem
+    ? `${sizeLabel}${positionSuffix}`
+    : itemResolved
+      ? t("preview.missingHint")
+      : t("app.loading");
   const downloadActiveItem = useCallback(() => {
     if (!activeItem) return;
     const pending = prepareDownload({
@@ -251,8 +302,6 @@ export function DriveFilePreviewDialog({
       .then(() => showAppToast({ title: t("app.copied"), tone: "success" }))
       .catch(() => showAppToast({ title: t("app.copyFailed"), tone: "error" }));
   };
-
-  if (activeItem && !previewAvailable) return null;
 
   const secondaryHeaderVisual = workspacePreview ? "surface" : "quiet";
 
@@ -327,7 +376,7 @@ export function DriveFilePreviewDialog({
                   {activeItem?.name ?? t(itemResolved ? "preview.missing" : "preview.title")}
                 </h2>
                 <span className="icedr-truncate">
-                  {activeItem ? sizeLabel : itemResolved ? t("preview.missingHint") : t("app.loading")}
+                  {headerSubtitle}
                 </span>
               </div>
             </div>
@@ -385,16 +434,47 @@ export function DriveFilePreviewDialog({
           <div className={cn("icedr-file-preview-body", workspacePreview && "icedr-file-preview-body-media")}>
             <div className="icedr-file-preview-stage">
               {activeItem ? (
-                <PreviewLifecycleBoundary
-                  error={previewLifecycle.error}
-                  intent={previewIntent}
-                  loading={previewLifecycle.loading}
-                  onDownload={downloadActiveItem}
-                  onRetry={previewLifecycle.retry}
-                  palette={palette}
-                >
+                standardPreviewAvailable ? (
+                  <PreviewLifecycleBoundary
+                    error={previewLifecycle.error}
+                    intent={previewIntent}
+                    loading={previewLifecycle.loading}
+                    onDownload={downloadActiveItem}
+                    onRetry={previewLifecycle.retry}
+                    optimisticReady={Boolean(activeItem.previewCapability?.supported)}
+                    palette={palette}
+                  >
+                    <DriveFilePreviewContent
+                      key={activeItem.id}
+                      canEditContent={canEditContent}
+                      canRestoreVersion={effectiveCanRestoreVersion}
+                      contentRevision={contentRevision}
+                      documentDetailsOpen={documentDetailsOpen}
+                      item={activeItem}
+                      locale={locale}
+                      mediaDetailsOpen={mediaDetailsOpen}
+                      onDocumentDetailsChange={setDocumentDetailsOpen}
+                      onDownload={downloadActiveItem}
+                      onEditStatusChange={setEditStatus}
+                      onMediaDetailsClose={() => updateMediaDetailsOpen(false)}
+                      onMediaDetailsOpen={() => updateMediaDetailsOpen(true)}
+                      onSaved={onSaved}
+                      onTextDetailsChange={setTextDetailsOpen}
+                      onVersionRestored={handleContentMutated}
+                      openWith={openWith ?? null}
+                      oversizedTextHead={false}
+                      palette={palette}
+                      previewIntent={previewIntent}
+                      textDetailsOpen={textDetailsOpen}
+                      timeZone={timeZone}
+                      workspaceId={effectiveWorkspaceId ?? null}
+                    />
+                  </PreviewLifecycleBoundary>
+                ) : (
                   <DriveFilePreviewContent
                     key={activeItem.id}
+                    canEditContent={false}
+                    canRestoreVersion={effectiveCanRestoreVersion}
                     contentRevision={contentRevision}
                     documentDetailsOpen={documentDetailsOpen}
                     item={activeItem}
@@ -406,14 +486,17 @@ export function DriveFilePreviewDialog({
                     onMediaDetailsClose={() => updateMediaDetailsOpen(false)}
                     onMediaDetailsOpen={() => updateMediaDetailsOpen(true)}
                     onSaved={onSaved}
+                    onTextDetailsChange={setTextDetailsOpen}
                     onVersionRestored={handleContentMutated}
                     openWith={openWith ?? null}
+                    oversizedTextHead={oversizedTextAvailable}
                     palette={palette}
-                    previewIntent={previewIntent}
+                    previewIntent={null}
+                    textDetailsOpen={textDetailsOpen}
                     timeZone={timeZone}
                     workspaceId={effectiveWorkspaceId ?? null}
                   />
-                </PreviewLifecycleBoundary>
+                )
               ) : itemResolved ? (
                 <PreviewStatusPane
                   icon="info"
@@ -483,7 +566,82 @@ function resolveFileOpenWith(item: DriveItem, requestedOpenWith: FileOpenWithApp
   return getDefaultFileOpenWith(item);
 }
 
+function usePreviewReadOnlyText(
+  itemId: string,
+  enabled: boolean,
+  headOnly: boolean,
+  externalRevision = 0,
+) {
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [state, setState] = useState<{
+    content: string;
+    failed: boolean;
+    itemKey: string;
+    previewBytes: number | null;
+    totalBytes: number | null;
+    truncated: boolean;
+  }>({
+    content: "",
+    failed: false,
+    itemKey: "",
+    previewBytes: null,
+    totalBytes: null,
+    truncated: false,
+  });
+
+  const targetKey = `${itemId}:${headOnly ? "head" : "full"}:${externalRevision}:${reloadNonce}`;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    let active = true;
+    void fetchFileNodeContent(itemId, {
+      headOnly,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (!active) return;
+        setState({
+          content: result.content,
+          failed: false,
+          itemKey: targetKey,
+          previewBytes: result.previewBytes ?? null,
+          totalBytes: result.totalBytes ?? null,
+          truncated: Boolean(result.truncated),
+        });
+      })
+      .catch((error) => {
+        if (!active || isAbortError(error)) return;
+        setState({
+          content: "",
+          failed: true,
+          itemKey: targetKey,
+          previewBytes: null,
+          totalBytes: null,
+          truncated: false,
+        });
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [enabled, headOnly, itemId, targetKey]);
+
+  const loaded = state.itemKey === targetKey;
+  return {
+    content: loaded ? state.content : "",
+    failed: loaded && state.failed,
+    loading: enabled && !loaded,
+    previewBytes: loaded ? state.previewBytes : null,
+    reload: () => setReloadNonce((n) => n + 1),
+    totalBytes: loaded ? state.totalBytes : null,
+    truncated: loaded && state.truncated,
+  };
+}
+
 function DriveFilePreviewContent({
+  canEditContent,
+  canRestoreVersion,
   contentRevision,
   documentDetailsOpen,
   item,
@@ -495,13 +653,18 @@ function DriveFilePreviewContent({
   onMediaDetailsClose,
   onMediaDetailsOpen,
   onSaved,
+  onTextDetailsChange,
   onVersionRestored,
   openWith: requestedOpenWith,
+  oversizedTextHead,
   palette,
   previewIntent,
+  textDetailsOpen,
   timeZone,
   workspaceId,
 }: {
+  canEditContent: boolean;
+  canRestoreVersion: boolean;
   contentRevision: number;
   documentDetailsOpen: boolean;
   item: DriveItem;
@@ -513,10 +676,13 @@ function DriveFilePreviewContent({
   onMediaDetailsClose: () => void;
   onMediaDetailsOpen: () => void;
   onSaved?: () => void;
+  onTextDetailsChange: (open: boolean) => void;
   onVersionRestored?: () => void;
   openWith: FileOpenWithApp | null;
+  oversizedTextHead: boolean;
   palette: Palette;
   previewIntent: PreviewIntentResponse | null;
+  textDetailsOpen: boolean;
   timeZone?: string;
   workspaceId: string | null;
 }) {
@@ -561,18 +727,38 @@ function DriveFilePreviewContent({
     openWith: "",
   });
 
-  const canEditText = isTextEditableFile(previewItem);
+  const canReadText = isTextEditableFile(previewItem) || oversizedTextHead;
+  const canEditText = isTextEditableFile(previewItem) && canEditContent && !oversizedTextHead;
+  const readOnlyTextMode = canReadText && !canEditText;
   const canPreviewDocument = isOfficePreviewFile(previewItem);
   const isPdfDocument = previewCapability?.renderMode === "pdf" || (!previewCapability && extension === "pdf");
   const isDocxDocument = previewCapability?.renderMode === "docx" || (!previewCapability && extension === "docx");
-  const hasMarkdownSupport = isMarkdownFile(previewItem);
-  const initialMarkdownMode: MarkdownViewMode =
-    openWith === "text" ? "source" : isCompactEditorViewport() ? "preview" : "split";
+  const hasMarkdownSupport =
+    isMarkdownFile(previewItem) ||
+    (oversizedTextHead && ["md", "markdown", "mkd"].includes(extension));
+  const hasCsvTableSupport = isCsvTableFile(previewItem);
+  const initialEditorMode: TextEditorViewMode = hasCsvTableSupport
+    ? openWith === "text" && !readOnlyTextMode
+      ? "table"
+      : "table"
+    : hasMarkdownSupport
+      ? openWith === "text"
+        ? "source"
+        : isCompactEditorViewport() || readOnlyTextMode
+          ? "preview"
+          : "split"
+      : "source";
   const editor = usePreviewTextEditor(
     previewItem.id,
     canEditText,
     onEditStatusChange,
     onSaved,
+    contentRevision,
+  );
+  const readOnlyText = usePreviewReadOnlyText(
+    previewItem.id,
+    readOnlyTextMode,
+    oversizedTextHead,
     contentRevision,
   );
 
@@ -592,7 +778,7 @@ function DriveFilePreviewContent({
   const mediaUrl = mediaMatches ? mediaState.url : null;
   const mediaError = mediaMatches && mediaState.error;
 
-  const mediaMetadata =
+  const mediaMetadata: PreviewMediaMetadata =
     mediaMetadataState.itemId === previewItem.id && mediaMetadataState.openWith === openWith
       ? mediaMetadataState
       : {};
@@ -736,12 +922,32 @@ function DriveFilePreviewContent({
   }, [documentState.url]);
 
   const showMetadata =
-    !canEditText && (openWith === "image" || openWith === "video" || openWith === "audio");
-  const isOfficeWorkspace = !canEditText && canPreviewDocument && openWith === "office";
-  const showWorkspaceChrome = showMetadata || isOfficeWorkspace;
-  const workspaceMode = showMetadata ? "media" : canEditText ? "text" : canPreviewDocument ? "document" : "status";
-  const detailsOpen = showMetadata ? mediaDetailsOpen : isOfficeWorkspace ? documentDetailsOpen : false;
-  const showZoomControls = openWith === "image" || (isOfficeWorkspace && isDocxDocument);
+    !canReadText &&
+    canOpenFilePreview(previewItem) &&
+    (openWith === "image" || openWith === "video" || openWith === "audio");
+  const isOfficeWorkspace = !canReadText && canPreviewDocument && openWith === "office";
+  const isUnsupportedStatus = !canReadText && !showMetadata && !isOfficeWorkspace;
+  const showWorkspaceChrome = showMetadata || isOfficeWorkspace || isUnsupportedStatus;
+  const workspaceMode = showMetadata
+    ? "media"
+    : canReadText
+      ? "text"
+      : canPreviewDocument
+        ? "document"
+        : "status";
+  const detailsOpen = showMetadata
+    ? mediaDetailsOpen
+    : isOfficeWorkspace || isUnsupportedStatus
+      ? documentDetailsOpen
+      : textDetailsOpen;
+  const showZoomControls =
+    (openWith === "image" && isImagePreviewFile(previewItem)) ||
+    (isOfficeWorkspace && isDocxDocument);
+  const isImageZoomSurface = openWith === "image" && isImagePreviewFile(previewItem);
+  const imageFitScale = useMemo(() => {
+    if (!isImageZoomSurface || !mediaMetadata.width || !mediaMetadata.height) return null;
+    return { height: mediaMetadata.height, width: mediaMetadata.width };
+  }, [isImageZoomSurface, mediaMetadata.height, mediaMetadata.width]);
 
   const renderPreviewNode = (zoomContext?: ZoomRenderContext) => {
     if (openWith === "image" && isImagePreviewFile(previewItem)) {
@@ -770,6 +976,7 @@ function DriveFilePreviewContent({
           loadingLabel={t("app.loading")}
           onDownload={onDownload}
           onMetadata={(metadata) => setMediaMetadataState({ ...metadata, itemId: previewItem.id, openWith })}
+          onRefreshSource={() => setMediaRetryNonce((n) => n + 1)}
           onRetry={() => setMediaRetryNonce((n) => n + 1)}
           palette={palette}
           t={t}
@@ -787,47 +994,80 @@ function DriveFilePreviewContent({
           loadingLabel={t("app.loading")}
           onDownload={onDownload}
           onMetadata={(metadata) => setMediaMetadataState({ ...metadata, itemId: previewItem.id, openWith })}
+          onRefreshSource={() => setMediaRetryNonce((n) => n + 1)}
           onRetry={() => setMediaRetryNonce((n) => n + 1)}
           palette={palette}
           t={t}
         />
       );
     }
-    if (canEditText && editor.failed) {
+    const textFailed = readOnlyTextMode ? readOnlyText.failed : editor.failed;
+    if (canReadText && textFailed) {
       return (
         <PreviewStatusPane
           item={previewItem}
           message={t("preview.contentLoadFailed")}
           onDownload={onDownload}
-          onRetry={() => void editor.reload()}
+          onRetry={() => {
+            if (readOnlyTextMode) readOnlyText.reload();
+            else void editor.reload();
+          }}
           palette={palette}
           t={t}
           title={t("preview.loadFailedTitle")}
         />
       );
     }
-    if (canEditText) {
+    if (canReadText) {
+      const truncatedBannerText =
+        (readOnlyTextMode && (readOnlyText.truncated || oversizedTextHead))
+          ? t("preview.truncatedBanner", {
+              shown: formatFileSize(readOnlyText.previewBytes ?? 256 * 1024, locale),
+              total: formatFileSize(
+                readOnlyText.totalBytes ?? previewItem.sizeBytes ?? null,
+                locale,
+              ),
+            })
+          : null;
       return (
-        <TextPreviewEditor
-          conflict={editor.conflict}
-          content={editor.content}
-          dirty={editor.dirty}
+        <CodeTextEditor
+          conflict={readOnlyTextMode ? false : editor.conflict}
+          content={readOnlyTextMode ? readOnlyText.content : editor.content}
+          detailsOpen={textDetailsOpen}
+          dirty={readOnlyTextMode ? false : editor.dirty}
+          fileName={previewItem.name}
+          hasCsvTableSupport={hasCsvTableSupport}
           hasMarkdownSupport={hasMarkdownSupport}
-          initialViewMode={initialMarkdownMode}
-          loading={editor.loading}
+          initialViewMode={initialEditorMode}
+          loading={readOnlyTextMode ? readOnlyText.loading : editor.loading}
+          locale={locale}
+          mimeType={previewItem.mimeType}
           onChange={editor.change}
+          onDownload={onDownload}
           onForceSave={() => void editor.forceSave()}
-          onReload={() => void editor.reload()}
+          onReload={() => {
+            if (readOnlyTextMode) readOnlyText.reload();
+            else void editor.reload();
+          }}
           onSave={() => void editor.save()}
+          onToggleDetails={() => onTextDetailsChange(!textDetailsOpen)}
           palette={palette}
-          pending={editor.pending}
+          pending={readOnlyTextMode ? false : editor.pending}
+          readOnly={readOnlyTextMode}
           t={t}
+          truncatedBanner={truncatedBannerText}
         />
       );
     }
     if (isOfficeWorkspace) {
       return (
         <OfficePreview
+          canEditDocx={Boolean(
+            isDocxDocument &&
+              canEditContent &&
+              (typeof previewItem.sizeBytes !== "number" ||
+                previewItem.sizeBytes <= 10 * 1024 * 1024),
+          )}
           documentHtml={documentHtml}
           documentStatus={documentStatus}
           documentUrl={documentUrl}
@@ -835,26 +1075,42 @@ function DriveFilePreviewContent({
           isPdf={isPdfDocument}
           item={previewItem}
           onDownload={onDownload}
+          onEditStatusChange={onEditStatusChange}
           onRetry={() => setDocumentRetryNonce((n) => n + 1)}
+          onSaved={onVersionRestored}
           palette={palette}
           t={t}
           zoom={zoomContext?.zoom ?? 100}
         />
       );
     }
+    const reasonMessage = resolveSpecificUnsupportedReason(
+      previewItem,
+      previewCapability,
+      statusLabel,
+      locale,
+      t,
+    );
+    const reasonTitle =
+      !previewCapability?.supported && kind !== "folder"
+        ? t(`preview.kindTitle.${kind === "other" ? "doc" : kind}`)
+        : previewTitle;
     return (
       <PreviewStatusPane
         item={previewItem}
-        message={statusLabel}
+        message={reasonMessage}
         metrics={[
           { label: t("files.type"), value: t(`files.kind.${kind}`) },
           { label: t("files.size"), value: size },
-          { label: t("preview.status"), value: statusLabel },
+          {
+            label: t("files.modified"),
+            value: formatDriveItemModified(previewItem, locale, timeZone),
+          },
         ]}
         onDownload={onDownload}
         palette={palette}
         t={t}
-        title={previewTitle}
+        title={reasonTitle}
       />
     );
   };
@@ -869,6 +1125,7 @@ function DriveFilePreviewContent({
           <div className="icedr-preview-media-stage">
             <PreviewZoomStage
               detailsOpen={detailsOpen}
+              imageNaturalSize={imageFitScale}
               key={`${previewItem.id}-${openWith}`}
               onToggleDetails={() => {
                 if (showMetadata) {
@@ -879,6 +1136,7 @@ function DriveFilePreviewContent({
                 }
               }}
               palette={palette}
+              showImageTools={isImageZoomSurface}
               showZoomControls={showZoomControls}
             >
               {(zoomContext) => renderPreviewNode(zoomContext)}
@@ -886,6 +1144,7 @@ function DriveFilePreviewContent({
           </div>
           {detailsOpen ? (
             <DrivePreviewMetadataPanel
+              canRestoreVersion={canRestoreVersion}
               closeable
               item={previewItem}
               locale={locale}
@@ -899,10 +1158,54 @@ function DriveFilePreviewContent({
           ) : null}
         </div>
       ) : (
-        <div className="icedr-preview-simple-stage">{renderPreviewNode()}</div>
+        <div
+          className="icedr-preview-text-layout"
+          data-details-open={textDetailsOpen ? "true" : "false"}
+        >
+          <div className="icedr-preview-simple-stage">{renderPreviewNode()}</div>
+          {textDetailsOpen ? (
+            <DrivePreviewMetadataPanel
+              canRestoreVersion={canRestoreVersion}
+              closeable
+              item={previewItem}
+              locale={locale}
+              mediaMetadata={{}}
+              onClose={() => onTextDetailsChange(false)}
+              onVersionRestored={onVersionRestored}
+              openWith={openWith}
+              palette={palette}
+              timeZone={timeZone}
+            />
+          ) : null}
+        </div>
       )}
     </div>
   );
+}
+
+function resolveSpecificUnsupportedReason(
+  item: DriveItem,
+  capability: DriveItem["previewCapability"],
+  fallbackStatusLabel: string,
+  locale: Locale,
+  t: ReturnType<typeof useTranslations>,
+) {
+  const reason = capability?.reason;
+  if (reason === "archive" || getItemKind(item) === "archive") {
+    return t("preview.reason.archive");
+  }
+  if (reason === "html-disabled") {
+    return t("preview.reason.htmlDisabled");
+  }
+  if (reason === "too-large") {
+    if (typeof capability?.maxPreviewBytes === "number" && capability.maxPreviewBytes > 0) {
+      return t("preview.reason.tooLarge", {
+        limit: formatFileSize(capability.maxPreviewBytes, locale),
+      });
+    }
+    return t("preview.reason.tooLargeGeneric");
+  }
+  return fallbackStatusLabel;
 }
 
 function isWorkspacePreview(item: DriveItem | null | undefined, openWith: FileOpenWithApp | null) {
@@ -915,7 +1218,10 @@ function isWorkspacePreview(item: DriveItem | null | undefined, openWith: FileOp
   );
 }
 
+type ImageRotation = 0 | 90 | 180 | 270;
+
 type ZoomRenderContext = {
+  rotation: ImageRotation;
   stageHeight: number;
   stageWidth: number;
   toggleZoom: () => void;
@@ -925,18 +1231,23 @@ type ZoomRenderContext = {
 function PreviewZoomStage({
   children,
   detailsOpen,
+  imageNaturalSize,
   onToggleDetails,
   palette,
+  showImageTools = false,
   showZoomControls = true,
 }: {
   children: (context: ZoomRenderContext) => React.ReactNode;
   detailsOpen?: boolean;
+  imageNaturalSize?: { height: number; width: number } | null;
   onToggleDetails?: () => void;
   palette: Palette;
+  showImageTools?: boolean;
   showZoomControls?: boolean;
 }) {
   const t = useTranslations();
   const [zoom, setZoom] = useState<number>(100);
+  const [rotation, setRotation] = useState<ImageRotation>(0);
   const [stageSize, setStageSize] = useState({ height: 0, width: 0 });
   const [panning, setPanning] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -949,7 +1260,7 @@ function PreviewZoomStage({
   } | null>(null);
 
   const minZoom = zoomSteps[0];
-  const maxZoom = zoomSteps[zoomSteps.length - 1];
+  const maxZoom = 400;
 
   const decreaseZoom = useCallback(() => {
     setZoom((current) => {
@@ -965,12 +1276,33 @@ function PreviewZoomStage({
       for (let i = 0; i < zoomSteps.length; i += 1) {
         if (zoomSteps[i] > current) return zoomSteps[i];
       }
-      return maxZoom;
+      return Math.min(maxZoom, zoomSteps[zoomSteps.length - 1]);
     });
-  }, [maxZoom]);
+  }, []);
 
   const resetZoom = useCallback(() => setZoom(100), []);
   const toggleZoom = useCallback(() => setZoom((current) => (current === 100 ? 200 : 100)), []);
+  const rotateClockwise = useCallback(
+    () => setRotation((current) => ((current + 90) % 360) as ImageRotation),
+    [],
+  );
+
+  const actualPixelZoom = useMemo(() => {
+    if (!imageNaturalSize) return null;
+    const rotated = rotation === 90 || rotation === 270;
+    const effW = rotated ? imageNaturalSize.height : imageNaturalSize.width;
+    const effH = rotated ? imageNaturalSize.width : imageNaturalSize.height;
+    const availW = stageSize.width > 40 ? stageSize.width : 1080;
+    const availH = stageSize.height > 40 ? stageSize.height : 640;
+    const fitScale = Math.min(1, availW / effW, availH / effH);
+    if (fitScale <= 0) return null;
+    return Math.min(maxZoom, Math.max(minZoom, Math.round((1 / fitScale) * 100)));
+  }, [imageNaturalSize, minZoom, rotation, stageSize.height, stageSize.width]);
+
+  const applyActualPixelZoom = useCallback(() => {
+    if (actualPixelZoom === null) return;
+    setZoom((current) => (current === actualPixelZoom ? 100 : actualPixelZoom));
+  }, [actualPixelZoom]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1002,11 +1334,52 @@ function PreviewZoomStage({
       } else if (event.key === "0") {
         event.preventDefault();
         resetZoom();
+      } else if (showImageTools && (event.key === "r" || event.key === "R")) {
+        event.preventDefault();
+        rotateClockwise();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [decreaseZoom, increaseZoom, resetZoom, showZoomControls]);
+  }, [decreaseZoom, increaseZoom, resetZoom, rotateClockwise, showImageTools, showZoomControls]);
+
+  const handleWheelZoom = (event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!showZoomControls || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    const canvas = canvasRef.current;
+    const prevZoom = zoom;
+    let nextZoom = prevZoom;
+    if (event.deltaY < 0) {
+      for (let i = 0; i < zoomSteps.length; i += 1) {
+        if (zoomSteps[i] > prevZoom) {
+          nextZoom = zoomSteps[i];
+          break;
+        }
+      }
+      if (nextZoom === prevZoom) nextZoom = Math.min(maxZoom, prevZoom + 50);
+    } else if (event.deltaY > 0) {
+      for (let i = zoomSteps.length - 1; i >= 0; i -= 1) {
+        if (zoomSteps[i] < prevZoom) {
+          nextZoom = zoomSteps[i];
+          break;
+        }
+      }
+    }
+    if (nextZoom === prevZoom) return;
+    setZoom(nextZoom);
+    if (canvas && prevZoom > 0) {
+      const rect = canvas.getBoundingClientRect();
+      const pointerX = event.clientX - rect.left;
+      const pointerY = event.clientY - rect.top;
+      const ratio = nextZoom / prevZoom;
+      const targetLeft = (canvas.scrollLeft + pointerX) * ratio - pointerX;
+      const targetTop = (canvas.scrollTop + pointerY) * ratio - pointerY;
+      window.requestAnimationFrame(() => {
+        canvas.scrollLeft = Math.max(0, targetLeft);
+        canvas.scrollTop = Math.max(0, targetTop);
+      });
+    }
+  };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!showZoomControls || zoom <= 100 || event.button !== 0) return;
@@ -1068,7 +1441,7 @@ function PreviewZoomStage({
                 {zoom}%
               </button>
               <ToolButton
-                disabled={zoom >= maxZoom}
+                disabled={zoom >= zoomSteps[zoomSteps.length - 1]}
                 label={t("preview.zoomIn")}
                 palette={palette}
                 size="sm"
@@ -1087,6 +1460,33 @@ function PreviewZoomStage({
               >
                 <LocalIcon name="expand" size={15} />
               </ToolButton>
+              {showImageTools ? (
+                <>
+                  {actualPixelZoom !== null && actualPixelZoom > 100 ? (
+                    <button
+                      aria-label={t("preview.actualSize")}
+                      aria-pressed={zoom === actualPixelZoom}
+                      className="icedr-preview-actual-size-btn"
+                      data-active={zoom === actualPixelZoom ? "true" : undefined}
+                      onClick={applyActualPixelZoom}
+                      title={t("preview.actualSize")}
+                      type="button"
+                    >
+                      1:1
+                    </button>
+                  ) : null}
+                  <ToolButton
+                    active={rotation !== 0}
+                    label={t("preview.rotateRight")}
+                    palette={palette}
+                    size="sm"
+                    onClick={rotateClockwise}
+                    visual="surface"
+                  >
+                    <LocalIcon name="refresh" size={15} />
+                  </ToolButton>
+                </>
+              ) : null}
             </>
           ) : null}
           {onToggleDetails ? (
@@ -1112,9 +1512,11 @@ function PreviewZoomStage({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
+        onWheel={handleWheelZoom}
       >
         <div className="icedr-preview-zoom-surface">
           {children({
+            rotation,
             stageHeight: stageSize.height,
             stageWidth: stageSize.width,
             toggleZoom,
@@ -1245,19 +1647,24 @@ function ImagePreview({
 }) {
   const [metadata, setMetadata] = useState<PreviewMediaMetadata>({});
   const [loadErrorUrl, setLoadErrorUrl] = useState<string | null>(null);
-  const aspectRatio = metadata.width && metadata.height ? `${metadata.width} / ${metadata.height}` : undefined;
+  const rotation = zoomContext?.rotation ?? 0;
+  const quarterRotated = rotation === 90 || rotation === 270;
+  const effectiveWidth = quarterRotated ? metadata.height : metadata.width;
+  const effectiveHeight = quarterRotated ? metadata.width : metadata.height;
+  const aspectRatio =
+    effectiveWidth && effectiveHeight ? `${effectiveWidth} / ${effectiveHeight}` : undefined;
   const failed = error || Boolean(imageUrl && loadErrorUrl === imageUrl);
   const zoom = zoomContext?.zoom ?? 100;
   const zoomedDimensions = useMemo(() => {
-    if (zoom === 100 || !metadata.width || !metadata.height) return null;
+    if (zoom === 100 || !effectiveWidth || !effectiveHeight) return null;
     const availW = zoomContext && zoomContext.stageWidth > 40 ? zoomContext.stageWidth : 1080;
     const availH = zoomContext && zoomContext.stageHeight > 40 ? zoomContext.stageHeight : 640;
-    const fitScale = Math.min(1, availW / metadata.width, availH / metadata.height);
+    const fitScale = Math.min(1, availW / effectiveWidth, availH / effectiveHeight);
     return {
-      height: Math.max(48, Math.round(metadata.height * fitScale * (zoom / 100))),
-      width: Math.max(48, Math.round(metadata.width * fitScale * (zoom / 100))),
+      height: Math.max(48, Math.round(effectiveHeight * fitScale * (zoom / 100))),
+      width: Math.max(48, Math.round(effectiveWidth * fitScale * (zoom / 100))),
     };
-  }, [metadata.height, metadata.width, zoom, zoomContext]);
+  }, [effectiveHeight, effectiveWidth, zoom, zoomContext]);
 
   if (failed) {
     return (
@@ -1291,6 +1698,21 @@ function ImagePreview({
     viewerStyle.width = `${zoom}%`;
   }
 
+  const imageStyle: CSSProperties | undefined =
+    zoomedDimensions || rotation !== 0
+      ? {
+          ...(zoomedDimensions
+            ? {
+                height: "100%",
+                maxHeight: "none",
+                maxWidth: "none",
+                width: "100%",
+              }
+            : {}),
+          ...(rotation !== 0 ? { transform: `rotate(${rotation}deg)` } : {}),
+        }
+      : undefined;
+
   return (
     <div
       className="icedr-preview-media-viewer"
@@ -1299,6 +1721,7 @@ function ImagePreview({
     >
       {imageUrl ? (
         <img
+          {...({ fetchPriority: "high" } as Record<string, string>)}
           alt={item.name}
           className="icedr-preview-media-object"
           draggable={false}
@@ -1315,16 +1738,7 @@ function ImagePreview({
             onMetadata(nextMetadata);
           }}
           src={imageUrl}
-          style={
-            zoomedDimensions
-              ? {
-                  height: "100%",
-                  maxHeight: "none",
-                  maxWidth: "none",
-                  width: "100%",
-                }
-              : undefined
-          }
+          style={imageStyle}
         />
       ) : (
         <PreviewLoadingPane message={loadingLabel} palette={palette} />
@@ -1340,6 +1754,7 @@ function VideoPreview({
   loadingLabel,
   onDownload,
   onMetadata,
+  onRefreshSource,
   onRetry,
   palette,
   t,
@@ -1351,6 +1766,7 @@ function VideoPreview({
   loadingLabel: string;
   onDownload: () => void;
   onMetadata: (metadata: PreviewMediaMetadata) => void;
+  onRefreshSource: () => void;
   onRetry: () => void;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
@@ -1358,6 +1774,12 @@ function VideoPreview({
 }) {
   const [metadata, setMetadata] = useState<PreviewMediaMetadata>({});
   const [loadErrorUrl, setLoadErrorUrl] = useState<string | null>(null);
+  const resumeRef = useRef<{
+    attempts: number;
+    currentTime: number;
+    hadMetadata: boolean;
+    playing: boolean;
+  }>({ attempts: 0, currentTime: 0, hadMetadata: false, playing: false });
   const aspectRatio = metadata.width && metadata.height ? `${metadata.width} / ${metadata.height}` : undefined;
   const failed = error || Boolean(videoUrl && loadErrorUrl === videoUrl);
 
@@ -1368,6 +1790,7 @@ function VideoPreview({
         message={errorLabel}
         onDownload={onDownload}
         onRetry={() => {
+          resumeRef.current.attempts = 0;
           setLoadErrorUrl(null);
           onRetry();
         }}
@@ -1390,9 +1813,26 @@ function VideoPreview({
         <video
           className="icedr-preview-media-object"
           controls
-          onError={() => setLoadErrorUrl(videoUrl)}
+          height={metadata.height ?? 720}
+          onError={() => {
+            if (resumeRef.current.hadMetadata && resumeRef.current.attempts < 3) {
+              resumeRef.current.attempts += 1;
+              onRefreshSource();
+              return;
+            }
+            setLoadErrorUrl(videoUrl);
+          }}
           onLoadedMetadata={(event) => {
             const video = event.currentTarget;
+            if (resumeRef.current.currentTime > 0) {
+              try {
+                video.currentTime = resumeRef.current.currentTime;
+                if (resumeRef.current.playing) void video.play().catch(() => undefined);
+              } catch {
+                // Ignore seek bounds errors.
+              }
+            }
+            resumeRef.current.hadMetadata = true;
             const nextMetadata = {
               aspectRatio: formatAspectRatio(video.videoWidth, video.videoHeight),
               duration: Number.isFinite(video.duration) ? formatDuration(video.duration) : undefined,
@@ -1402,10 +1842,20 @@ function VideoPreview({
             setMetadata(nextMetadata);
             onMetadata(nextMetadata);
           }}
+          onPause={() => {
+            resumeRef.current.playing = false;
+          }}
+          onPlay={() => {
+            resumeRef.current.playing = true;
+          }}
+          onTimeUpdate={(event) => {
+            resumeRef.current.currentTime = event.currentTarget.currentTime;
+          }}
           playsInline
           preload="metadata"
           src={videoUrl}
           title={item.name}
+          width={metadata.width ?? 1280}
         />
       ) : (
         <PreviewLoadingPane message={loadingLabel} palette={palette} />
@@ -1422,6 +1872,7 @@ function AudioPreview({
   loadingLabel,
   onDownload,
   onMetadata,
+  onRefreshSource,
   onRetry,
   palette,
   t,
@@ -1433,11 +1884,18 @@ function AudioPreview({
   loadingLabel: string;
   onDownload: () => void;
   onMetadata: (metadata: PreviewMediaMetadata) => void;
+  onRefreshSource: () => void;
   onRetry: () => void;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
 }) {
   const [loadErrorUrl, setLoadErrorUrl] = useState<string | null>(null);
+  const resumeRef = useRef<{
+    attempts: number;
+    currentTime: number;
+    hadMetadata: boolean;
+    playing: boolean;
+  }>({ attempts: 0, currentTime: 0, hadMetadata: false, playing: false });
   const failed = error || Boolean(audioUrl && loadErrorUrl === audioUrl);
 
   if (failed) {
@@ -1447,6 +1905,7 @@ function AudioPreview({
         message={errorLabel}
         onDownload={onDownload}
         onRetry={() => {
+          resumeRef.current.attempts = 0;
           setLoadErrorUrl(null);
           onRetry();
         }}
@@ -1470,12 +1929,37 @@ function AudioPreview({
       <audio
         className="icedr-preview-audio-player"
         controls
-        onError={() => setLoadErrorUrl(audioUrl)}
+        onError={() => {
+          if (resumeRef.current.hadMetadata && resumeRef.current.attempts < 3) {
+            resumeRef.current.attempts += 1;
+            onRefreshSource();
+            return;
+          }
+          setLoadErrorUrl(audioUrl);
+        }}
         onLoadedMetadata={(event) => {
           const audio = event.currentTarget;
+          if (resumeRef.current.currentTime > 0) {
+            try {
+              audio.currentTime = resumeRef.current.currentTime;
+              if (resumeRef.current.playing) void audio.play().catch(() => undefined);
+            } catch {
+              // Ignore seek bounds errors.
+            }
+          }
+          resumeRef.current.hadMetadata = true;
           onMetadata({
             duration: Number.isFinite(audio.duration) ? formatDuration(audio.duration) : undefined,
           });
+        }}
+        onPause={() => {
+          resumeRef.current.playing = false;
+        }}
+        onPlay={() => {
+          resumeRef.current.playing = true;
+        }}
+        onTimeUpdate={(event) => {
+          resumeRef.current.currentTime = event.currentTarget.currentTime;
         }}
         preload="metadata"
         src={audioUrl}
@@ -1485,6 +1969,7 @@ function AudioPreview({
 }
 
 function OfficePreview({
+  canEditDocx = false,
   documentHtml,
   documentStatus,
   documentUrl,
@@ -1492,11 +1977,14 @@ function OfficePreview({
   isPdf,
   item,
   onDownload,
+  onEditStatusChange,
   onRetry,
+  onSaved,
   palette,
   t,
   zoom = 100,
 }: {
+  canEditDocx?: boolean;
   documentHtml: string;
   documentStatus: "loading" | "ready" | "error";
   documentUrl: string | null;
@@ -1504,7 +1992,9 @@ function OfficePreview({
   isPdf: boolean;
   item: DriveItem;
   onDownload: () => void;
+  onEditStatusChange?: (status: PreviewEditStatus) => void;
   onRetry: () => void;
+  onSaved?: () => void;
   palette: Palette;
   t: ReturnType<typeof useTranslations>;
   zoom?: number;
@@ -1538,32 +2028,17 @@ function OfficePreview({
   }
 
   if (isDocx && documentStatus === "ready") {
-    const scale = zoom / 100;
     return (
-      <div
-        className="icedr-preview-document-shell"
-        style={
-          zoom > 100
-            ? {
-                maxWidth: "none",
-                width: `${Math.round(980 * scale)}px`,
-              }
-            : undefined
-        }
-      >
-        <div
-          className="icedr-preview-document"
-          dangerouslySetInnerHTML={{ __html: documentHtml }}
-          style={
-            zoom !== 100
-              ? {
-                  fontSize: `${zoom}%`,
-                  maxWidth: `${Math.round(920 * scale)}px`,
-                }
-              : undefined
-          }
-        />
-      </div>
+      <WordDocumentEditor
+        canEdit={canEditDocx}
+        documentHtml={documentHtml}
+        item={item}
+        onEditStatusChange={onEditStatusChange}
+        onSaved={onSaved}
+        palette={palette}
+        t={t}
+        zoom={zoom}
+      />
     );
   }
 
@@ -1576,189 +2051,6 @@ function OfficePreview({
       t={t}
       title={t("preview.loadFailedTitle")}
     />
-  );
-}
-
-function TextPreviewEditor({
-  conflict,
-  content,
-  dirty,
-  hasMarkdownSupport,
-  initialViewMode,
-  loading,
-  onChange,
-  onForceSave,
-  onReload,
-  onSave,
-  palette,
-  pending,
-  t,
-}: {
-  conflict: boolean;
-  content: string;
-  dirty: boolean;
-  hasMarkdownSupport: boolean;
-  initialViewMode: MarkdownViewMode;
-  loading: boolean;
-  onChange: (value: string) => void;
-  onForceSave: () => void;
-  onReload: () => void;
-  onSave: () => void;
-  palette: Palette;
-  pending: boolean;
-  t: ReturnType<typeof useTranslations>;
-}) {
-  const [viewMode, setViewMode] = useState<MarkdownViewMode>(
-    hasMarkdownSupport ? initialViewMode : "source",
-  );
-  const effectiveMode: MarkdownViewMode = hasMarkdownSupport ? viewMode : "source";
-  const showSourcePane = effectiveMode === "split" || effectiveMode === "source";
-  const showPreviewPane = hasMarkdownSupport && (effectiveMode === "split" || effectiveMode === "preview");
-  const deferredContent = useDeferredValue(content);
-  const markdownHtml = useMemo(() => {
-    if (!showPreviewPane) return "";
-    return sanitizePreviewHtml(marked.parse(deferredContent || "", { async: false }) as string);
-  }, [deferredContent, showPreviewPane]);
-
-  const columns =
-    showSourcePane && showPreviewPane ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)";
-
-  return (
-    <div
-      className="icedr-preview-editor-shell"
-      onKeyDown={(event) => {
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-          event.preventDefault();
-          if (dirty && !loading && !pending) onSave();
-        }
-      }}
-      style={{
-        "--preview-editor-bg": palette.surface1,
-        "--preview-editor-border": palette.hairline,
-        "--preview-editor-columns": columns,
-        "--preview-editor-focus": palette.focusOutline,
-        "--preview-editor-muted": palette.subtle,
-        "--preview-editor-panel": palette.surface2,
-        "--preview-editor-text": palette.ink,
-      } as CSSProperties}
-    >
-      <div className="icedr-preview-editor-toolbar">
-        <div className="icedr-preview-editor-toolbar-start">
-          <span className="icedr-preview-editor-title">
-            {hasMarkdownSupport ? t("preview.markdown") : t("preview.plainText")}
-          </span>
-          {dirty ? (
-            <span className="icedr-preview-unsaved-badge">
-              {t("admin.unsavedSectionBadge")}
-            </span>
-          ) : null}
-        </div>
-        <div className="icedr-preview-editor-toolbar-end">
-          {hasMarkdownSupport ? (
-            <div className="icedr-segmented-tool-group icedr-preview-mode-switch" role="group" aria-label={t("preview.openWith")}>
-              {(["split", "preview", "source"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={effectiveMode === mode}
-                  className="icedr-btn icedr-segmented-tool icedr-preview-mode-btn"
-                  data-selected={effectiveMode === mode ? "true" : undefined}
-                  onClick={() => setViewMode(mode)}
-                >
-                  {t(`preview.mode.${mode}`)}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <ToolButton
-            showLabel
-            disabled={loading || !dirty || conflict}
-            isPending={pending}
-            label={t("preview.save")}
-            palette={palette}
-            onClick={onSave}
-            tone="accent"
-            visual="solid"
-          >
-            <LocalIcon name="save" size={17} />
-          </ToolButton>
-        </div>
-      </div>
-
-      {conflict ? (
-        <div className="icedr-preview-conflict-banner" role="alert">
-          <span>{t("preview.conflictDescription")}</span>
-          <div className="icedr-preview-conflict-actions">
-            <ToolButton
-              showLabel
-              disabled={pending}
-              label={t("preview.reloadLatest")}
-              palette={palette}
-              size="sm"
-              tone="accent"
-              visual="solid"
-              onClick={onReload}
-            >
-              <LocalIcon name="refresh" size={14} />
-            </ToolButton>
-            <ToolButton
-              showLabel
-              disabled={pending}
-              label={t("preview.overwriteAnyway")}
-              palette={palette}
-              size="sm"
-              tone="danger"
-              visual="surface"
-              onClick={onForceSave}
-            >
-              <LocalIcon name="save" size={14} />
-            </ToolButton>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="icedr-preview-editor-grid" data-view-mode={effectiveMode}>
-        {showSourcePane ? (
-          <div className="icedr-preview-editor-pane">
-            <textarea
-              aria-label={t("preview.editor")}
-              className="icedr-preview-editor-textarea"
-              disabled={loading || pending}
-              onChange={(event) => onChange(event.target.value)}
-              spellCheck={false}
-              value={loading ? "" : content}
-            />
-          </div>
-        ) : null}
-        {showPreviewPane ? (
-          <MarkdownPreview html={markdownHtml} singlePane={!showSourcePane} palette={palette} />
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function MarkdownPreview({
-  html,
-  palette,
-  singlePane = false,
-}: {
-  html: string;
-  palette: Palette;
-  singlePane?: boolean;
-}) {
-  return (
-    <div
-      className="icedr-preview-markdown-pane"
-      data-single={singlePane ? "true" : undefined}
-      style={{
-        "--preview-editor-border": palette.hairline,
-        "--preview-editor-panel": palette.surface2,
-        "--preview-editor-text": palette.ink,
-      } as CSSProperties}
-    >
-      <div className="icedr-preview-markdown" dangerouslySetInnerHTML={{ __html: html || "" }} />
-    </div>
   );
 }
 

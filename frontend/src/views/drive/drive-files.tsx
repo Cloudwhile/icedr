@@ -682,7 +682,7 @@ function FileTable({
         </td>
         <td>
           <span className="drive-file-name-button" data-renaming={isRenaming ? "" : undefined}>
-            <DriveItemPreview className="drive-row-preview" iconSize={24} item={item} palette={palette} />
+            <DriveItemPreview className="drive-row-preview" iconSize={24} item={item} palette={palette} variant="row" />
             {isRenaming ? (
               <InlineRenameInput
                 ariaLabel={t("actions.rename")}

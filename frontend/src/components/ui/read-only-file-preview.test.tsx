@@ -123,4 +123,77 @@ describe("ReadOnlyFilePreview", () => {
       );
     });
   });
+
+  it("renders CSV share previews as a table with source toggle and shows archive-specific fallback copy", async () => {
+    const csvItem: DriveItem = {
+      ...baseItem,
+      id: "csv-share-1",
+      kind: "sheet",
+      mimeType: "text/csv",
+      name: "report.csv",
+      previewCapability: {
+        downloadOnly: false,
+        maxPreviewBytes: null,
+        reason: "previewable",
+        renderMode: "text",
+        sanitized: false,
+        supported: true,
+      },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("Metric,Score\nLatency,42\n", { status: 200 }));
+    const loadBlobUrl = vi.fn().mockResolvedValue("blob:https://example.test/csv");
+
+    const { container, rerender } = render(
+      <ReadOnlyFilePreview
+        item={csvItem}
+        loadBlobUrl={loadBlobUrl}
+        locale="en_US"
+        palette={palettes.light}
+        statusLabel="Ready"
+        t={(key) => key}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector("table.icedr-preview-csv-table")).toBeInTheDocument();
+    });
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(container.querySelector("td.icedr-preview-csv-num")).toHaveTextContent("42");
+
+    fireEvent.click(screen.getByRole("button", { name: "preview.mode.source" }));
+    expect(container.querySelector("pre.icedr-readonly-preview-text")).toHaveTextContent(
+      "Metric,Score",
+    );
+
+    const archiveItem: DriveItem = {
+      ...baseItem,
+      id: "zip-share-1",
+      kind: "archive",
+      mimeType: "application/zip",
+      name: "release.zip",
+      previewCapability: {
+        downloadOnly: true,
+        maxPreviewBytes: null,
+        reason: "archive",
+        renderMode: "download-only",
+        sanitized: false,
+        supported: false,
+      },
+    };
+
+    rerender(
+      <ReadOnlyFilePreview
+        item={archiveItem}
+        loadBlobUrl={loadBlobUrl}
+        locale="en_US"
+        palette={palettes.light}
+        statusLabel="Download only"
+        t={(key) => key}
+      />,
+    );
+
+    expect(screen.getByText("preview.reason.archive")).toBeInTheDocument();
+  });
 });

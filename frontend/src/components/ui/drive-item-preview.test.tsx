@@ -1,7 +1,7 @@
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { palettes, type DriveItem } from "@/features/file/model";
-import { DriveItemPreview } from "./drive-item-preview";
+import { clearDriveItemPreviewCache, DriveItemPreview } from "./drive-item-preview";
 
 const { createSourceUrlMock } = vi.hoisted(() => ({
   createSourceUrlMock: vi.fn(),
@@ -47,6 +47,7 @@ const imageItem: DriveItem = {
 };
 
 beforeEach(() => {
+  clearDriveItemPreviewCache();
   createSourceUrlMock.mockReset().mockResolvedValue("https://example.test/photo.png");
   observeMock.mockReset();
   disconnectMock.mockReset();
@@ -137,5 +138,89 @@ describe("DriveItemPreview", () => {
     }
 
     expect(createSourceUrlMock).not.toHaveBeenCalled();
+  });
+
+  it("renders instant vector icons without network requests for row variant and caches card URLs across remounts", async () => {
+    const rowRender = render(
+      <DriveItemPreview item={imageItem} palette={palettes.light} variant="row" />,
+    );
+    act(() => {
+      intersectionCallback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    expect(rowRender.container.querySelector(".drive-item-preview-icon")).toBeInTheDocument();
+    expect(createSourceUrlMock).not.toHaveBeenCalled();
+    rowRender.unmount();
+
+    const firstCard = render(
+      <DriveItemPreview item={imageItem} palette={palettes.light} variant="card" />,
+    );
+    act(() => {
+      intersectionCallback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    await waitFor(() => {
+      expect(firstCard.container.querySelector("img.drive-item-preview-media")).toBeInTheDocument();
+    });
+    expect(createSourceUrlMock).toHaveBeenCalledTimes(1);
+    firstCard.unmount();
+
+    createSourceUrlMock.mockResolvedValueOnce("https://example.test/photo-refreshed.png");
+    const secondCard = render(
+      <DriveItemPreview item={imageItem} palette={palettes.light} variant="card" />,
+    );
+    const cachedImg = secondCard.container.querySelector("img.drive-item-preview-media");
+    expect(cachedImg).toHaveAttribute("src", "https://example.test/photo.png");
+    expect(createSourceUrlMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      intersectionCallback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    fireEvent.error(cachedImg!);
+    await waitFor(() => {
+      expect(createSourceUrlMock).toHaveBeenCalledTimes(2);
+      expect(
+        secondCard.container.querySelector("img.drive-item-preview-media"),
+      ).toHaveAttribute("src", "https://example.test/photo-refreshed.png");
+    });
+  });
+
+  it("attaches #t=0.1 first-frame anchor, lazy loading, and intrinsic dimensions on video card thumbnails", async () => {
+    createSourceUrlMock.mockResolvedValue("https://example.test/demo.mp4");
+    const videoItem: DriveItem = {
+      ...imageItem,
+      id: "video-1",
+      kind: "video",
+      mimeType: "video/mp4",
+      name: "demo.mp4",
+      sizeBytes: 4 * 1024 * 1024,
+    };
+
+    const { container } = render(
+      <DriveItemPreview item={videoItem} palette={palettes.light} variant="card" />,
+    );
+    act(() => {
+      intersectionCallback(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    const video = await waitFor(() => {
+      const node = container.querySelector("video.drive-item-preview-media");
+      expect(node).toBeInTheDocument();
+      return node as HTMLVideoElement;
+    });
+    expect(video).toHaveAttribute("src", "https://example.test/demo.mp4#t=0.1");
+    expect(video).toHaveAttribute("width", "320");
+    expect(video).toHaveAttribute("height", "180");
+    expect(video).toHaveAttribute("loading", "lazy");
   });
 });
