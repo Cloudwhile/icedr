@@ -1,3 +1,4 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { Readable } from 'stream';
@@ -13,7 +14,12 @@ import { MailService } from '../admin/mail/mail.service';
 import { BootstrapStateService } from '../admin/setup/bootstrap-state.service';
 import { StorageService } from '../storage/storage.service';
 import { WorkspacesService } from '../admin/workspaces/workspaces.service';
-import type { CreateShareDto, SharePolicy, ShareResponse } from './shares.dto';
+import type {
+  CreateShareDto,
+  ShareAnalyticsResponse,
+  SharePolicy,
+  ShareResponse,
+} from './shares.dto';
 import type {
   NormalizedCreateShareDto,
   ShareContentMemberSnapshot,
@@ -84,7 +90,7 @@ type StoredIntent = {
   expiresAt: string;
   failureCode: 'DOWNLOAD_FAILED' | null;
   filename: string;
-  identityType: 'anonymous' | 'email' | 'ica';
+  identityType: 'anonymous' | 'passcode' | 'email' | 'ica';
   actorUserId?: string;
   email?: string;
   method: 'stream' | 'manifest';
@@ -140,10 +146,29 @@ export class SharesRepositorySpecDouble {
     creatorUserId?: string,
     members: ShareContentMemberSnapshot[] = [],
   ) {
+    const token = `s_${Math.random().toString(36).slice(2, 14)}`;
     const cleanPolicy: SharePolicy = { ...dto.policy };
     delete cleanPolicy.expiresAt;
     delete cleanPolicy.renewedAt;
-    const token = `s_${Math.random().toString(36).slice(2, 14)}`;
+    const rawPasscode =
+      typeof cleanPolicy.passcode === 'string'
+        ? cleanPolicy.passcode.trim()
+        : '';
+    delete cleanPolicy.passcode;
+    if (rawPasscode.length > 0) {
+      const salt = randomBytes(16).toString('hex');
+      cleanPolicy.passcodeSalt = salt;
+      cleanPolicy.passcodeHash = scryptSync(
+        rawPasscode,
+        `icedr-share-passcode:${token}:${salt}`,
+        32,
+      ).toString('hex');
+      cleanPolicy.requirePasscode = true;
+    } else if (!cleanPolicy.passcodeHash) {
+      delete cleanPolicy.passcodeSalt;
+      delete cleanPolicy.passcodeHash;
+      cleanPolicy.requirePasscode = false;
+    }
     const createdAt = new Date().toISOString();
     const expiresAtMs = resolveShareExpiresAtMs({
       createdAt,
@@ -412,8 +437,14 @@ export class SharesRepositorySpecDouble {
         ? this.userNames.get(share.creatorUserId)
         : undefined) ?? share.owner;
 
+    const sanitizedPolicy: SharePolicy = { ...share.policy };
+    delete sanitizedPolicy.passcode;
+    delete sanitizedPolicy.passcodeHash;
+    delete sanitizedPolicy.passcodeSalt;
+
     return {
       ...share,
+      policy: sanitizedPolicy,
       creatorName,
       creatorUserId: share.creatorUserId,
       downloadCount,
@@ -433,6 +464,167 @@ export class SharesRepositorySpecDouble {
   findManagementByToken(token: string) {
     const share = this.shares.get(token);
     return Promise.resolve(share ? this.toManagementSpecShare(share) : null);
+  }
+
+  verifySharePasscode(
+    share: Pick<ShareResponse, 'policy' | 'token'>,
+    candidatePasscode: string,
+  ): boolean {
+    const trimmed = candidatePasscode.trim();
+    const expectedHash = share.policy.passcodeHash;
+    const salt = share.policy.passcodeSalt;
+    if (!trimmed || !expectedHash || !salt) return false;
+    const candidateHash = scryptSync(
+      trimmed,
+      `icedr-share-passcode:${share.token}:${salt}`,
+      32,
+    ).toString('hex');
+    const expected = Buffer.from(expectedHash, 'utf8');
+    const candidate = Buffer.from(candidateHash, 'utf8');
+    return (
+      expected.length === candidate.length &&
+      timingSafeEqual(expected, candidate)
+    );
+  }
+
+  getShareAnalytics(share: ShareResponse): Promise<ShareAnalyticsResponse> {
+    const matchingEvents = this.auditEvents.filter(
+      (event) => event.target === share.token,
+    );
+    let views = 0;
+    let previews = 0;
+    let downloads = 0;
+    let sessionsCreated = 0;
+    let deniedCount = 0;
+    let codeFailedCount = 0;
+    let rateLimitedCount = 0;
+    const identityBreakdown = {
+      anonymous: 0,
+      passcode: 0,
+      email: 0,
+      ica: 0,
+    };
+
+    const now = new Date();
+    const dayKeys: string[] = [];
+    const dailyMap = new Map<
+      string,
+      { date: string; downloads: number; previews: number; views: number }
+    >();
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const day = new Date(
+        Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate() - offset,
+        ),
+      );
+      const dateKey = day.toISOString().slice(0, 10);
+      dayKeys.push(dateKey);
+      dailyMap.set(dateKey, {
+        date: dateKey,
+        downloads: 0,
+        previews: 0,
+        views: 0,
+      });
+    }
+
+    for (const event of matchingEvents) {
+      const dateKey = event.createdAt.slice(0, 10);
+      const bucket = dailyMap.get(dateKey);
+      if (event.action === 'share.viewed') {
+        views += 1;
+        if (bucket) bucket.views += 1;
+      } else if (event.action === 'share.preview_requested') {
+        previews += 1;
+        if (bucket) bucket.previews += 1;
+      } else if (event.action === 'share.download_started') {
+        downloads += 1;
+        if (bucket) bucket.downloads += 1;
+      } else if (event.action === 'share.access_session_created') {
+        sessionsCreated += 1;
+        const identity = event.metadata.identityType;
+        if (identity === 'ica' || identity === 'workspace') {
+          identityBreakdown.ica += 1;
+        } else if (identity === 'email') {
+          identityBreakdown.email += 1;
+        } else if (identity === 'passcode') {
+          identityBreakdown.passcode += 1;
+        } else {
+          identityBreakdown.anonymous += 1;
+        }
+      } else if (event.action === 'share.access_denied') {
+        deniedCount += 1;
+      } else if (
+        event.action === 'share.access_code_failed' ||
+        event.action === 'share.access_code_locked'
+      ) {
+        codeFailedCount += 1;
+      } else if (event.action === 'share.rate_limited') {
+        rateLimitedCount += 1;
+      }
+    }
+
+    const maxViews = Math.max(0, Math.trunc(share.policy.maxViews ?? 0));
+    const maxDownloads = Math.max(
+      0,
+      Math.trunc(share.downloadPolicy.maxDownloads ?? 0),
+    );
+    const conversionRatePercent =
+      views > 0
+        ? Math.min(100, Math.round((downloads / views) * 1000) / 10)
+        : 0;
+    const incidents = deniedCount + codeFailedCount + rateLimitedCount;
+    const riskLevel =
+      incidents >= 10 ||
+      rateLimitedCount >= 3 ||
+      downloads >= 50 ||
+      views >= 200
+        ? 'high'
+        : incidents >= 3 || downloads >= 10 || views >= 50
+          ? 'attention'
+          : 'normal';
+
+    return Promise.resolve({
+      token: share.token,
+      generatedAt: now.toISOString(),
+      funnel: {
+        views,
+        previews,
+        downloads,
+        sessionsCreated,
+        conversionRatePercent,
+      },
+      quotas: {
+        maxViews,
+        usedViews: views,
+        remainingViews: maxViews > 0 ? Math.max(0, maxViews - views) : null,
+        maxDownloads,
+        usedDownloads: downloads,
+        remainingDownloads:
+          maxDownloads > 0 ? Math.max(0, maxDownloads - downloads) : null,
+      },
+      identityBreakdown,
+      security: {
+        deniedCount,
+        codeFailedCount,
+        rateLimitedCount,
+        riskLevel,
+      },
+      protections: {
+        requiresPasscode: Boolean(share.downloadPolicy.requiresPasscode),
+        requiresEmailVerification: Boolean(
+          share.downloadPolicy.requiresEmailVerification,
+        ),
+        requiresAuthenticatedAccount: Boolean(
+          share.downloadPolicy.requiresAuthenticatedAccount,
+        ),
+        allowedDomains: [...(share.downloadPolicy.allowedDomains ?? [])],
+        waitSeconds: share.downloadPolicy.rules.anonymous.waitSeconds,
+        hasSpeedLimit: Boolean(share.downloadPolicy.rules.anonymous.speedLimit),
+      },
+      dailyActivity: dayKeys.map((key) => dailyMap.get(key)!),
+    });
   }
 
   list(workspaceId?: string, creatorUserId?: string) {
@@ -696,7 +888,7 @@ export class SharesRepositorySpecDouble {
     downloadId: string;
     expiresAt: string;
     filename: string;
-    identityType: 'anonymous' | 'email' | 'ica';
+    identityType: 'anonymous' | 'passcode' | 'email' | 'ica';
     actorUserId?: string;
     email?: string;
     method: 'stream' | 'manifest';

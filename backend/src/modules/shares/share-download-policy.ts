@@ -23,6 +23,7 @@ export type ShareDownloadRule = {
 
 export type ShareDownloadPolicy = {
   requiresAccessSession: boolean;
+  requiresPasscode: boolean;
   requiresEmailVerification: boolean;
   requiresAuthenticatedAccount: boolean;
   policyDomainConflict?: boolean;
@@ -41,12 +42,13 @@ export type ShareDownloadPolicyDecision = ShareDownloadRule & {
   maxDownloads: number;
   remainingDownloads: number | null;
   requiresAccessSession: boolean;
+  requiresPasscode: boolean;
   requiresEmailVerification: boolean;
   requiresAuthenticatedAccount: boolean;
 };
 
 export function resolveShareDownloadPolicy(
-  policy: SharePolicyDto,
+  policy: SharePolicyDto & { passcodeHash?: string },
 ): ShareDownloadPolicy {
   const waitSeconds = getPolicyWaitSeconds(policy);
   const visitorSpeedLimit = getPolicySpeedLimit(policy);
@@ -59,6 +61,11 @@ export function resolveShareDownloadPolicy(
   const downloadLimit = policy.downloadLimit?.trim() ?? '';
   const maxDownloads = resolveMaxDownloads(policy);
   const maxViews = Math.max(0, Math.trunc(policy.maxViews ?? 0));
+  const requiresPasscode = Boolean(
+    policy.requirePasscode ||
+    policy.passcodeHash ||
+    (typeof policy.passcode === 'string' && policy.passcode.trim().length > 0),
+  );
   const requiresAuthenticatedAccount = Boolean(
     policy.requiresAuthenticatedAccount,
   );
@@ -68,6 +75,7 @@ export function resolveShareDownloadPolicy(
       allowedDomains.length > 0 ||
       emailAllowlist.length > 0);
   const requiresAccessSession =
+    requiresPasscode ||
     requiresAuthenticatedAccount ||
     requiresEmailVerification ||
     waitSeconds > 0 ||
@@ -75,6 +83,7 @@ export function resolveShareDownloadPolicy(
 
   return {
     requiresAccessSession,
+    requiresPasscode,
     requiresEmailVerification,
     requiresAuthenticatedAccount,
     allowedDomain,
@@ -86,6 +95,10 @@ export function resolveShareDownloadPolicy(
     rateLimitProfile: policy.rateLimitProfile?.trim() ?? '',
     rules: {
       anonymous: createRule('anonymous', waitSeconds, visitorSpeedLimit, {
+        bypassWait: false,
+        bypassSpeedLimit: false,
+      }),
+      passcode: createRule('passcode', waitSeconds, visitorSpeedLimit, {
         bypassWait: false,
         bypassSpeedLimit: false,
       }),
@@ -279,6 +292,7 @@ export function resolveShareDownloadDecision({
     maxDownloads: policy.maxDownloads,
     remainingDownloads,
     requiresAccessSession: policy.requiresAccessSession,
+    requiresPasscode: Boolean(policy.requiresPasscode),
     requiresEmailVerification: policy.requiresEmailVerification,
     requiresAuthenticatedAccount: policy.requiresAuthenticatedAccount,
   };
@@ -297,6 +311,7 @@ export function toSharePolicyAuditMetadata(
     maxDownloads: decision.maxDownloads,
     remainingDownloads: decision.remainingDownloads,
     requiresAccessSession: decision.requiresAccessSession,
+    requiresPasscode: Boolean(decision.requiresPasscode),
     requiresEmailVerification: decision.requiresEmailVerification,
     requiresAuthenticatedAccount: decision.requiresAuthenticatedAccount,
   };
@@ -382,9 +397,24 @@ export function normalizePolicyDomains(
 export function assertValidShareAccessPolicy(
   policy: Pick<
     SharePolicyDto,
-    'allowedDomain' | 'allowedDomains' | 'emailAllowlist'
+    'allowedDomain' | 'allowedDomains' | 'emailAllowlist' | 'passcode'
   >,
 ) {
+  if (
+    typeof policy.passcode === 'string' &&
+    policy.passcode.trim().length > 0
+  ) {
+    const trimmedPasscode = policy.passcode.trim();
+    if (
+      trimmedPasscode.length < 4 ||
+      trimmedPasscode.length > 64 ||
+      /[\r\n\0]/.test(trimmedPasscode)
+    ) {
+      throw new BadRequestException(
+        'Share passcode must be between 4 and 64 characters',
+      );
+    }
+  }
   const rawDomains: string[] = [];
   if (typeof policy.allowedDomain === 'string' && policy.allowedDomain.trim()) {
     rawDomains.push(policy.allowedDomain);

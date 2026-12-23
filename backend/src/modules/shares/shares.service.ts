@@ -26,11 +26,13 @@ import {
   ShareAccessIdentityType,
   ShareAccessSession,
   VerifyShareEmailCodeDto,
+  VerifySharePasscodeDto,
 } from './share-access.dto';
 import type {
   CreateShareDto,
   ExternalShareDetailResponse,
   ExternalShareMetadataResponse,
+  ShareAnalyticsResponse,
   ShareContentSummary,
   ShareDetailResponse,
   SharePolicyDto,
@@ -264,6 +266,9 @@ export class SharesService {
       ...visitor,
       actorUserId: user.id,
     });
+    if (share.downloadPolicy.requiresPasscode) {
+      throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
+    }
     const auditMetadata = {
       ...this.getAccountAuditMetadata(user),
       ...visitor,
@@ -310,6 +315,9 @@ export class SharesService {
   ) {
     await this.bootstrapState.requireCompleted();
     const share = await this.requireActiveShare(token, visitor);
+    if (share.downloadPolicy.requiresPasscode) {
+      throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
+    }
     if (share.downloadPolicy.requiresAuthenticatedAccount) {
       throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
     }
@@ -341,6 +349,107 @@ export class SharesService {
         ...visitor,
       },
       { actor: 'visitor' },
+    );
+    return session;
+  }
+
+  async verifyPasscodeAccessSession(
+    token: string,
+    dto: VerifySharePasscodeDto,
+    visitor: VisitorAuditMetadata = {},
+    accountUser?: AccountAuditUser,
+  ) {
+    await this.bootstrapState.requireCompleted();
+    const share = await this.requireActiveShare(token, visitor);
+    if (!share.downloadPolicy.requiresPasscode) {
+      throw new BadRequestException(
+        'Passcode is not configured for this share',
+      );
+    }
+    if (share.downloadPolicy.requiresAuthenticatedAccount && !accountUser) {
+      throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
+    }
+    const rateLimitProfile = this.getShareRateLimitProfile(share);
+    const auditMetadata = {
+      ...(accountUser ? this.getAccountAuditMetadata(accountUser) : {}),
+      ...visitor,
+    };
+    await this.abuseProtection.assertEmailVerificationNotLocked({
+      metadata: auditMetadata,
+      profileName: rateLimitProfile.name,
+      rule: rateLimitProfile.emailVerify,
+      shareToken: share.token,
+    });
+    const isValid =
+      typeof this.sharesRepository.verifySharePasscode === 'function'
+        ? this.sharesRepository.verifySharePasscode(share, dto.passcode)
+        : false;
+    if (!isValid) {
+      await this.abuseProtection.recordEmailVerificationFailure({
+        metadata: auditMetadata,
+        profileName: rateLimitProfile.name,
+        rule: rateLimitProfile.emailVerify,
+        shareToken: share.token,
+      });
+      await this.recordAccessIdentityDenied(
+        share,
+        'passcode_invalid',
+        auditMetadata,
+      );
+      throw createShareError(SHARE_ERROR_CODES.PASSCODE_INVALID);
+    }
+    await this.abuseProtection.clearEmailVerificationState({
+      metadata: auditMetadata,
+      shareToken: share.token,
+    });
+
+    let identityType: ShareAccessIdentityType = 'passcode';
+    let resolvedEmail: string | undefined;
+    if (accountUser) {
+      if (accountUser.emailVerified !== true) {
+        if (share.downloadPolicy.requiresAuthenticatedAccount) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'email_unverified',
+            auditMetadata,
+          );
+          throw createShareError(SHARE_ERROR_CODES.ACCOUNT_EMAIL_UNVERIFIED);
+        }
+      } else {
+        try {
+          this.assertEmailAllowed(share, accountUser.email);
+          identityType = 'ica';
+          resolvedEmail = accountUser.email;
+        } catch (error) {
+          if (share.downloadPolicy.requiresAuthenticatedAccount) {
+            await this.abuseProtection.recordDenied({
+              metadata: auditMetadata,
+              reason: 'email_not_allowed',
+              resolved: true,
+              shareToken: share.token,
+            });
+            throw error;
+          }
+        }
+      }
+    }
+
+    const session = await this.createAccessSession(
+      share,
+      identityType,
+      resolvedEmail,
+      visitor,
+    );
+    await this.sharesRepository.recordAudit(
+      'share.access_session_created',
+      token,
+      {
+        ...auditMetadata,
+        identityType,
+        passcodeVerified: true,
+        policyDecision: toSharePolicyAuditMetadata(session.policyDecision),
+      },
+      { actor: identityType === 'ica' ? 'account' : 'visitor' },
     );
     return session;
   }
@@ -481,6 +590,29 @@ export class SharesService {
       includeItems: true,
       includeSnapshots: true,
     });
+  }
+
+  async getShareAnalytics(
+    token: string,
+    access: ShareCreatorAccess,
+  ): Promise<ShareAnalyticsResponse> {
+    const share = await this.sharesRepository.findByToken(token);
+    if (
+      !share ||
+      (!this.canManageAnySharesInWorkspace(share.workspaceId, access) &&
+        share.creatorUserId !== access.actorUserId)
+    ) {
+      throw createShareError(SHARE_ERROR_CODES.NOT_FOUND);
+    }
+    const workspaceId = share.workspaceId ?? 'workspace-default';
+    const settingsByWorkspace = await this.loadWorkspaceShareSettingsMap([
+      workspaceId,
+    ]);
+    const effective = applyDynamicWorkspaceSharePolicy(
+      share,
+      settingsByWorkspace.get(workspaceId),
+    );
+    return this.sharesRepository.getShareAnalytics(effective.share);
   }
 
   async getShare(
@@ -1108,7 +1240,14 @@ export class SharesService {
       creatorUserId?: string | null;
     };
     void creatorUserId;
-    return publicShare;
+    const sanitizedPolicy = { ...publicShare.policy };
+    delete sanitizedPolicy.passcode;
+    delete sanitizedPolicy.passcodeHash;
+    delete sanitizedPolicy.passcodeSalt;
+    return {
+      ...publicShare,
+      policy: sanitizedPolicy,
+    };
   }
 
   private toExternalShare(
@@ -1147,6 +1286,7 @@ export class SharesService {
       },
       downloadPolicy: {
         requiresAccessSession: share.downloadPolicy.requiresAccessSession,
+        requiresPasscode: Boolean(share.downloadPolicy.requiresPasscode),
         requiresEmailVerification:
           share.downloadPolicy.requiresEmailVerification,
         requiresAuthenticatedAccount:
@@ -1176,7 +1316,7 @@ export class SharesService {
     accountUser?: AccountAuditUser,
     visitor: VisitorAuditMetadata = {},
   ): Promise<ShareAccessSession | null> {
-    if (accountUser) {
+    if (accountUser && !share.downloadPolicy.requiresPasscode) {
       try {
         if (accountUser.emailVerified !== true) {
           await this.recordAccessIdentityDenied(
@@ -1201,12 +1341,20 @@ export class SharesService {
         }
       }
     }
-    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+    if (share.downloadPolicy.requiresAuthenticatedAccount && !accountUser) {
       await this.recordAccessIdentityDenied(share, 'account_required', visitor);
       throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
     }
     if (share.downloadPolicy.requiresAccessSession || accessSessionId) {
       if (!accessSessionId) {
+        if (share.downloadPolicy.requiresPasscode) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'passcode_required',
+            visitor,
+          );
+          throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
+        }
         await this.recordAccessIdentityDenied(
           share,
           'access_session_required',
@@ -1230,6 +1378,19 @@ export class SharesService {
           accessSessionId,
         );
         throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+      }
+      if (
+        share.downloadPolicy.requiresPasscode &&
+        session.identityType !== 'passcode' &&
+        !session.policyDecision?.requiresPasscode
+      ) {
+        await this.recordAccessIdentityDenied(
+          share,
+          'passcode_required',
+          visitor,
+          accessSessionId,
+        );
+        throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
       }
       if (
         share.downloadPolicy.requiresEmailVerification &&
@@ -1415,9 +1576,14 @@ export class SharesService {
         settings.anonymousAccess === 'email-required' ||
         effectiveDomains.length > 0);
 
+    const rawPasscode = dto.policy.passcode?.trim() ?? '';
+    const requirePasscode = Boolean(rawPasscode || dto.policy.requirePasscode);
+
     const policy: SharePolicyDto = {
       allowedDomain: effectiveDomains[0] ?? '',
       allowedDomains: effectiveDomains,
+      ...(rawPasscode ? { passcode: rawPasscode } : {}),
+      requirePasscode,
       requireEmailVerification,
       requiresAuthenticatedAccount,
       downloadLimit: dto.policy.downloadLimit?.trim() ?? '',

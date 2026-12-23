@@ -79,6 +79,59 @@ describe('SharesService preview and scope', () => {
     expect(error).toBeInstanceOf(ForbiddenException);
   });
 
+  it('does not consume share download quota or emit download_started audits during file previews', async () => {
+    const dto = createDto();
+    const created = await service.createShare({
+      ...dto,
+      allowDownload: true,
+      allowPreview: true,
+      policy: {
+        ...dto.policy,
+        downloadLimit: '1',
+        maxDownloads: 1,
+      },
+    });
+    const session = await createEmailSession(created.token);
+
+    const previewStreamIntent = await service.createDownloadIntent(
+      created.token,
+      'roadmap',
+      session.sessionId,
+      {},
+      undefined,
+      'preview',
+    );
+    await expect(
+      service.downloadSharedNode(
+        created.token,
+        'roadmap',
+        previewStreamIntent.downloadId,
+      ),
+    ).resolves.toMatchObject({ method: 'stream', purpose: 'preview' });
+    await expect(
+      repository.countAuditEvents('share.download_started'),
+    ).resolves.toBe(0);
+
+    const realDownloadIntent = await service.createDownloadIntent(
+      created.token,
+      'roadmap',
+      session.sessionId,
+      {},
+      undefined,
+      'download',
+    );
+    await expect(
+      service.downloadSharedNode(
+        created.token,
+        'roadmap',
+        realDownloadIntent.downloadId,
+      ),
+    ).resolves.toMatchObject({ method: 'stream', purpose: 'download' });
+    await expect(
+      repository.countAuditEvents('share.download_started'),
+    ).resolves.toBe(1);
+  });
+
   it('returns a stable error when share previews are disabled', async () => {
     const created = await service.createShare({
       ...createDto(),

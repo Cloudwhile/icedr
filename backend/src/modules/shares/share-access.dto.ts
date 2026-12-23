@@ -1,4 +1,10 @@
-import { IsEmail, IsNotEmpty, IsString, Length } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  Length,
+  MaxLength,
+} from 'class-validator';
 import type {
   ShareDownloadPolicyDecision,
   ShareDownloadSpeedLimit,
@@ -19,8 +25,16 @@ export class VerifyShareEmailCodeDto {
   code!: string;
 }
 
+export class VerifySharePasscodeDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  passcode!: string;
+}
+
 export type ShareAccessIdentityType =
   | 'anonymous'
+  | 'passcode'
   | 'email'
   | 'ica'
   | 'workspace';

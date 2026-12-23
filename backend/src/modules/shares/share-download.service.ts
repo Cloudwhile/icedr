@@ -126,12 +126,13 @@ export class ShareDownloadService {
     if (purpose === 'preview' && !node.previewCapability.supported) {
       throw new BadRequestException('File type is not available for preview');
     }
-    const policyDecision = await this.resolveDownloadDecision(
-      share,
-      identityType,
-    );
+    const policyDecision =
+      purpose === 'preview'
+        ? this.getDownloadDecisionForCount(share, identityType, 0)
+        : await this.resolveDownloadDecision(share, identityType);
     const downloadId = `dl_${randomBytes(12).toString('base64url')}`;
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    const ttlMs = purpose === 'preview' ? 2 * 60 * 60 * 1000 : 5 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
     const method = node.objectKey ? 'stream' : 'manifest';
     const intent = await this.sharesRepository.createShareDownloadIntent({
@@ -220,6 +221,7 @@ export class ShareDownloadService {
         ifRange:
           pendingIntent.purpose === 'download' ? undefined : options.ifRange,
         objectKey: node.objectKey,
+        ...(node.storagePolicyId ? { policyId: node.storagePolicyId } : {}),
         range: pendingIntent.purpose === 'download' ? undefined : options.range,
       });
       return {
@@ -306,10 +308,10 @@ export class ShareDownloadService {
     ) {
       throw new BadRequestException('File type is not available for preview');
     }
-    const countPreviewTowardQuota = share.downloadPolicy.maxDownloads > 0;
+    const countPreviewTowardQuota = false;
     if (
       share.downloadPolicy.maxDownloads > 0 &&
-      (pendingIntent.purpose === 'download' || pendingIntent.useCount === 0)
+      pendingIntent.purpose === 'download'
     ) {
       await this.resolveDownloadDecision(share, pendingIntent.identityType);
     }
@@ -456,6 +458,7 @@ export class ShareDownloadService {
     const object = await this.storageService.openObjectStream({
       ifRange: purpose === 'download' ? undefined : ifRange,
       objectKey: node.objectKey,
+      ...(node.storagePolicyId ? { policyId: node.storagePolicyId } : {}),
       range: purpose === 'download' ? undefined : range,
     });
     const stream =
@@ -563,7 +566,7 @@ export class ShareDownloadService {
     accountUser?: ShareAccountAuditUser,
     visitor: ShareVisitorAuditMetadata = {},
   ): Promise<ShareAccessSession | null> {
-    if (accountUser) {
+    if (accountUser && !share.downloadPolicy.requiresPasscode) {
       try {
         if (accountUser.emailVerified !== true) {
           await this.recordAccessIdentityDenied(
@@ -588,12 +591,20 @@ export class ShareDownloadService {
         }
       }
     }
-    if (share.downloadPolicy.requiresAuthenticatedAccount) {
+    if (share.downloadPolicy.requiresAuthenticatedAccount && !accountUser) {
       await this.recordAccessIdentityDenied(share, 'account_required', visitor);
       throw createShareError(SHARE_ERROR_CODES.ACCOUNT_REQUIRED);
     }
     if (share.downloadPolicy.requiresAccessSession || accessSessionId) {
       if (!accessSessionId) {
+        if (share.downloadPolicy.requiresPasscode) {
+          await this.recordAccessIdentityDenied(
+            share,
+            'passcode_required',
+            visitor,
+          );
+          throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
+        }
         await this.recordAccessIdentityDenied(
           share,
           'access_session_required',
@@ -617,6 +628,19 @@ export class ShareDownloadService {
           accessSessionId,
         );
         throw createShareError(SHARE_ERROR_CODES.ACCESS_SESSION_INVALID);
+      }
+      if (
+        share.downloadPolicy.requiresPasscode &&
+        session.identityType !== 'passcode' &&
+        !session.policyDecision?.requiresPasscode
+      ) {
+        await this.recordAccessIdentityDenied(
+          share,
+          'passcode_required',
+          visitor,
+          accessSessionId,
+        );
+        throw createShareError(SHARE_ERROR_CODES.PASSCODE_REQUIRED);
       }
       if (
         share.downloadPolicy.requiresEmailVerification &&

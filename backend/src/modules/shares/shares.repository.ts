@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createAuditEvent, type AuditActor } from '../logs/audit-events';
@@ -19,7 +19,11 @@ import type {
   ShareContentMemberSnapshot,
   ShareCreatorAccess,
 } from './share-content.types';
-import type { SharePolicy, ShareResponse } from './shares.dto';
+import type {
+  ShareAnalyticsResponse,
+  SharePolicy,
+  ShareResponse,
+} from './shares.dto';
 import {
   ShareAccessIdentityType,
   ShareAccessSession,
@@ -131,9 +135,10 @@ export class SharesRepository {
     creatorUserId?: string,
     members: ShareContentMemberSnapshot[] = [],
   ): Promise<StoredShare> {
-    const cleanPolicy = this.stripRuntimePolicyFields(dto.policy);
+    const token = await this.createUniqueToken();
+    const cleanPolicy = this.prepareStoredPolicyOnCreate(token, dto.policy);
     const share: StoredShare = {
-      token: await this.createUniqueToken(),
+      token,
       url: '',
       workspaceId: dto.workspaceId ?? 'workspace-default',
       creatorUserId: creatorUserId?.trim() || null,
@@ -811,6 +816,205 @@ export class SharesRepository {
     return copy;
   }
 
+  private prepareStoredPolicyOnCreate(
+    token: string,
+    policy: SharePolicy,
+  ): SharePolicy {
+    const copy = this.stripRuntimePolicyFields(policy);
+    const rawPasscode =
+      typeof copy.passcode === 'string' ? copy.passcode.trim() : '';
+    delete copy.passcode;
+    if (rawPasscode.length > 0) {
+      const salt = randomBytes(16).toString('hex');
+      copy.passcodeSalt = salt;
+      copy.passcodeHash = this.derivePasscodeHash(token, salt, rawPasscode);
+      copy.requirePasscode = true;
+    } else if (!copy.passcodeHash) {
+      delete copy.passcodeSalt;
+      delete copy.passcodeHash;
+      copy.requirePasscode = false;
+    }
+    return copy;
+  }
+
+  private derivePasscodeHash(
+    token: string,
+    salt: string,
+    passcode: string,
+  ): string {
+    return scryptSync(
+      passcode,
+      `icedr-share-passcode:${token}:${salt}`,
+      32,
+    ).toString('hex');
+  }
+
+  verifySharePasscode(
+    share: Pick<ShareResponse, 'policy' | 'token'>,
+    candidatePasscode: string,
+  ): boolean {
+    const trimmed = candidatePasscode.trim();
+    const expectedHash = share.policy.passcodeHash;
+    const salt = share.policy.passcodeSalt;
+    if (!trimmed || !expectedHash || !salt) {
+      return false;
+    }
+    const candidateHash = this.derivePasscodeHash(share.token, salt, trimmed);
+    return this.matchesHashConstantTime(expectedHash, candidateHash);
+  }
+
+  async getShareAnalytics(
+    share: ShareResponse,
+  ): Promise<ShareAnalyticsResponse> {
+    const rows =
+      this.prisma.auditEvent &&
+      typeof this.prisma.auditEvent.findMany === 'function'
+        ? await this.prisma.auditEvent.findMany({
+            where: { shareToken: share.token },
+            orderBy: { createdAt: 'desc' },
+            select: {
+              action: true,
+              createdAt: true,
+              metadata: true,
+            },
+          })
+        : [];
+
+    let views = 0;
+    let previews = 0;
+    let downloads = 0;
+    let sessionsCreated = 0;
+    let deniedCount = 0;
+    let codeFailedCount = 0;
+    let rateLimitedCount = 0;
+    const identityBreakdown = {
+      anonymous: 0,
+      passcode: 0,
+      email: 0,
+      ica: 0,
+    };
+
+    const now = new Date();
+    const dayKeys: string[] = [];
+    const dailyMap = new Map<
+      string,
+      { date: string; downloads: number; previews: number; views: number }
+    >();
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const day = new Date(
+        Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate() - offset,
+        ),
+      );
+      const dateKey = day.toISOString().slice(0, 10);
+      dayKeys.push(dateKey);
+      dailyMap.set(dateKey, {
+        date: dateKey,
+        downloads: 0,
+        previews: 0,
+        views: 0,
+      });
+    }
+
+    for (const row of rows) {
+      const dateKey = row.createdAt.toISOString().slice(0, 10);
+      const bucket = dailyMap.get(dateKey);
+      if (row.action === 'share.viewed') {
+        views += 1;
+        if (bucket) bucket.views += 1;
+      } else if (row.action === 'share.preview_requested') {
+        previews += 1;
+        if (bucket) bucket.previews += 1;
+      } else if (row.action === 'share.download_started') {
+        downloads += 1;
+        if (bucket) bucket.downloads += 1;
+      } else if (row.action === 'share.access_session_created') {
+        sessionsCreated += 1;
+        const meta = this.parseAuditMetadata(row.metadata);
+        const identity = meta.identityType;
+        if (identity === 'ica' || identity === 'workspace') {
+          identityBreakdown.ica += 1;
+        } else if (identity === 'email') {
+          identityBreakdown.email += 1;
+        } else if (identity === 'passcode') {
+          identityBreakdown.passcode += 1;
+        } else {
+          identityBreakdown.anonymous += 1;
+        }
+      } else if (row.action === 'share.access_denied') {
+        deniedCount += 1;
+      } else if (
+        row.action === 'share.access_code_failed' ||
+        row.action === 'share.access_code_locked'
+      ) {
+        codeFailedCount += 1;
+      } else if (row.action === 'share.rate_limited') {
+        rateLimitedCount += 1;
+      }
+    }
+
+    const maxViews = Math.max(0, Math.trunc(share.policy.maxViews ?? 0));
+    const maxDownloads = Math.max(
+      0,
+      Math.trunc(share.downloadPolicy.maxDownloads ?? 0),
+    );
+    const conversionRatePercent =
+      views > 0
+        ? Math.min(100, Math.round((downloads / views) * 1000) / 10)
+        : 0;
+    const baseRisk = this.getRiskLevel(downloads, views);
+    const securityIncidents = deniedCount + codeFailedCount + rateLimitedCount;
+    const riskLevel =
+      baseRisk === 'high' || securityIncidents >= 10 || rateLimitedCount >= 3
+        ? 'high'
+        : baseRisk === 'attention' || securityIncidents >= 3
+          ? 'attention'
+          : 'normal';
+
+    return {
+      token: share.token,
+      generatedAt: now.toISOString(),
+      funnel: {
+        views,
+        previews,
+        downloads,
+        sessionsCreated,
+        conversionRatePercent,
+      },
+      quotas: {
+        maxViews,
+        usedViews: views,
+        remainingViews: maxViews > 0 ? Math.max(0, maxViews - views) : null,
+        maxDownloads,
+        usedDownloads: downloads,
+        remainingDownloads:
+          maxDownloads > 0 ? Math.max(0, maxDownloads - downloads) : null,
+      },
+      identityBreakdown,
+      security: {
+        deniedCount,
+        codeFailedCount,
+        rateLimitedCount,
+        riskLevel,
+      },
+      protections: {
+        requiresPasscode: Boolean(share.downloadPolicy.requiresPasscode),
+        requiresEmailVerification: Boolean(
+          share.downloadPolicy.requiresEmailVerification,
+        ),
+        requiresAuthenticatedAccount: Boolean(
+          share.downloadPolicy.requiresAuthenticatedAccount,
+        ),
+        allowedDomains: [...(share.downloadPolicy.allowedDomains ?? [])],
+        waitSeconds: share.downloadPolicy.rules.anonymous.waitSeconds,
+        hasSpeedLimit: Boolean(share.downloadPolicy.rules.anonymous.speedLimit),
+      },
+      dailyActivity: dayKeys.map((key) => dailyMap.get(key)!),
+    };
+  }
+
   private async resolveCreatorNames(
     creatorUserIds: Array<string | null | undefined>,
   ): Promise<Map<string, string>> {
@@ -1196,8 +1400,13 @@ export class SharesRepository {
     resolvedCreatorName?: string,
   ): ShareManagementResponse {
     const { creatorUserId, ...publicShare } = share;
+    const sanitizedPolicy: SharePolicy = { ...publicShare.policy };
+    delete sanitizedPolicy.passcode;
+    delete sanitizedPolicy.passcodeHash;
+    delete sanitizedPolicy.passcodeSalt;
     return {
       ...publicShare,
+      policy: sanitizedPolicy,
       creatorName: resolvedCreatorName?.trim() || share.owner,
       creatorUserId,
       status: this.getShareStatus(share, stats),
@@ -1328,6 +1537,7 @@ export class SharesRepository {
           ? null
           : this.parseNonNegativeInteger(record.remainingDownloads, 0),
       requiresAccessSession: record.requiresAccessSession === true,
+      requiresPasscode: record.requiresPasscode === true,
       requiresEmailVerification: record.requiresEmailVerification === true,
       requiresAuthenticatedAccount:
         record.requiresAuthenticatedAccount === true,
@@ -1350,6 +1560,7 @@ export class SharesRepository {
       maxDownloads: 0,
       remainingDownloads: null,
       requiresAccessSession: true,
+      requiresPasscode: fallback.identityType === 'passcode',
       requiresEmailVerification: fallback.identityType === 'email',
       requiresAuthenticatedAccount: false,
     };
@@ -1360,6 +1571,7 @@ export class SharesRepository {
     fallback: ShareAccessIdentityType,
   ): ShareAccessIdentityType {
     return value === 'anonymous' ||
+      value === 'passcode' ||
       value === 'email' ||
       value === 'ica' ||
       value === 'workspace'
@@ -1439,6 +1651,11 @@ export class SharesRepository {
             requiresAuthenticatedAccount: policy.requiresAuthenticatedAccount,
           }
         : {}),
+      ...(policy.requirePasscode !== undefined
+        ? { requirePasscode: policy.requirePasscode }
+        : {}),
+      ...(policy.passcodeHash ? { passcodeHash: policy.passcodeHash } : {}),
+      ...(policy.passcodeSalt ? { passcodeSalt: policy.passcodeSalt } : {}),
       downloadLimit: policy.downloadLimit,
       emailAllowlist: [...(policy.emailAllowlist ?? [])],
       ...(policy.expiresAt !== undefined

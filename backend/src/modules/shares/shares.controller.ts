@@ -33,6 +33,7 @@ import type { AuthUserResponse } from '../auth/core/auth.dto';
 import {
   SendShareEmailCodeDto,
   VerifyShareEmailCodeDto,
+  VerifySharePasscodeDto,
 } from './share-access.dto';
 import {
   BatchRevokeSharesDto,
@@ -175,6 +176,22 @@ export class SharesController {
     );
   }
 
+  @Get(':token/analytics')
+  async getShareAnalytics(
+    @Param('token') token: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const session = await this.adminGuard.requirePermission(
+      authorization,
+      'share',
+      'read',
+    );
+    return this.sharesService.getShareAnalytics(
+      token,
+      this.getShareAccess(session),
+    );
+  }
+
   @Get(':token')
   @Header('Vary', 'Authorization, X-Share-Access-Session')
   async getShare(
@@ -217,6 +234,22 @@ export class SharesController {
     return this.sharesService.createAnonymousAccessSession(
       token,
       createVisitorAuditMetadata(request),
+    );
+  }
+
+  @Post(':token/access-sessions/passcode')
+  async verifyPasscodeAccessSession(
+    @Param('token') token: string,
+    @Body() dto: VerifySharePasscodeDto,
+    @Headers('authorization') authorization: string | undefined,
+    @Req() request: Request,
+  ) {
+    const audit = await this.resolveShareRequestAudit(authorization, request);
+    return this.sharesService.verifyPasscodeAccessSession(
+      token,
+      dto,
+      audit.metadata,
+      audit.user,
     );
   }
 

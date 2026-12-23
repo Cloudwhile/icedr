@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -76,6 +77,15 @@ export class SharePolicyDto {
   @IsOptional()
   requiresAuthenticatedAccount?: boolean;
 
+  @IsString()
+  @MaxLength(64)
+  @IsOptional()
+  passcode?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  requirePasscode?: boolean;
+
   @IsInt()
   @Min(0)
   @Max(100000)
@@ -100,6 +110,8 @@ export class SharePolicyDto {
 
 export type SharePolicy = SharePolicyDto & {
   expiresAt?: string | null;
+  passcodeHash?: string;
+  passcodeSalt?: string;
   renewedAt?: string | null;
 };
 
@@ -256,6 +268,7 @@ export type ExternalSharePolicy = Pick<
 export type ExternalShareDownloadPolicy = Pick<
   ShareDownloadPolicy,
   | 'requiresAccessSession'
+  | 'requiresPasscode'
   | 'requiresEmailVerification'
   | 'requiresAuthenticatedAccount'
   | 'maxDownloads'
@@ -338,4 +351,50 @@ export type ExternalShareMetadataResponse = ExternalShareResponse & {
 export type ExternalShareDetailResponse = ExternalShareResponse & {
   contentSummary: ShareContentSummary;
   items: ShareFileNodeResponse[];
+};
+
+export type ShareAnalyticsResponse = {
+  token: string;
+  generatedAt: string;
+  funnel: {
+    views: number;
+    previews: number;
+    downloads: number;
+    sessionsCreated: number;
+    conversionRatePercent: number;
+  };
+  quotas: {
+    maxViews: number;
+    usedViews: number;
+    remainingViews: number | null;
+    maxDownloads: number;
+    usedDownloads: number;
+    remainingDownloads: number | null;
+  };
+  identityBreakdown: {
+    anonymous: number;
+    passcode: number;
+    email: number;
+    ica: number;
+  };
+  security: {
+    deniedCount: number;
+    codeFailedCount: number;
+    rateLimitedCount: number;
+    riskLevel: 'normal' | 'attention' | 'high';
+  };
+  protections: {
+    requiresPasscode: boolean;
+    requiresEmailVerification: boolean;
+    requiresAuthenticatedAccount: boolean;
+    allowedDomains: string[];
+    waitSeconds: number;
+    hasSpeedLimit: boolean;
+  };
+  dailyActivity: Array<{
+    date: string;
+    views: number;
+    previews: number;
+    downloads: number;
+  }>;
 };

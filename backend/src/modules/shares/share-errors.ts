@@ -16,6 +16,8 @@ export const SHARE_ERROR_CODES = {
   ACCESS_WAITING: 'SHARE_ACCESS_WAITING',
   ACCOUNT_REQUIRED: 'SHARE_ACCOUNT_REQUIRED',
   ACCOUNT_EMAIL_UNVERIFIED: 'SHARE_ACCOUNT_EMAIL_UNVERIFIED',
+  PASSCODE_REQUIRED: 'SHARE_PASSCODE_REQUIRED',
+  PASSCODE_INVALID: 'SHARE_PASSCODE_INVALID',
   DOWNLOAD_DISABLED: 'SHARE_DOWNLOAD_DISABLED',
   PREVIEW_DISABLED: 'SHARE_PREVIEW_DISABLED',
 } as const;
@@ -65,6 +67,14 @@ const SHARE_ERRORS: Record<
   },
   SHARE_ACCOUNT_EMAIL_UNVERIFIED: {
     message: 'Verify your account email before accessing this share',
+    status: HttpStatus.FORBIDDEN,
+  },
+  SHARE_PASSCODE_REQUIRED: {
+    message: 'Passcode verification is required to access this share',
+    status: HttpStatus.FORBIDDEN,
+  },
+  SHARE_PASSCODE_INVALID: {
+    message: 'Share passcode is invalid',
     status: HttpStatus.FORBIDDEN,
   },
   SHARE_DOWNLOAD_DISABLED: {
