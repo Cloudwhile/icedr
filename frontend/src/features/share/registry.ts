@@ -4,6 +4,7 @@ import {
   requestDriveApi,
   type DriveApiAuthMode,
   type FilePreviewCapability,
+  type ShareAnalyticsResponse,
   type ShareDownloadPolicy,
 } from "@/lib/drive-api";
 
@@ -36,6 +37,10 @@ export type RegisteredSharePolicy = {
   emailAllowlist?: string[];
   maxDownloads?: number;
   maxViews?: number;
+  passcode?: string;
+  requirePasscode?: boolean;
+  requireEmailVerification?: boolean;
+  requiresAuthenticatedAccount?: boolean;
   rateLimitProfile?: string;
 };
 
@@ -208,6 +213,12 @@ export async function fetchRegisteredShareManagement(token: string) {
     `/shares/${encodeURIComponent(token)}/management`,
   );
   return mapShareApiResponse(response);
+}
+
+export function fetchRegisteredShareAnalytics(token: string) {
+  return requestShareApi<ShareAnalyticsResponse>(
+    `/shares/${encodeURIComponent(token)}/analytics`,
+  );
 }
 
 export async function fetchRegisteredShares() {

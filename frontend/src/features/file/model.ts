@@ -281,6 +281,7 @@ const extensionKinds: Record<string, DriveItemKind> = {
   xls: "sheet",
   xlsx: "sheet",
   csv: "sheet",
+  tsv: "sheet",
   png: "image",
   jpg: "image",
   jpeg: "image",
@@ -305,15 +306,39 @@ const extensionIconAliases: Record<string, string> = {
   markdown: "markdown",
 };
 
+const bareSpecialFileNames = new Set([
+  "dockerfile",
+  "makefile",
+  "gnumakefile",
+  "cmakelists.txt",
+]);
+
+const recognizedDotfiles = new Set([
+  "env",
+  "gitignore",
+  "gitattributes",
+  "dockerignore",
+  "editorconfig",
+  "prettierrc",
+  "eslintrc",
+  "npmrc",
+  "yarnrc",
+  "babelrc",
+  "browserslistrc",
+]);
+
 export function getItemExtension(item: DriveItem) {
   const normalized = item.name.trim().toLowerCase();
-  if (normalized === "dockerfile") return "dockerfile";
+  if (bareSpecialFileNames.has(normalized)) {
+    return normalized === "gnumakefile" ? "makefile" : normalized;
+  }
   const dotIndex = normalized.lastIndexOf(".");
   if (dotIndex < 0 || dotIndex === normalized.length - 1) return "";
   if (dotIndex === 0) {
     const bare = normalized.slice(1);
-    return bare === "env" || bare === "gitignore" ? bare : "";
+    return recognizedDotfiles.has(bare) ? bare : "";
   }
+  if (normalized.startsWith(".env.")) return "env";
   return normalized.slice(dotIndex + 1);
 }
 

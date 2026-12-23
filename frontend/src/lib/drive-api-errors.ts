@@ -418,6 +418,10 @@ function getShareErrorCodeMessageKey(code?: string): string | null {
       return "errors.shareDownloadLimitReached";
     case "SHARE_ACCESS_SESSION_REQUIRED":
       return "errors.shareAccessSessionRequired";
+    case "SHARE_PASSCODE_REQUIRED":
+      return "share.passcodeRequired";
+    case "SHARE_PASSCODE_INVALID":
+      return "share.passcodeInvalid";
     case "SHARE_ACCESS_SESSION_INVALID":
       return "errors.shareAccessSessionInvalid";
     case "SHARE_ACCESS_WAITING":

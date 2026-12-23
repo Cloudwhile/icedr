@@ -24,6 +24,7 @@ export type AuditEventsPageResponse = {
 
 export type ShareAccessIdentityType =
   | "anonymous"
+  | "passcode"
   | "email"
   | "ica"
   | "workspace";
@@ -56,6 +57,7 @@ export type ShareDownloadRule = {
 
 export type ShareDownloadPolicy = {
   requiresAccessSession: boolean;
+  requiresPasscode?: boolean;
   requiresEmailVerification: boolean;
   requiresAuthenticatedAccount?: boolean;
   allowedDomain: string;
@@ -65,7 +67,12 @@ export type ShareDownloadPolicy = {
   maxViews: number;
   downloadLimit: string;
   rateLimitProfile: string;
-  rules: Record<ShareAccessIdentityType, ShareDownloadRule>;
+  rules: Partial<Record<ShareAccessIdentityType, ShareDownloadRule>> & {
+    anonymous: ShareDownloadRule;
+    email: ShareDownloadRule;
+    ica: ShareDownloadRule;
+    workspace: ShareDownloadRule;
+  };
 };
 
 export type ShareDownloadPolicyDecision = ShareDownloadRule & {
@@ -73,8 +80,55 @@ export type ShareDownloadPolicyDecision = ShareDownloadRule & {
   maxDownloads: number;
   remainingDownloads: number | null;
   requiresAccessSession: boolean;
+  requiresPasscode?: boolean;
   requiresEmailVerification: boolean;
   requiresAuthenticatedAccount?: boolean;
+};
+
+export type ShareAnalyticsResponse = {
+  token: string;
+  generatedAt: string;
+  funnel: {
+    views: number;
+    previews: number;
+    downloads: number;
+    sessionsCreated: number;
+    conversionRatePercent: number;
+  };
+  quotas: {
+    maxViews: number;
+    usedViews: number;
+    remainingViews: number | null;
+    maxDownloads: number;
+    usedDownloads: number;
+    remainingDownloads: number | null;
+  };
+  identityBreakdown: {
+    anonymous: number;
+    passcode: number;
+    email: number;
+    ica: number;
+  };
+  security: {
+    deniedCount: number;
+    codeFailedCount: number;
+    rateLimitedCount: number;
+    riskLevel: "normal" | "attention" | "high";
+  };
+  protections: {
+    requiresPasscode: boolean;
+    requiresEmailVerification: boolean;
+    requiresAuthenticatedAccount: boolean;
+    allowedDomains: string[];
+    waitSeconds: number;
+    hasSpeedLimit: boolean;
+  };
+  dailyActivity: Array<{
+    date: string;
+    views: number;
+    previews: number;
+    downloads: number;
+  }>;
 };
 
 export type IdentityConfigResponse = {
@@ -1036,6 +1090,18 @@ export type FileNodeContentResponse = {
   id: string;
   mimeType: string;
   name: string;
+  previewBytes?: number;
+  totalBytes?: number | null;
+  truncated?: boolean;
+  updatedAt: string;
+};
+
+export type FileNodeDocumentMetaResponse = {
+  etag: string;
+  id: string;
+  mimeType: string;
+  name: string;
+  sizeBytes: number | null;
   updatedAt: string;
 };
 

@@ -45,11 +45,5 @@ export function sanitizePreviewHtml(rawHtml: string): string {
 
   const container = document.createElement("div");
   container.appendChild(fragment);
-
-  return DOMPurify.sanitize(container.innerHTML, {
-    ADD_ATTR: ["decoding", "loading", "rel", "target"],
-    ALLOW_ARIA_ATTR: false,
-    ALLOW_DATA_ATTR: false,
-    USE_PROFILES: { html: true },
-  });
+  return container.innerHTML;
 }

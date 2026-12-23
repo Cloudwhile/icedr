@@ -9,19 +9,57 @@ export type FileOpenWithOption = {
   value: FileOpenWithApp;
 };
 
+const explicitSourceTextExtensions = new Set([
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "mts",
+  "cts",
+  "xml",
+  "plist",
+  "csproj",
+  "fsproj",
+  "vbproj",
+  "props",
+  "targets",
+  "pom",
+  "iml",
+]);
+
 const textEditableExtensions = [
   "txt",
   "json",
+  "jsonl",
+  "ndjson",
   "csv",
+  "tsv",
   "log",
   "yaml",
   "yml",
   "ts",
   "tsx",
+  "mts",
+  "cts",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "css",
+  "scss",
+  "sass",
+  "less",
+  "vue",
+  "svelte",
+  "astro",
   "py",
   "go",
   "rs",
   "java",
+  "kt",
+  "kts",
+  "swift",
+  "dart",
   "c",
   "cpp",
   "h",
@@ -29,6 +67,18 @@ const textEditableExtensions = [
   "cs",
   "rb",
   "php",
+  "lua",
+  "r",
+  "scala",
+  "groovy",
+  "pl",
+  "pm",
+  "zig",
+  "nim",
+  "ex",
+  "exs",
+  "erl",
+  "clj",
   "sh",
   "bash",
   "zsh",
@@ -38,11 +88,38 @@ const textEditableExtensions = [
   "ini",
   "conf",
   "properties",
+  "tex",
+  "bib",
+  "diff",
+  "patch",
+  "makefile",
+  "mk",
+  "cmake",
+  "gradle",
+  "xml",
+  "plist",
+  "csproj",
+  "fsproj",
+  "vbproj",
+  "props",
+  "targets",
+  "pom",
+  "iml",
   "env",
   "gitignore",
+  "gitattributes",
+  "dockerignore",
+  "editorconfig",
+  "prettierrc",
+  "eslintrc",
+  "npmrc",
+  "yarnrc",
+  "babelrc",
+  "browserslistrc",
   "dockerfile",
 ];
-const markdownExtensions = ["md", "markdown"];
+const markdownExtensions = ["md", "markdown", "mkd"];
+const csvTableExtensions = ["csv", "tsv"];
 const officePreviewExtensions = ["docx", "pdf"];
 const videoPreviewExtensions = ["mp4", "webm", "mov", "m4v", "ogv"];
 const audioPreviewExtensions = ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac"];
@@ -76,7 +153,23 @@ export function isTextEditableFile(item: DriveItem) {
   const extension = getItemExtension(item);
   if (unsafeHtmlExtensions.includes(extension)) return false;
   const mime = item.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (mime === "text/html" || mime === "text/xml" || mime === "text/javascript" || mime.endsWith("+xml")) {
+  const allowExplicitSourcePlainText =
+    explicitSourceTextExtensions.has(extension) &&
+    mime !== "text/html" &&
+    mime !== "application/xhtml+xml" &&
+    mime !== "image/svg+xml" &&
+    mime !== "message/rfc822" &&
+    mime !== "multipart/related";
+  if (
+    !allowExplicitSourcePlainText &&
+    (mime === "text/html" ||
+      mime === "text/xml" ||
+      mime === "application/xml" ||
+      mime === "text/javascript" ||
+      mime === "application/javascript" ||
+      mime === "application/ecmascript" ||
+      mime.endsWith("+xml"))
+  ) {
     return false;
   }
 
@@ -87,6 +180,26 @@ export function isTextEditableFile(item: DriveItem) {
       textEditableExtensions.includes(extension) ||
       markdownExtensions.includes(extension),
   );
+}
+
+export function isCsvTableFile(item: DriveItem) {
+  return csvTableExtensions.includes(getItemExtension(item));
+}
+
+export function isOversizedTextPreviewFile(item: DriveItem) {
+  if (getItemKind(item) === "folder" || getItemKind(item) === "archive" || item.hasContent === false) {
+    return false;
+  }
+  const reason = item.previewCapability?.reason;
+  const oversizedByBytes = typeof item.sizeBytes === "number" && item.sizeBytes > 1024 * 1024;
+  if (reason !== "too-large" && !oversizedByBytes) {
+    return false;
+  }
+  return isTextEditableFile({
+    ...item,
+    previewCapability: undefined,
+    sizeBytes: 0,
+  });
 }
 
 export function isMarkdownFile(item: DriveItem) {

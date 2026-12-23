@@ -6,6 +6,7 @@ import type {
   DownloadIntentResponse,
   DriveSpaceScope,
   FileNodeContentResponse,
+  FileNodeDocumentMetaResponse,
   FileNodeListState,
   FileNodeResponse,
   FileNodeSearchQuery,
@@ -217,9 +218,14 @@ export function copyFileNode(
   );
 }
 
-export function fetchFileNodeContent(id: string) {
+export function fetchFileNodeContent(
+  id: string,
+  options?: { headOnly?: boolean; signal?: AbortSignal },
+) {
+  const suffix = options?.headOnly ? "?headOnly=true" : "";
   return requestDriveApi<FileNodeContentResponse>(
-    `/file-nodes/${encodeURIComponent(id)}/content`,
+    `/file-nodes/${encodeURIComponent(id)}/content${suffix}`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
 }
 
@@ -241,6 +247,42 @@ export function updateFileNodeContent(
         content,
         ...(options?.expectedEtag ? { expectedEtag: options.expectedEtag } : {}),
       }),
+    },
+  );
+}
+
+const DOCX_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+export function fetchFileNodeDocumentMeta(
+  id: string,
+  options?: { signal?: AbortSignal },
+) {
+  return requestDriveApi<FileNodeDocumentMetaResponse>(
+    `/file-nodes/${encodeURIComponent(id)}/document-meta`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function updateFileNodeDocumentContent(
+  id: string,
+  bytes: Uint8Array,
+  options?: { expectedEtag?: string },
+) {
+  const headers: Record<string, string> = {
+    "Content-Type": DOCX_CONTENT_TYPE,
+  };
+  if (options?.expectedEtag) {
+    headers["If-Match"] = options.expectedEtag;
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return requestDriveApi<FileNodeDocumentMetaResponse>(
+    `/file-nodes/${encodeURIComponent(id)}/document-content`,
+    {
+      method: "PUT",
+      headers,
+      body: new Blob([copy], { type: DOCX_CONTENT_TYPE }),
     },
   );
 }
@@ -403,6 +445,17 @@ export function verifyShareEmailCode(
       body: JSON.stringify({ email, code }),
     },
     { auth: "none" },
+  );
+}
+
+export function verifySharePasscode(token: string, passcode: string) {
+  return requestDriveApi<ShareAccessSession>(
+    `/shares/${encodeURIComponent(token)}/access-sessions/passcode`,
+    {
+      method: "POST",
+      body: JSON.stringify({ passcode }),
+    },
+    { auth: "optional", unauthorized: "local" },
   );
 }
 
